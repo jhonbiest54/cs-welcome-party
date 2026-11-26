@@ -423,8 +423,8 @@ export function CrApplyForm({
               </label>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2 border-t border-[#efe9e0]">
-              <p className="text-xs text-slate-500">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-3 border-t border-[#efe9e0]">
+              <p className="text-xs text-slate-500 text-center sm:text-left">
                 Need urgent manual approval? Contact Admin:{" "}
                 <a
                   href={`tel:${adminContactPhone}`}
@@ -437,18 +437,18 @@ export function CrApplyForm({
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 hover:bg-orange-500 disabled:opacity-60 px-6 py-3 text-base font-semibold text-white shadow-sm shadow-orange-600/20 transition-colors cursor-pointer"
+                className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 hover:bg-orange-500 active:scale-[0.97] disabled:opacity-60 px-5 py-3 text-sm sm:text-base font-semibold text-white shadow-sm shadow-orange-600/20 whitespace-nowrap cursor-pointer"
               >
                 {submitting ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Submitting Application...
+                    <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                    Submitting...
                   </>
                 ) : (
                   <>
-                    <UserPlus className="h-4 w-4" />
-                    Submit &amp; Enter Waiting List
-                    <ArrowRight className="h-4 w-4" />
+                    <UserPlus className="h-4 w-4 shrink-0" />
+                    Submit &amp; Join Waitlist
+                    <ArrowRight className="h-4 w-4 shrink-0" />
                   </>
                 )}
               </button>

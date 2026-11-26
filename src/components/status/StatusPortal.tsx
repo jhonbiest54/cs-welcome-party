@@ -151,6 +151,7 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
       const compressed = await compressImageClient(photoFile, {
         maxLongEdge: 720,
         quality: 0.72,
+        centerFace: true,
       });
 
       const form = new FormData();
@@ -203,6 +204,7 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
         const compressedPhoto = await compressImageClient(resubmitPhotoFile, {
           maxLongEdge: 720,
           quality: 0.72,
+          centerFace: true,
         });
         form.append("photo", compressedPhoto);
       }

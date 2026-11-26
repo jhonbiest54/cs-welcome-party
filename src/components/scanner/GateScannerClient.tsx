@@ -80,11 +80,13 @@ export function GateScannerClient({
   eventTitle,
   scannerEnabled,
   strictQrOnly,
+  initialStats,
 }: {
   staffName: string;
   eventTitle: string;
   scannerEnabled: boolean;
   strictQrOnly: boolean;
+  initialStats: { valid: number; duplicate: number; rejected: number };
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -108,6 +110,7 @@ export function GateScannerClient({
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [recentScans, setRecentScans] = useState<RecentScanEntry[]>([]);
+  const [stats, setStats] = useState(initialStats);
 
   const syncOfflineQueue = useCallback(async () => {
     try {
@@ -190,6 +193,13 @@ export function GateScannerClient({
 
   const applyVerdict = useCallback((v: ScanVerdict) => {
     setVerdict(v);
+    if (v.result === "VALID") {
+      setStats((s) => ({ ...s, valid: s.valid + 1 }));
+    } else if (v.result === "DUPLICATE") {
+      setStats((s) => ({ ...s, duplicate: s.duplicate + 1 }));
+    } else if (v.result === "INVALID" || v.result === "NOT_ALLOWED") {
+      setStats((s) => ({ ...s, rejected: s.rejected + 1 }));
+    }
     playFeedback(
       v.result === "VALID" || v.result === "INSPECT"
         ? "success"
@@ -334,12 +344,17 @@ export function GateScannerClient({
 
     let stopped = false;
     let stream: MediaStream | null = null;
-    let rafId = 0;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
 
     async function startCamera() {
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "environment" },
+          video: {
+            facingMode: "environment",
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 15, max: 15 },
+          },
           audio: false,
         });
         if (stopped || !videoRef.current) return;
@@ -377,7 +392,7 @@ export function GateScannerClient({
 
             if (!detected && canvasRef.current) {
               const canvas = canvasRef.current;
-              const size = 240;
+              const size = 320;
               canvas.width = size;
               canvas.height = size;
               const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -387,7 +402,9 @@ export function GateScannerClient({
                 const sy = (video.videoHeight - side) / 2;
                 ctx.drawImage(video, sx, sy, side, side, 0, 0, size, size);
                 const imgData = ctx.getImageData(0, 0, size, size);
-                const qr = jsQR(imgData.data, size, size);
+                const qr = jsQR(imgData.data, size, size, {
+                  inversionAttempts: "attemptBoth",
+                });
                 if (qr?.data) detected = qr.data;
               }
             }
@@ -403,10 +420,13 @@ export function GateScannerClient({
               }
             }
           }
-          rafId = requestAnimationFrame(tick);
+          // ~11 fps polling saves battery & heat during daytime gate operation
+          if (!stopped) {
+            timerId = setTimeout(tick, 90);
+          }
         };
 
-        rafId = requestAnimationFrame(tick);
+        timerId = setTimeout(tick, 90);
       } catch {
         setCameraError(
           "Camera permission denied or unavailable. Use manual Reg ID or allow camera access."
@@ -419,7 +439,7 @@ export function GateScannerClient({
 
     return () => {
       stopped = true;
-      cancelAnimationFrame(rafId);
+      if (timerId) clearTimeout(timerId);
       stream?.getTracks().forEach((t) => t.stop());
     };
   }, [cameraActive, scannerEnabled, verifyPassPayload]);
@@ -542,6 +562,34 @@ export function GateScannerClient({
 
         {/* Thumb-zone Controls */}
         <div className="space-y-3 pb-[env(safe-area-inset-bottom)]">
+          {/* Live Scanner Entry Stats */}
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2 py-2">
+              <p className="font-mono-code text-base font-extrabold text-emerald-300">
+                {stats.valid}
+              </p>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-200/80">
+                Entered
+              </p>
+            </div>
+            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-2 py-2">
+              <p className="font-mono-code text-base font-extrabold text-rose-300">
+                {stats.duplicate}
+              </p>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-rose-200/80">
+                Duplicate
+              </p>
+            </div>
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-2 py-2">
+              <p className="font-mono-code text-base font-extrabold text-amber-300">
+                {stats.rejected}
+              </p>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-200/80">
+                Rejected
+              </p>
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-800 bg-slate-900 p-1.5">
             {(["CHECKIN", "INSPECT"] as const).map((m) => (
               <button

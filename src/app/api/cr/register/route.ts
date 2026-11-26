@@ -20,6 +20,13 @@ const crCashSchema = z.object({
     .refine((v) => normalizePakPhone(v) !== null, {
       message: "Enter a valid Pakistani mobile number (e.g. 03001234567)",
     }),
+  email: z
+    .string()
+    .trim()
+    .email("Enter a valid email address")
+    .max(160)
+    .optional()
+    .or(z.literal("")),
   photoPath: z
     .string()
     .trim()
@@ -196,6 +203,7 @@ export async function POST(request: NextRequest) {
           full_name: parsed.data.fullName.trim().replace(/\s+/g, " "),
           normalized_name: normalizedName,
           phone: normalizedPhone,
+          email: parsed.data.email?.trim() || null,
           program: profile.assigned_program,
           semester: profile.assigned_semester,
           section: profile.assigned_section,

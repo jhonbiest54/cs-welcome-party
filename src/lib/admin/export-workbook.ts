@@ -294,6 +294,71 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
     });
   }
 
+  // 10. Scans By Scanner
+  const byScannerWs = wb.addWorksheet("Scans By Scanner");
+  byScannerWs.columns = [
+    { header: "Scanner Name", key: "name", width: 26 },
+    { header: "Email", key: "email", width: 28 },
+    { header: "Valid Check-Ins", key: "valid", width: 16 },
+    { header: "Duplicates", key: "duplicate", width: 14 },
+    { header: "Invalid / Not Allowed", key: "rejected", width: 20 },
+    { header: "Inspects", key: "inspect", width: 12 },
+    { header: "Total Scans", key: "total", width: 14 },
+  ];
+  const scannerStats = new Map<
+    string,
+    {
+      name: string;
+      email: string;
+      valid: number;
+      duplicate: number;
+      rejected: number;
+      inspect: number;
+      total: number;
+    }
+  >();
+  for (const st of staff.filter((x) => x.role === "scanner")) {
+    scannerStats.set(st.user_id, {
+      name: st.full_name,
+      email: st.email,
+      valid: 0,
+      duplicate: 0,
+      rejected: 0,
+      inspect: 0,
+      total: 0,
+    });
+  }
+  for (const s of scans) {
+    if (!s.staff_id) continue;
+    const st = staffById.get(s.staff_id);
+    const row = scannerStats.get(s.staff_id) ?? {
+      name: st?.full_name ?? s.staff_id,
+      email: st?.email ?? "",
+      valid: 0,
+      duplicate: 0,
+      rejected: 0,
+      inspect: 0,
+      total: 0,
+    };
+    if (s.status === "VALID") row.valid++;
+    else if (s.status === "DUPLICATE") row.duplicate++;
+    else if (s.status === "INSPECT_RESULT") row.inspect++;
+    else if (s.status === "INVALID" || s.status === "NOT_ALLOWED") row.rejected++;
+    row.total++;
+    scannerStats.set(s.staff_id, row);
+  }
+  for (const row of scannerStats.values()) {
+    byScannerWs.addRow({
+      name: sanitizeCell(row.name),
+      email: sanitizeCell(row.email),
+      valid: row.valid,
+      duplicate: row.duplicate,
+      rejected: row.rejected,
+      inspect: row.inspect,
+      total: row.total,
+    });
+  }
+
   const arrayBuffer = await wb.xlsx.writeBuffer();
   return Buffer.from(arrayBuffer);
 }

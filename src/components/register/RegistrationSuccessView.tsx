@@ -216,7 +216,7 @@ function SuccessInner({ initialRegId }: { initialRegId: string }) {
           <p className="text-xs font-bold uppercase tracking-wider text-orange-700">
             Save Your Unique Registration ID
           </p>
-          <p className="font-mono-code text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+          <p className="font-mono-code text-xl sm:text-3xl font-extrabold tracking-tight text-slate-900 break-all">
             {summary.regId}
           </p>
           <button

@@ -10,6 +10,18 @@ html {
   }
 }
 
+button,
+a[href] {
+  transition-property: transform, background-color, border-color, color, opacity, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+button:not(:disabled):active,
+a[href]:active {
+  transform: scale(0.97);
+}
+
 /* ==========================================================================
    AWKUM CS Party 2026 — Crisp Warm White & Department Orange Design System
    Matches the AWKUM CS Department Crest (White + Orange/Amber + Deep Ink)

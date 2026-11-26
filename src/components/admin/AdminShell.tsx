@@ -102,6 +102,7 @@ export function AdminShell({
                   <Link
                     key={item.href}
                     href={item.href}
+                    prefetch={true}
                     className={`min-h-[44px] flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
                       active
                         ? "bg-orange-600 text-white shadow-sm"
@@ -153,6 +154,7 @@ export function AdminShell({
                 <Link
                   key={item.href}
                   href={item.href}
+                  prefetch={true}
                   className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[11px] font-semibold ${
                     active ? "text-orange-700 bg-orange-50" : "text-slate-600"
                   }`}

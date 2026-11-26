@@ -13,18 +13,33 @@ export const dynamic = "force-dynamic";
 export default async function ScannerPage() {
   const profile = await requireStaffPage(["scanner"]);
   const admin = createSupabaseAdminClient();
-  const { data: settings } = await admin
-    .from("event_settings")
-    .select("event_title, scanner_enabled, strict_qr_only")
-    .eq("id", 1)
-    .single();
+  const [{ data: settings }, { data: myScans }] = await Promise.all([
+    admin
+      .from("event_settings")
+      .select("event_title, scanner_enabled, strict_qr_only")
+      .eq("id", 1)
+      .single(),
+    admin
+      .from("scan_logs")
+      .select("status")
+      .eq("staff_id", profile.user_id),
+  ]);
+
+  const initialStats = {
+    valid: (myScans ?? []).filter((s) => s.status === "VALID").length,
+    duplicate: (myScans ?? []).filter((s) => s.status === "DUPLICATE").length,
+    rejected: (myScans ?? []).filter(
+      (s) => s.status === "INVALID" || s.status === "NOT_ALLOWED"
+    ).length,
+  };
 
   return (
     <GateScannerClient
       staffName={profile.full_name}
-      eventTitle={settings?.event_title ?? "CS Welcome & Farewell Party 2026"}
+      eventTitle={settings?.event_title ?? "AWKUM CS Welcome & Farewell Party 2026"}
       scannerEnabled={Boolean(settings?.scanner_enabled)}
       strictQrOnly={Boolean(settings?.strict_qr_only)}
+      initialStats={initialStats}
     />
   );
 }

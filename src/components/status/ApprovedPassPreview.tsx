@@ -1,17 +1,32 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Download, ShieldCheck } from "lucide-react";
+import { Calendar, Check, Download, MapPin, Ticket } from "lucide-react";
 import { useTiltSpotlight } from "@/components/ui/motion-kit";
 import { Button } from "@/components/ui";
 import type { PublicStatusPayload } from "@/lib/status/lookup";
 
-function formatVenueLine(event: PublicStatusPayload["event"]): string {
+function formatEventDate(event: PublicStatusPayload["event"]): string {
   const parts: string[] = [];
-  if (event.venue) parts.push(event.venue);
-  if (event.eventDate) parts.push(event.eventDate);
-  if (event.doorsOpenTime) parts.push(`Doors ${event.doorsOpenTime}`);
-  return parts.length > 0 ? parts.join(" · ") : "Venue & date to be announced";
+  if (event.eventDate) {
+    const d = new Date(event.eventDate);
+    if (!Number.isNaN(d.getTime())) {
+      parts.push(
+        new Intl.DateTimeFormat("en-PK", {
+          timeZone: "Asia/Karachi",
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        }).format(d)
+      );
+    } else {
+      parts.push(event.eventDate);
+    }
+  } else {
+    parts.push("17 Dec 2026");
+  }
+  if (event.doorsOpenTime) parts.push(event.doorsOpenTime);
+  return parts.join(" · ");
 }
 
 async function renderFallbackPassPng(data: PublicStatusPayload): Promise<Blob> {
@@ -23,72 +38,61 @@ async function renderFallbackPassPng(data: PublicStatusPayload): Promise<Blob> {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unsupported");
 
-  // Deep navy card background
-  const bg = ctx.createLinearGradient(0, 0, 0, height);
-  bg.addColorStop(0, "#0f172a");
-  bg.addColorStop(0.55, "#0b1220");
-  bg.addColorStop(1, "#070b14");
-  ctx.fillStyle = bg;
+  // Warm Studio White background
+  ctx.fillStyle = "#faf8f5";
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle dotted pattern
-  ctx.fillStyle = "rgba(255,255,255,0.04)";
-  for (let y = 32; y < height; y += 28) {
-    for (let x = 32; x < width; x += 28) {
-      ctx.beginPath();
-      ctx.arc(x, y, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  // Outer orange border
-  ctx.strokeStyle = "#f97316";
+  // Outer white card with orange border
+  ctx.fillStyle = "#ffffff";
+  ctx.strokeStyle = "#ea580c";
   ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.roundRect(24, 24, width - 48, height - 48, 36);
-  ctx.stroke();
-
-  // Lanyard slot
-  ctx.fillStyle = "#050810";
-  ctx.strokeStyle = "#334155";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(width / 2 - 70, 56, 140, 22, 11);
+  ctx.roundRect(32, 32, width - 64, height - 64, 40);
   ctx.fill();
   ctx.stroke();
 
-  // Dept pill
-  ctx.fillStyle = "rgba(249, 115, 22, 0.16)";
-  ctx.strokeStyle = "rgba(251, 146, 60, 0.55)";
-  ctx.lineWidth = 2;
+  // Top Orange Gradient Header Band
+  const hdr = ctx.createLinearGradient(32, 32, width - 32, 270);
+  hdr.addColorStop(0, "#ea580c");
+  hdr.addColorStop(1, "#f59e0b");
+  ctx.save();
   ctx.beginPath();
-  ctx.roundRect(width / 2 - 220, 110, 440, 40, 20);
-  ctx.fill();
-  ctx.stroke();
+  ctx.roundRect(32, 32, width - 64, 240, [40, 40, 0, 0]);
+  ctx.clip();
+  ctx.fillStyle = hdr;
+  ctx.fillRect(32, 32, width - 64, 240);
+  ctx.restore();
 
-  ctx.fillStyle = "#fdba74";
-  ctx.font = "bold 18px monospace";
+  // Lanyard pill
+  ctx.fillStyle = "rgba(255,255,255,0.35)";
+  ctx.beginPath();
+  ctx.roundRect(width / 2 - 64, 58, 128, 16, 8);
+  ctx.fill();
+
+  // Department badge
   ctx.textAlign = "center";
-  ctx.fillText(data.event.departmentName.toUpperCase(), width / 2, 136);
-
-  // Title & venue
+  ctx.fillStyle = "rgba(255,255,255,0.22)";
+  ctx.beginPath();
+  ctx.roundRect(width / 2 - 220, 96, 440, 36, 18);
+  ctx.fill();
   ctx.fillStyle = "#ffffff";
-  ctx.font = "800 38px sans-serif";
-  ctx.fillText(data.event.title.toUpperCase(), width / 2, 202);
+  ctx.font = "bold 16px monospace";
+  ctx.fillText(data.event.departmentName.toUpperCase(), width / 2, 120);
 
-  ctx.fillStyle = "#cbd5e1";
-  ctx.font = "500 20px sans-serif";
-  ctx.fillText(formatVenueLine(data.event), width / 2, 242);
+  // Event title
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "800 32px sans-serif";
+  ctx.fillText(data.event.title, width / 2, 182);
 
-  // Portrait circle
+  // Circular portrait overlapping banner
   const cx = width / 2;
-  const cy = 355;
-  const radius = 78;
+  const cy = 285;
+  const radius = 84;
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.clip();
-  ctx.fillStyle = "#1e293b";
+  ctx.fillStyle = "#f1f5f9";
   ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
   if (data.photoUrl) {
     try {
@@ -104,47 +108,67 @@ async function renderFallbackPassPng(data: PublicStatusPayload): Promise<Blob> {
       const dh = img.height * scale;
       ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
     } catch {
-      ctx.fillStyle = "#fdba74";
+      ctx.fillStyle = "#ea580c";
       ctx.font = "bold 42px monospace";
-      ctx.fillText("CS", cx, cy + 14);
+      ctx.fillText(data.fullName.slice(0, 2).toUpperCase(), cx, cy + 14);
     }
   }
   ctx.restore();
 
-  ctx.strokeStyle = "#f97316";
-  ctx.lineWidth = 5;
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 8;
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Name & Reg ID pill
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "800 34px sans-serif";
-  ctx.fillText(data.fullName.toUpperCase(), width / 2, 488);
-
+  // Name & Reg ID
   ctx.fillStyle = "#0f172a";
-  ctx.strokeStyle = "#334155";
+  ctx.font = "800 34px sans-serif";
+  ctx.fillText(data.fullName.toUpperCase(), width / 2, 422);
+
+  ctx.fillStyle = "#fff7ed";
+  ctx.strokeStyle = "#fed7aa";
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(120, 514, width - 240, 44, 22);
+  ctx.roundRect(120, 446, width - 240, 44, 22);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = "#e2e8f0";
-  ctx.font = "600 20px monospace";
+  ctx.fillStyle = "#9a3412";
+  ctx.font = "bold 20px monospace";
   ctx.fillText(
     `${data.regId} · ${data.program.toUpperCase()} - SEM ${data.semester} (${data.section})`,
     width / 2,
-    543
+    475
   );
 
-  // QR Container
+  // Event Date, Time & Venue Box
+  ctx.fillStyle = "#faf8f5";
+  ctx.strokeStyle = "#e7dfd4";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(96, 514, width - 192, 92, 22);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#0f172a";
+  ctx.font = "bold 22px sans-serif";
+  ctx.fillText(formatEventDate(data.event), width / 2, 552);
+  ctx.fillStyle = "#475569";
+  ctx.font = "600 20px sans-serif";
+  ctx.fillText(
+    data.event.venue || "To be announced soon",
+    width / 2,
+    586
+  );
+
+  // Zoomed-out QR container with generous quiet zone
   if (data.pass?.qrDataUrl) {
     ctx.fillStyle = "#ffffff";
-    ctx.strokeStyle = "#f97316";
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = "#e7dfd4";
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.roundRect(width / 2 - 165, 592, 330, 360, 28);
+    ctx.roundRect(width / 2 - 155, 636, 310, 326, 28);
     ctx.fill();
     ctx.stroke();
 
@@ -154,48 +178,32 @@ async function renderFallbackPassPng(data: PublicStatusPayload): Promise<Blob> {
       qrImg.onerror = () => reject(new Error("QR load failed"));
       qrImg.src = data.pass!.qrDataUrl;
     });
-    ctx.drawImage(qrImg, width / 2 - 135, 616, 270, 270);
+    ctx.drawImage(qrImg, width / 2 - 118, 662, 236, 236);
 
-    ctx.fillStyle = "#0f172a";
-    ctx.font = "bold 18px monospace";
-    ctx.fillText("HMAC-SHA256 VERIFIED", width / 2, 922);
+    ctx.fillStyle = "#c2410c";
+    ctx.font = "bold 17px monospace";
+    ctx.fillText("SCAN AT GATE", width / 2, 932);
   }
 
   // Perforated divider
   ctx.setLineDash([12, 10]);
-  ctx.strokeStyle = "#334155";
+  ctx.strokeStyle = "#dfd7cb";
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(48, 995);
-  ctx.lineTo(width - 48, 995);
+  ctx.moveTo(56, 1004);
+  ctx.lineTo(width - 56, 1004);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Warning pill
-  ctx.fillStyle = "rgba(136, 19, 55, 0.55)";
-  ctx.strokeStyle = "rgba(244, 63, 94, 0.5)";
-  ctx.lineWidth = 2;
+  // Clean Footer Pill
+  ctx.fillStyle = "#0f172a";
   ctx.beginPath();
-  ctx.roundRect(96, 1026, width - 192, 44, 14);
+  ctx.roundRect(110, 1042, width - 220, 56, 16);
   ctx.fill();
-  ctx.stroke();
 
-  ctx.fillStyle = "#fecdd3";
-  ctx.font = "bold 18px monospace";
-  ctx.fillText(
-    "SINGLE-ENTRY CRYPTOGRAPHIC PASS — DO NOT SHARE",
-    width / 2,
-    1054
-  );
-
-  // Signature footer
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = "600 18px monospace";
-  ctx.fillText(
-    `PAYMENT CONFIRMED · SIG: ${data.pass?.sigPreview ?? "VERIFIED"}`,
-    width / 2,
-    1122
-  );
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 19px monospace";
+  ctx.fillText("VALID FOR SINGLE ENTRY · DO NOT SHARE", width / 2, 1077);
 
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob((b) => resolve(b), "image/png")
@@ -205,12 +213,13 @@ async function renderFallbackPassPng(data: PublicStatusPayload): Promise<Blob> {
 }
 
 export function ApprovedPassPreview({ data }: { data: PublicStatusPayload }) {
-  const { ref, handlers } = useTiltSpotlight<HTMLDivElement>({ maxTiltDeg: 5 });
+  const { ref, handlers } = useTiltSpotlight<HTMLDivElement>({ maxTiltDeg: 6 });
   const [downloading, setDownloading] = useState(false);
 
   if (!data.pass) return null;
 
-  const venueLine = formatVenueLine(data.event);
+  const dateLine = formatEventDate(data.event);
+  const venueLine = data.event.venue || "To be announced soon";
 
   async function handleDownload() {
     if (!data.pass) return;
@@ -245,84 +254,93 @@ export function ApprovedPassPreview({ data }: { data: PublicStatusPayload }) {
       <div className="relative mx-auto w-full max-w-[340px] sm:max-w-[360px]">
         <div
           aria-hidden="true"
-          className="absolute -inset-4 rounded-[2.2rem] bg-gradient-to-br from-orange-400/20 via-amber-300/15 to-transparent blur-2xl"
+          className="absolute -inset-4 rounded-[2.2rem] bg-gradient-to-br from-orange-400/25 via-amber-300/15 to-transparent blur-2xl"
         />
 
         <div
           ref={ref}
           {...handlers}
-          className="advisor tool-card relative rounded-[1.75rem] border border-orange-300/80 bg-gradient-to-b from-[#0f172a] via-[#0b1220] to-[#070b14] p-5 shadow-2xl shadow-slate-900/20"
+          className="advisor tool-card relative rounded-[1.75rem] border-2 border-orange-300 bg-white overflow-hidden shadow-2xl shadow-orange-950/10"
         >
-          {/* Lanyard slot */}
-          <div className="mx-auto mb-3.5 h-2.5 w-14 rounded-full border border-slate-700/80 bg-[#060a13]" />
-
-          <div className="text-center space-y-2">
-            <span className="inline-block rounded-full border border-orange-400/45 bg-orange-500/15 px-3 py-1 font-mono-code text-[10px] font-semibold tracking-wider text-orange-300 uppercase">
+          {/* Warm Orange Gradient Header */}
+          <div className="bg-gradient-to-br from-orange-600 via-orange-500 to-amber-500 px-5 pt-4 pb-6 text-white text-center">
+            <div className="mx-auto mb-3 h-2 w-14 rounded-full bg-white/35" />
+            <span className="inline-block rounded-full border border-white/35 bg-white/15 px-3 py-0.5 font-mono-code text-[10px] font-bold tracking-wider uppercase">
               {data.event.departmentName}
             </span>
-            <h3 className="text-lg font-extrabold tracking-tight text-white uppercase">
+            <h3 className="mt-2 text-base sm:text-lg font-extrabold tracking-tight leading-snug">
               {data.event.title}
             </h3>
-            <p className="text-[11px] text-slate-300 truncate">{venueLine}</p>
           </div>
 
-          {/* Student portrait + info */}
-          <div className="my-4 flex flex-col items-center">
-            <div className="relative h-16 w-16 rounded-full border-2 border-orange-400 bg-slate-800 overflow-hidden flex items-center justify-center shadow-lg">
-              {data.photoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={data.photoUrl}
-                  alt={data.fullName}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <span className="font-mono-code text-base font-bold text-orange-200">
-                  {data.fullName.slice(0, 2).toUpperCase()}
+          <div className="px-5 pb-5 -mt-6">
+            {/* Student portrait + info */}
+            <div className="flex flex-col items-center">
+              <div className="relative h-16 w-16 rounded-full border-4 border-white bg-slate-100 overflow-hidden flex items-center justify-center shadow-lg">
+                {data.photoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={data.photoUrl}
+                    alt={data.fullName}
+                    className="h-full w-full object-cover object-[50%_22%]"
+                  />
+                ) : (
+                  <span className="font-mono-code text-base font-bold text-orange-700">
+                    {data.fullName.slice(0, 2).toUpperCase()}
+                  </span>
+                )}
+                <span className="absolute -bottom-0.5 -right-0.5 h-5 w-5 rounded-full bg-emerald-500 text-white flex items-center justify-center ring-2 ring-white">
+                  <Check className="h-3 w-3 stroke-[3]" />
                 </span>
-              )}
-              <span className="absolute -bottom-0.5 -right-0.5 h-5 w-5 rounded-full bg-orange-500 text-white flex items-center justify-center ring-2 ring-[#0b1220]">
-                <Check className="h-3 w-3 stroke-[3]" />
-              </span>
+              </div>
+
+              <p className="mt-2.5 text-sm font-extrabold tracking-wide text-slate-900 uppercase text-center">
+                {data.fullName}
+              </p>
+              <div className="mt-1 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 font-mono-code text-[10px] font-bold text-orange-800 text-center">
+                {data.regId} · {data.program.toUpperCase()} · Sem {data.semester} (
+                {data.section})
+              </div>
             </div>
 
-            <p className="mt-2.5 text-sm font-extrabold tracking-wide text-white uppercase text-center">
-              {data.fullName}
-            </p>
-            <div className="mt-1.5 rounded-full border border-slate-700/70 bg-slate-900/80 px-3 py-1 font-mono-code text-[10px] text-slate-200 text-center">
-              {data.regId} · {data.program.toUpperCase()} · Sem {data.semester} (
-              {data.section})
+            {/* Event Date, Time & Venue */}
+            <div className="mt-3.5 rounded-2xl border border-[#ede4d8] bg-[#faf8f5] px-3.5 py-2.5 space-y-1 text-[11px] text-slate-700">
+              <p className="flex items-center justify-center gap-1.5 font-semibold text-slate-900">
+                <Calendar className="h-3.5 w-3.5 text-orange-600 shrink-0" />
+                <span>{dateLine}</span>
+              </p>
+              <p className="flex items-center justify-center gap-1.5 text-slate-600 truncate">
+                <MapPin className="h-3.5 w-3.5 text-orange-600 shrink-0" />
+                <span className="truncate">{venueLine}</span>
+              </p>
             </div>
-          </div>
 
-          {/* Real QR code container */}
-          <div className="mx-auto w-44 rounded-2xl border-2 border-orange-400/80 bg-white p-3 text-center shadow-inner">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={data.pass.qrDataUrl}
-              alt={`Entry QR code for ${data.regId}`}
-              className="mx-auto h-32 w-32"
-            />
-            <p className="mt-1 font-mono-code text-[9px] font-bold tracking-wider text-slate-800">
-              HMAC-SHA256 VERIFIED
-            </p>
-          </div>
-
-          {/* Perforated divider */}
-          <div className="relative my-4 flex items-center">
-            <div className="-ml-5 h-4 w-2.5 rounded-r-full border border-l-0 border-orange-400/45 bg-[#faf8f5]" />
-            <div className="flex-1 border-t border-dashed border-slate-700" />
-            <div className="-mr-5 h-4 w-2.5 rounded-l-full border border-r-0 border-orange-400/45 bg-[#faf8f5]" />
-          </div>
-
-          <div className="space-y-2 text-center">
-            <div className="rounded-lg border border-rose-500/40 bg-rose-950/50 px-2.5 py-1.5 font-mono-code text-[9px] font-semibold tracking-wider text-rose-200">
-              SINGLE-ENTRY CRYPTOGRAPHIC PASS — DO NOT SHARE
+            {/* Zoomed-out QR code container */}
+            <div className="mx-auto mt-3.5 w-40 rounded-2xl border border-[#e7dfd4] bg-white p-3.5 text-center shadow-sm">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={data.pass.qrDataUrl}
+                alt={`Entry QR code for ${data.regId}`}
+                className="mx-auto h-28 w-28"
+              />
+              <p className="mt-1.5 font-mono-code text-[9px] font-bold tracking-wider text-orange-700">
+                SCAN AT GATE
+              </p>
             </div>
-            <p className="inline-flex items-center justify-center gap-1.5 font-mono-code text-[10px] text-slate-400">
-              <ShieldCheck className="h-3.5 w-3.5 text-orange-400" />
-              SIG: {data.pass.sigPreview}
-            </p>
+
+            {/* Perforated divider */}
+            <div className="relative my-3.5 flex items-center">
+              <div className="-ml-5 h-4 w-2.5 rounded-r-full border border-l-0 border-orange-200 bg-[#faf8f5]" />
+              <div className="flex-1 border-t border-dashed border-[#dfd7cb]" />
+              <div className="-mr-5 h-4 w-2.5 rounded-l-full border border-r-0 border-orange-200 bg-[#faf8f5]" />
+            </div>
+
+            <div className="rounded-xl bg-slate-900 px-3 py-2 text-center">
+              <p className="inline-flex items-center justify-center gap-1.5 font-mono-code text-[10px] font-bold tracking-wider text-white uppercase">
+                <Ticket className="h-3.5 w-3.5 text-orange-400" />
+                Valid for Single Entry · Do Not Share
+              </p>
+            </div>
           </div>
         </div>
       </div>

@@ -50,6 +50,7 @@ function CashDeskInner({
 
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [photoPath, setPhotoPath] = useState<string | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -71,6 +72,7 @@ function CashDeskInner({
       const compressed = await compressImageClient(file, {
         maxLongEdge: 720,
         quality: 0.72,
+        centerFace: true,
       });
       const fd = new FormData();
       fd.set("purpose", "photo");
@@ -123,6 +125,7 @@ function CashDeskInner({
         body: JSON.stringify({
           fullName: fullName.trim(),
           phone: phone.trim(),
+          email: email.trim() || undefined,
           photoPath,
         }),
       });
@@ -156,6 +159,7 @@ function CashDeskInner({
       // Reset form cleanly for fast next student entry
       setFullName("");
       setPhone("");
+      setEmail("");
       setPhotoPath(null);
       setPhotoPreview(null);
       pushToast(`Recorded ${json.regId}`, "success");
@@ -353,6 +357,18 @@ function CashDeskInner({
               hint="Student uses this mobile + Reg ID on /status"
             />
 
+            <Input
+              label="Student Email (Optional)"
+              name="email"
+              type="email"
+              value={email}
+              onChange={(e) => {
+                setError(null);
+                setEmail(e.target.value);
+              }}
+              placeholder="student@gmail.com"
+            />
+
             {/* Locked Assigned Program / Semester / Section */}
             <div className="rounded-2xl border border-[#e7dfd4] bg-[#faf8f5] px-4 py-3 flex items-center justify-between gap-3">
               <div>
@@ -366,45 +382,66 @@ function CashDeskInner({
               <Lock className="h-4 w-4 text-orange-600 shrink-0" />
             </div>
 
-            {/* Optional Student Portrait Upload */}
-            <div className="rounded-2xl border border-dashed border-[#d9cfc1] bg-[#faf8f5] p-3.5 flex items-center gap-3.5">
-              <div className="h-14 w-14 rounded-full border-2 border-orange-300 bg-white overflow-hidden flex items-center justify-center shrink-0">
-                {photoPreview ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={photoPreview}
-                    alt="Student portrait preview"
-                    className="h-full w-full object-cover"
+            {/* Optional Student Portrait Upload (Camera or Gallery) */}
+            <div className="rounded-2xl border border-dashed border-[#d9cfc1] bg-[#faf8f5] p-3.5 space-y-3">
+              <div className="flex items-center gap-3.5">
+                <div className="h-14 w-14 rounded-full border-2 border-orange-300 bg-white overflow-hidden flex items-center justify-center shrink-0">
+                  {photoPreview ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={photoPreview}
+                      alt="Student portrait preview"
+                      className="h-full w-full object-cover object-[50%_22%]"
+                    />
+                  ) : (
+                    <Camera className="h-5 w-5 text-slate-400" />
+                  )}
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs sm:text-sm font-semibold text-slate-900">
+                    Student Portrait (Optional)
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Auto face-centered &amp; compressed. Skip if busy.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-orange-300 bg-white hover:bg-orange-50 px-3 text-xs font-semibold text-orange-700 cursor-pointer whitespace-nowrap">
+                  {uploadingPhoto ? (
+                    <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                  ) : (
+                    <Camera className="h-4 w-4 shrink-0" />
+                  )}
+                  Take Photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="user"
+                    disabled={uploadingPhoto}
+                    onChange={(e) => handlePhotoUpload(e.target.files?.[0])}
+                    className="sr-only"
                   />
-                ) : (
-                  <Camera className="h-5 w-5 text-slate-400" />
-                )}
-              </div>
+                </label>
 
-              <div className="flex-1 min-w-0">
-                <p className="text-xs sm:text-sm font-semibold text-slate-900">
-                  Student Portrait (Optional)
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  Skip if busy — student can upload at /status later.
-                </p>
+                <label className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#dfd7cb] bg-white hover:border-orange-300 px-3 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap">
+                  {uploadingPhoto ? (
+                    <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                  ) : (
+                    <Camera className="h-4 w-4 shrink-0 text-orange-600" />
+                  )}
+                  {photoPath ? "Replace Gallery" : "From Gallery"}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={uploadingPhoto}
+                    onChange={(e) => handlePhotoUpload(e.target.files?.[0])}
+                    className="sr-only"
+                  />
+                </label>
               </div>
-
-              <label className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-orange-300 bg-white hover:bg-orange-50 px-3 text-xs font-semibold text-orange-700 cursor-pointer shrink-0">
-                {uploadingPhoto ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Camera className="h-4 w-4" />
-                )}
-                {photoPath ? "Replace" : "Add Photo"}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  disabled={uploadingPhoto}
-                  onChange={(e) => handlePhotoUpload(e.target.files?.[0])}
-                  className="sr-only"
-                />
-              </label>
             </div>
 
             <Button

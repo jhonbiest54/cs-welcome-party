@@ -260,6 +260,7 @@ function WizardInner({
       const compressed = await compressImageClient(rawFile, {
         maxLongEdge: purpose === "photo" ? 720 : 1080,
         quality: 0.72,
+        centerFace: purpose === "photo",
       });
 
       const fd = new FormData();
@@ -493,7 +494,10 @@ function WizardInner({
               />
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-bold text-slate-900 truncate">
+              <p className="text-sm font-bold text-slate-900 truncate sm:hidden">
+                AWKUM CS Party 2026
+              </p>
+              <p className="text-sm font-bold text-slate-900 truncate hidden sm:block">
                 {initialConfig.eventTitle}
               </p>
               <p className="text-[11px] text-slate-500 truncate">
@@ -504,7 +508,7 @@ function WizardInner({
 
           <Link
             href="/"
-            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-[#dfd7cb] bg-white hover:border-orange-400 px-3.5 text-xs sm:text-sm font-semibold text-slate-700"
+            className="min-h-[44px] shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-xl border border-[#dfd7cb] bg-white hover:border-orange-400 px-3.5 text-xs sm:text-sm font-semibold text-slate-700"
           >
             <ArrowLeft className="h-4 w-4" />
             Home

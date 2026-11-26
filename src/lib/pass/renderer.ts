@@ -64,7 +64,8 @@ export async function renderPassCardPng(params: {
   section: string;
   departmentName: string;
   eventTitle: string;
-  venueSubtitle: string;
+  dateLine: string;
+  venueLine: string;
   passHash: string;
   photoBuffer: Buffer | null;
 }): Promise<Buffer> {
@@ -75,77 +76,68 @@ export async function renderPassCardPng(params: {
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
 
-  // Deep navy gradient
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, "#0a0f1c");
-  bg.addColorStop(0.5, "#0b1220");
-  bg.addColorStop(1, "#070b14");
-  ctx.fillStyle = bg;
+  // Warm Studio White background
+  ctx.fillStyle = "#faf8f5";
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle dotted grid
-  ctx.fillStyle = "rgba(148, 163, 184, 0.08)";
-  for (let y = 32; y < H; y += 26) {
-    for (let x = 32; x < W; x += 26) {
+  // Subtle orange dot grid
+  ctx.fillStyle = "rgba(234, 88, 12, 0.08)";
+  for (let y = 32; y < H; y += 28) {
+    for (let x = 32; x < W; x += 28) {
       ctx.beginPath();
       ctx.arc(x, y, 1.4, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
-  // Subtle emerald + orange ambient glow at top
-  const glow = ctx.createRadialGradient(W / 2, 160, 20, W / 2, 160, 420);
-  glow.addColorStop(0, "rgba(16, 185, 129, 0.16)");
-  glow.addColorStop(1, "rgba(16, 185, 129, 0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, W, 560);
-
-  // Outer emerald frame
-  ctx.strokeStyle = "rgba(16, 185, 129, 0.72)";
+  // Outer white card with orange frame
+  ctx.fillStyle = "#ffffff";
+  ctx.strokeStyle = "#ea580c";
   ctx.lineWidth = 4;
-  drawRoundedRect(ctx, 24, 24, W - 48, H - 48, 36);
-  ctx.stroke();
-
-  // Top lanyard slot pill
-  ctx.fillStyle = "#050810";
-  ctx.strokeStyle = "#334155";
-  ctx.lineWidth = 2;
-  drawRoundedRect(ctx, W / 2 - 72, 54, 144, 22, 11);
+  drawRoundedRect(ctx, 32, 32, W - 64, H - 64, 40);
   ctx.fill();
   ctx.stroke();
+
+  // Top Orange Gradient Header Band
+  const hdr = ctx.createLinearGradient(32, 32, W - 32, 272);
+  hdr.addColorStop(0, "#ea580c");
+  hdr.addColorStop(1, "#f59e0b");
+  ctx.save();
+  drawRoundedRect(ctx, 32, 32, W - 64, 240, 40);
+  ctx.clip();
+  ctx.fillStyle = hdr;
+  ctx.fillRect(32, 32, W - 64, 240);
+  ctx.restore();
+
+  // Lanyard slot pill
+  ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+  drawRoundedRect(ctx, W / 2 - 64, 58, 128, 16, 8);
+  ctx.fill();
 
   // Department pill
-  ctx.fillStyle = "rgba(16, 185, 129, 0.14)";
-  ctx.strokeStyle = "rgba(16, 185, 129, 0.55)";
-  ctx.lineWidth = 2;
-  drawRoundedRect(ctx, W / 2 - 230, 102, 460, 40, 20);
-  ctx.fill();
-  ctx.stroke();
-
   ctx.textAlign = "center";
-  ctx.fillStyle = "#6ee7b7";
-  ctx.font = 'bold 17px "JetBrains Mono", monospace';
-  ctx.fillText(params.departmentName.toUpperCase(), W / 2, 128);
-
-  // Event Title & Subtitle
+  ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+  drawRoundedRect(ctx, W / 2 - 220, 96, 440, 36, 18);
+  ctx.fill();
   ctx.fillStyle = "#ffffff";
-  ctx.font = '800 38px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(params.eventTitle.toUpperCase(), W / 2, 194);
+  ctx.font = 'bold 16px "JetBrains Mono", monospace';
+  ctx.fillText(params.departmentName.toUpperCase(), W / 2, 120);
 
-  ctx.fillStyle = "#cbd5e1";
-  ctx.font = '500 20px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(params.venueSubtitle, W / 2, 232);
+  // Event Title
+  ctx.fillStyle = "#ffffff";
+  ctx.font = '800 30px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(params.eventTitle, W / 2, 182);
 
-  // Circular portrait
+  // Circular portrait overlapping banner
   const cx = W / 2;
-  const cy = 352;
+  const cy = 285;
   const radius = 84;
 
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.clip();
-  ctx.fillStyle = "#1e293b";
+  ctx.fillStyle = "#f1f5f9";
   ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
 
   if (params.photoBuffer) {
@@ -159,26 +151,26 @@ export async function renderPassCardPng(params: {
       const dh = img.height * scale;
       ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
     } catch {
-      ctx.fillStyle = "#6ee7b7";
+      ctx.fillStyle = "#ea580c";
       ctx.font = 'bold 42px "JetBrains Mono", monospace';
       ctx.fillText(params.fullName.slice(0, 2).toUpperCase(), cx, cy + 14);
     }
   }
   ctx.restore();
 
-  // Emerald ring
-  ctx.strokeStyle = "#10b981";
-  ctx.lineWidth = 5;
+  // White + Orange portrait ring
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 8;
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Verified check badge
+  // Verified emerald check badge
   ctx.fillStyle = "#10b981";
   ctx.beginPath();
   ctx.arc(cx + 58, cy + 58, 20, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = "#0b1220";
+  ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = 4;
   ctx.stroke();
 
@@ -191,31 +183,46 @@ export async function renderPassCardPng(params: {
   ctx.stroke();
 
   // Uppercase Student Name
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = "#0f172a";
   ctx.font = '800 34px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(params.fullName.toUpperCase(), W / 2, 488);
+  ctx.fillText(params.fullName.toUpperCase(), W / 2, 422);
 
   // Monospace Reg ID + Program pill
-  ctx.fillStyle = "#0f172a";
-  ctx.strokeStyle = "#334155";
+  ctx.fillStyle = "#fff7ed";
+  ctx.strokeStyle = "#fed7aa";
   ctx.lineWidth = 2;
-  drawRoundedRect(ctx, 110, 514, W - 220, 44, 22);
+  drawRoundedRect(ctx, 110, 446, W - 220, 44, 22);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = "#e2e8f0";
+  ctx.fillStyle = "#9a3412";
   ctx.font = 'bold 19px "JetBrains Mono", monospace';
   ctx.fillText(
-    `${params.regId} · ${params.program.toUpperCase()} - Semester ${params.semester} (${params.section})`,
+    `${params.regId} · ${params.program.toUpperCase()} - Sem ${params.semester} (${params.section})`,
     W / 2,
-    543
+    475
   );
 
-  // White QR Container encoding ONLY 64-hex pass_hash
+  // Event Date, Time & Venue Box
+  ctx.fillStyle = "#faf8f5";
+  ctx.strokeStyle = "#e7dfd4";
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, 96, 514, W - 192, 92, 22);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#0f172a";
+  ctx.font = 'bold 22px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(params.dateLine, W / 2, 552);
+  ctx.fillStyle = "#475569";
+  ctx.font = '600 20px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(params.venueLine, W / 2, 586);
+
+  // Zoomed-out QR Container encoding ONLY 64-hex pass_hash
   const qrBuffer = await QRCode.toBuffer(params.passHash, {
     errorCorrectionLevel: "H",
-    margin: 1,
-    width: 280,
+    margin: 3,
+    width: 240,
     color: {
       dark: "#0f172a",
       light: "#ffffff",
@@ -224,59 +231,36 @@ export async function renderPassCardPng(params: {
   const qrImg = await loadImage(qrBuffer);
 
   ctx.fillStyle = "#ffffff";
-  ctx.strokeStyle = "#10b981";
-  ctx.lineWidth = 4;
-  drawRoundedRect(ctx, W / 2 - 170, 588, 340, 368, 28);
+  ctx.strokeStyle = "#e7dfd4";
+  ctx.lineWidth = 3;
+  drawRoundedRect(ctx, W / 2 - 155, 636, 310, 326, 28);
   ctx.fill();
   ctx.stroke();
 
-  ctx.drawImage(qrImg, W / 2 - 140, 614, 280, 280);
+  ctx.drawImage(qrImg, W / 2 - 118, 662, 236, 236);
 
-  ctx.fillStyle = "#0f172a";
+  ctx.fillStyle = "#c2410c";
   ctx.font = 'bold 17px "JetBrains Mono", monospace';
-  ctx.fillText("HMAC-SHA256 VERIFIED", W / 2, 932);
+  ctx.fillText("SCAN AT GATE", W / 2, 932);
 
   // Perforated ticket-stub divider
   ctx.setLineDash([12, 10]);
-  ctx.strokeStyle = "#334155";
+  ctx.strokeStyle = "#dfd7cb";
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(48, 995);
-  ctx.lineTo(W - 48, 995);
+  ctx.moveTo(56, 1004);
+  ctx.lineTo(W - 56, 1004);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Side notches
-  ctx.fillStyle = "#070b14";
-  ctx.beginPath();
-  ctx.arc(24, 995, 16, -Math.PI / 2, Math.PI / 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(W - 24, 995, 16, Math.PI / 2, -Math.PI / 2);
+  // Clean Footer Pill
+  ctx.fillStyle = "#0f172a";
+  drawRoundedRect(ctx, 110, 1042, W - 220, 56, 16);
   ctx.fill();
 
-  // Red warning pill
-  ctx.fillStyle = "rgba(136, 19, 55, 0.65)";
-  ctx.strokeStyle = "rgba(244, 63, 94, 0.55)";
-  ctx.lineWidth = 2;
-  drawRoundedRect(ctx, 90, 1026, W - 180, 44, 14);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = "#fecdd3";
-  ctx.font = 'bold 17px "JetBrains Mono", monospace';
-  ctx.fillText(
-    "SINGLE-ENTRY CRYPTOGRAPHIC PASS — DO NOT SHARE",
-    W / 2,
-    1054
-  );
-
-  // Footer signature
-  const upperHash = params.passHash.toUpperCase();
-  const sig = `${upperHash.slice(0, 10)}...${upperHash.slice(-8)}`;
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = 'bold 18px "JetBrains Mono", monospace';
-  ctx.fillText(`PAYMENT CONFIRMED · SIG: ${sig}`, W / 2, 1122);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = 'bold 19px "JetBrains Mono", monospace';
+  ctx.fillText("VALID FOR SINGLE ENTRY · DO NOT SHARE", W / 2, 1077);
 
   return canvas.toBuffer("image/png");
 }
@@ -326,15 +310,25 @@ export async function issueOrRegeneratePassForRegistration(options: {
       : generatePassHash(reg.reg_id, reg.full_name);
 
   const cardVersion = settings?.card_version ?? 1;
-  const venueParts: string[] = [];
-  if (settings?.venue) venueParts.push(settings.venue);
-  if (settings?.event_date) venueParts.push(settings.event_date);
-  if (settings?.doors_open_time)
-    venueParts.push(`Doors Open ${settings.doors_open_time}`);
-  const venueSubtitle =
-    venueParts.length > 0
-      ? venueParts.join(" · ")
-      : "Venue & date to be announced";
+  const dateParts: string[] = [];
+  if (settings?.event_date) {
+    const d = new Date(settings.event_date);
+    dateParts.push(
+      Number.isNaN(d.getTime())
+        ? settings.event_date
+        : new Intl.DateTimeFormat("en-PK", {
+            timeZone: "Asia/Karachi",
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+          }).format(d)
+    );
+  } else {
+    dateParts.push("17 Dec 2026");
+  }
+  if (settings?.doors_open_time) dateParts.push(settings.doors_open_time);
+  const dateLine = dateParts.join(" · ");
+  const venueLine = settings?.venue || "To be announced soon";
 
   const pngBuffer = await renderPassCardPng({
     regId: reg.reg_id,
@@ -344,8 +338,9 @@ export async function issueOrRegeneratePassForRegistration(options: {
     section: reg.section,
     departmentName:
       settings?.department_name ?? "Department of Computer Science",
-    eventTitle: settings?.event_title ?? "Welcome & Farewell Pass",
-    venueSubtitle,
+    eventTitle: settings?.event_title ?? "AWKUM CS Welcome & Farewell Party 2026",
+    dateLine,
+    venueLine,
     passHash,
     photoBuffer,
   });

@@ -159,14 +159,16 @@ export function CashHandoverClient({
                 variant="primary"
                 size="md"
                 className="flex-1"
+                disabled={r.outstanding <= 0}
                 onClick={() => {
+                  if (r.outstanding <= 0) return;
                   setModalCr(r);
-                  setAmount(r.outstanding > 0 ? String(r.outstanding) : "");
+                  setAmount(String(r.outstanding));
                   setNotes("");
                 }}
               >
                 <Plus className="h-4 w-4" />
-                Record Cash Received
+                {r.outstanding <= 0 ? "All Cash Settled" : "Record Cash Received"}
               </Button>
 
               {r.photoReadyPendingIds.length > 0 && (
@@ -233,9 +235,10 @@ export function CashHandoverClient({
       >
         <form onSubmit={handleRecordHandover} className="space-y-4">
           <Input
-            label="Amount Received (PKR)"
+            label={`Amount Received (Max ${modalCr?.outstanding.toLocaleString() ?? 0} PKR)`}
             type="number"
             min={1}
+            max={modalCr?.outstanding ?? 1}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             required

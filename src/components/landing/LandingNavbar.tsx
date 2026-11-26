@@ -16,6 +16,24 @@ const NAV_LINKS = [
 export function LandingNavbar() {
   const [open, setOpen] = useState(false);
 
+  function handleMobileNavClick(
+    e: React.MouseEvent<HTMLAnchorElement>,
+    href: string
+  ) {
+    if (!href.startsWith("#")) {
+      setOpen(false);
+      return;
+    }
+    e.preventDefault();
+    setOpen(false);
+    setTimeout(() => {
+      const target = document.querySelector(href);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }, 120);
+  }
+
   return (
     <header className="sticky top-0 z-40 border-b border-[#e8e0d4] bg-[#faf8f5]/88 backdrop-blur-xl">
       <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8 h-16 sm:h-[72px] flex items-center justify-between gap-3">
@@ -100,7 +118,7 @@ export function LandingNavbar() {
                   <a
                     key={item.href}
                     href={item.href}
-                    onClick={() => setOpen(false)}
+                    onClick={(e) => handleMobileNavClick(e, item.href)}
                     className="min-h-[44px] rounded-xl border border-[#e7dfd4] bg-[#faf8f5] px-3 flex items-center justify-center text-sm font-medium text-slate-700 whitespace-nowrap"
                   >
                     {item.label}

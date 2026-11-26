@@ -112,7 +112,7 @@ export async function buildStatusPayload(
 
       const qrDataUrl = await QRCode.toDataURL(passRow.pass_hash, {
         errorCorrectionLevel: "H",
-        margin: 1,
+        margin: 3,
         width: 240,
         color: {
           dark: "#0f172a",

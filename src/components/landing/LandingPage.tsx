@@ -50,7 +50,9 @@ export interface PublicPaymentTeaser {
   method: "easypaisa" | "bank";
   label: string;
   accountTitle: string;
+  accountNumber?: string;
   bankName: string | null;
+  iban?: string | null;
 }
 
 const PROGRAMS = [
@@ -164,7 +166,11 @@ export function LandingPage({
 
                 <BlurRevealText
                   as="h1"
-                  text={`${eventInfo.eventTitle} 2026`}
+                  text={
+                    eventInfo.eventTitle.includes("2026")
+                      ? eventInfo.eventTitle
+                      : `${eventInfo.eventTitle} 2026`
+                  }
                   highlightWord="2026"
                   highlightClassName="text-orange-600"
                   className="text-fluid-hero font-extrabold tracking-tight text-slate-900"
@@ -421,7 +427,7 @@ export function LandingPage({
           {/* SIMPLE ONLINE PAYMENTS */}
           <section
             id="payments"
-            className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-8"
+            className="scroll-mt-20 mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-8"
           >
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
               <div className="space-y-2">
@@ -462,12 +468,30 @@ export function LandingPage({
                       {acc.label}
                     </h3>
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-600">
-                    Account Title:{" "}
-                    <span className="font-semibold text-slate-900">
-                      {acc.accountTitle}
-                    </span>
-                  </p>
+                  <div className="space-y-1 text-xs sm:text-sm text-slate-600">
+                    <p>
+                      Account Title:{" "}
+                      <span className="font-semibold text-slate-900">
+                        {acc.accountTitle}
+                      </span>
+                    </p>
+                    {acc.accountNumber && (
+                      <p>
+                        Account No:{" "}
+                        <span className="font-mono-code font-semibold text-slate-900">
+                          {acc.accountNumber}
+                        </span>
+                      </p>
+                    )}
+                    {acc.iban && (
+                      <p className="break-all">
+                        IBAN:{" "}
+                        <span className="font-mono-code font-semibold text-slate-900">
+                          {acc.iban}
+                        </span>
+                      </p>
+                    )}
+                  </div>
                   <Link
                     href="/register"
                     className="animated-underline text-xs font-semibold text-orange-600"
@@ -538,7 +562,7 @@ export function LandingPage({
           {/* FAQ SECTION */}
           <section
             id="faq"
-            className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-8"
+            className="scroll-mt-20 mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-8"
           >
             <div className="space-y-2">
               <span className="font-mono-code text-xs uppercase tracking-widest text-orange-600 font-semibold">

@@ -54,6 +54,7 @@ export function SettingsManagerClient({
   const [accTitle, setAccTitle] = useState("");
   const [accNumber, setAccNumber] = useState("");
   const [accBankName, setAccBankName] = useState("");
+  const [accIban, setAccIban] = useState("");
   const [savingAcc, setSavingAcc] = useState(false);
 
   async function handleSaveEvent(e: FormEvent) {
@@ -112,6 +113,7 @@ export function SettingsManagerClient({
           accountTitle: accTitle,
           accountNumber: accNumber,
           bankName: accBankName || null,
+          iban: accMethod === "bank" ? accIban || null : null,
           active: true,
         }),
       });
@@ -127,6 +129,7 @@ export function SettingsManagerClient({
       setAccTitle("");
       setAccNumber("");
       setAccBankName("");
+      setAccIban("");
       router.refresh();
     } finally {
       setSavingAcc(false);
@@ -291,9 +294,10 @@ export function SettingsManagerClient({
                     ({a.method})
                   </span>
                 </p>
-                <p className="font-mono-code text-xs text-slate-600">
+                <p className="font-mono-code text-xs text-slate-600 break-all">
                   {a.account_title} · {a.account_number}
                   {a.bank_name ? ` · ${a.bank_name}` : ""}
+                  {a.iban ? ` · IBAN: ${a.iban}` : ""}
                 </p>
               </div>
               {isSuperAdmin && (
@@ -350,12 +354,20 @@ export function SettingsManagerClient({
               />
             </div>
             {accMethod === "bank" && (
-              <Input
-                label="Bank Name"
-                value={accBankName}
-                onChange={(e) => setAccBankName(e.target.value)}
-                placeholder="e.g. Meezan Bank"
-              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input
+                  label="Bank Name"
+                  value={accBankName}
+                  onChange={(e) => setAccBankName(e.target.value)}
+                  placeholder="e.g. UBL Bank"
+                />
+                <Input
+                  label="IBAN Number"
+                  value={accIban}
+                  onChange={(e) => setAccIban(e.target.value.toUpperCase())}
+                  placeholder="e.g. PK36UNIL0109000..."
+                />
+              </div>
             )}
             <Button
               type="submit"

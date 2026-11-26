@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { QrCode, RefreshCw } from "lucide-react";
+import { Download, QrCode, RefreshCw, Users } from "lucide-react";
 import { Button, Card } from "@/components/ui";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -19,12 +19,24 @@ export interface ScanLogViewItem {
   staff_name: string | null;
 }
 
+export interface ScannerBreakdownItem {
+  staffId: string;
+  staffName: string;
+  email: string;
+  valid: number;
+  duplicate: number;
+  rejected: number;
+  total: number;
+}
+
 export function AdminScansClient({
   initialScans,
+  scannerBreakdown,
   checkedInCount,
   approvedCount,
 }: {
   initialScans: ScanLogViewItem[];
+  scannerBreakdown: ScannerBreakdownItem[];
   checkedInCount: number;
   approvedCount: number;
 }) {
@@ -74,17 +86,83 @@ export function AdminScansClient({
           </p>
         </div>
 
-        <Button
-          type="button"
-          variant="secondary"
-          size="md"
-          loading={refreshing}
-          onClick={handleRefresh}
-        >
-          <RefreshCw className="h-4 w-4" />
-          Refresh Feed
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href="/api/admin/export"
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 hover:bg-orange-500 px-4 text-sm font-semibold text-white shadow-sm whitespace-nowrap"
+          >
+            <Download className="h-4 w-4" />
+            Export Excel (.xlsx)
+          </a>
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            loading={refreshing}
+            onClick={handleRefresh}
+          >
+            <RefreshCw className="h-4 w-4" />
+            Refresh Feed
+          </Button>
+        </div>
       </div>
+
+      {/* Entries by Scanner Name */}
+      <Card className="p-5 space-y-3">
+        <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+          <Users className="h-4 w-4 text-orange-600" />
+          Entries by Gate Scanner
+        </h2>
+        {scannerBreakdown.length === 0 ? (
+          <p className="text-xs text-slate-500">No gate scanners active yet.</p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {scannerBreakdown.map((sc) => (
+              <div
+                key={sc.staffId}
+                className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-4 space-y-2"
+              >
+                <div>
+                  <p className="font-bold text-sm text-slate-900 truncate">
+                    {sc.staffName}
+                  </p>
+                  {sc.email && (
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {sc.email}
+                    </p>
+                  )}
+                </div>
+                <div className="grid grid-cols-4 gap-1.5 text-center text-xs">
+                  <div className="rounded-lg bg-emerald-50 border border-emerald-200 py-1.5">
+                    <p className="font-mono-code font-extrabold text-emerald-700">
+                      {sc.valid}
+                    </p>
+                    <p className="text-[10px] text-emerald-800">Valid</p>
+                  </div>
+                  <div className="rounded-lg bg-rose-50 border border-rose-200 py-1.5">
+                    <p className="font-mono-code font-extrabold text-rose-700">
+                      {sc.duplicate}
+                    </p>
+                    <p className="text-[10px] text-rose-800">Dup</p>
+                  </div>
+                  <div className="rounded-lg bg-amber-50 border border-amber-200 py-1.5">
+                    <p className="font-mono-code font-extrabold text-amber-700">
+                      {sc.rejected}
+                    </p>
+                    <p className="text-[10px] text-amber-800">Rej</p>
+                  </div>
+                  <div className="rounded-lg bg-white border border-[#e7dfd4] py-1.5">
+                    <p className="font-mono-code font-extrabold text-slate-900">
+                      {sc.total}
+                    </p>
+                    <p className="text-[10px] text-slate-600">Total</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
 
       <Card className="overflow-hidden">
         <div className="divide-y divide-[#ede4d8]">

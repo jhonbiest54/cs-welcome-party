@@ -814,7 +814,7 @@ export function SmoothFaqAccordion({
                 className="h-4 w-4 shrink-0 text-orange-600"
                 style={{
                   transform: isOpen ? "rotate(45deg)" : "rotate(0deg)",
-                  transition: "transform 400ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+                  transition: "transform 180ms ease-out",
                 }}
               />
             </button>
@@ -823,12 +823,12 @@ export function SmoothFaqAccordion({
               style={{
                 display: "grid",
                 gridTemplateRows: isOpen ? "1fr" : "0fr",
-                transition: "grid-template-rows 380ms var(--st-ease-out-expo)",
+                transition: "grid-template-rows 180ms ease-out",
               }}
             >
               <div className="overflow-hidden">
                 <div className="px-5 pb-4 pt-3 border-t border-[#efe9e0] text-xs sm:text-sm leading-relaxed text-slate-600">
-                  {isOpen ? <LetterReveal text={item.answer} /> : item.answer}
+                  {item.answer}
                 </div>
               </div>
             </div>

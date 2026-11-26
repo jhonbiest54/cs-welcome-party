@@ -37,6 +37,42 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const [{ data: cashRegs }, { data: existingHandovers }] = await Promise.all([
+    admin
+      .from("registrations")
+      .select("amount")
+      .eq("pay_method", "cash")
+      .eq("collected_by_staff_id", crRow.user_id)
+      .neq("status", "rejected"),
+    admin
+      .from("cash_handovers")
+      .select("amount")
+      .eq("cr_gr_staff_id", crRow.user_id),
+  ]);
+
+  const totalCollected = (cashRegs ?? []).reduce((acc, r) => acc + r.amount, 0);
+  const totalHandedOver = (existingHandovers ?? []).reduce(
+    (acc, h) => acc + h.amount,
+    0
+  );
+  const outstanding = Math.max(0, totalCollected - totalHandedOver);
+
+  if (outstanding <= 0) {
+    return NextResponse.json(
+      { error: "All cash for this CR/GR is already settled (0 PKR outstanding)." },
+      { status: 400 }
+    );
+  }
+
+  if (parsed.data.amount > outstanding) {
+    return NextResponse.json(
+      {
+        error: `Amount exceeds outstanding cash (${outstanding.toLocaleString()} PKR).`,
+      },
+      { status: 400 }
+    );
+  }
+
   const { data: inserted, error } = await admin
     .from("cash_handovers")
     .insert({

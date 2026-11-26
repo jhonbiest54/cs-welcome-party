@@ -7,13 +7,12 @@ import {
   ShieldAlert,
   LogOut,
   CheckCircle2,
-  RefreshCw,
 } from "lucide-react";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireStaffPage } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { CrOwnFeeForm } from "@/components/cr/CrOwnFeeForm";
+import { CrRefreshButton } from "@/components/cr/CrRefreshButton";
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
@@ -90,18 +89,12 @@ export default async function CrStatusPage() {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
-            <Link
-              href="/cr/status"
-              className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-[#dfd7cb] hover:border-orange-400 px-3 text-xs font-semibold text-slate-700"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Refresh
-            </Link>
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+            <CrRefreshButton />
             <form action="/api/auth/logout" method="POST">
               <button
                 type="submit"
-                className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-[#dfd7cb] hover:border-slate-400 px-3 text-xs font-semibold text-slate-700 cursor-pointer"
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#dfd7cb] hover:border-slate-400 px-3.5 text-xs font-semibold text-slate-700 whitespace-nowrap cursor-pointer"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 Sign Out
@@ -223,22 +216,22 @@ export default async function CrStatusPage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2.5 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2.5 shrink-0 w-full sm:w-auto">
             <a
               href={`tel:${adminPhone}`}
-              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-orange-300 bg-white hover:bg-orange-50 px-4 py-2 text-sm font-semibold text-orange-700 transition-colors"
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-orange-300 bg-white hover:bg-orange-50 px-4 py-2 text-sm font-semibold text-orange-700 whitespace-nowrap transition-colors"
             >
-              <Phone className="h-4 w-4" />
-              Call
+              <Phone className="h-4 w-4 shrink-0" />
+              Call Admin
             </a>
             <a
               href={`https://wa.me/${waPhone}?text=${waText}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 hover:bg-orange-500 px-4 py-2 text-sm font-semibold text-white transition-colors"
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 hover:bg-orange-500 px-4 py-2 text-sm font-semibold text-white whitespace-nowrap transition-colors"
             >
-              <MessageCircle className="h-4 w-4" />
-              WhatsApp Admin
+              <MessageCircle className="h-4 w-4 shrink-0" />
+              WhatsApp
             </a>
           </div>
         </div>

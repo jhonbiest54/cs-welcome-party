@@ -5,7 +5,7 @@ import {
   type PublicPaymentTeaser,
 } from "@/components/landing/LandingPage";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 30;
 
 function formatKarachiDate(iso: string | null): string | null {
   if (!iso) return null;
@@ -63,7 +63,7 @@ export default async function HomePage() {
         .maybeSingle(),
       admin
         .from("payment_accounts")
-        .select("id, method, label, account_title, bank_name")
+        .select("id, method, label, account_title, account_number, bank_name, iban")
         .eq("active", true)
         .order("sort_order", { ascending: true }),
     ]);
@@ -87,7 +87,9 @@ export default async function HomePage() {
         method: a.method,
         label: a.label,
         accountTitle: a.account_title,
+        accountNumber: a.account_number,
         bankName: a.bank_name,
+        iban: a.iban,
       }));
     }
   } catch {
