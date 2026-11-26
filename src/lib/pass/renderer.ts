@@ -76,12 +76,16 @@ export async function renderPassCardPng(params: {
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
 
-  // Warm Studio White background
-  ctx.fillStyle = "#faf8f5";
+  // Deep navy gradient (classic official pass)
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, "#0f172a");
+  bg.addColorStop(0.55, "#0b1220");
+  bg.addColorStop(1, "#070b14");
+  ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle orange dot grid
-  ctx.fillStyle = "rgba(234, 88, 12, 0.08)";
+  // Subtle dot grid
+  ctx.fillStyle = "rgba(255, 255, 255, 0.05)";
   for (let y = 32; y < H; y += 28) {
     for (let x = 32; x < W; x += 28) {
       ctx.beginPath();
@@ -90,54 +94,48 @@ export async function renderPassCardPng(params: {
     }
   }
 
-  // Outer white card with orange frame
-  ctx.fillStyle = "#ffffff";
-  ctx.strokeStyle = "#ea580c";
+  // Outer orange frame
+  ctx.strokeStyle = "#f97316";
   ctx.lineWidth = 4;
-  drawRoundedRect(ctx, 32, 32, W - 64, H - 64, 40);
+  drawRoundedRect(ctx, 24, 24, W - 48, H - 48, 36);
+  ctx.stroke();
+
+  // Lanyard slot pill
+  ctx.fillStyle = "#050810";
+  ctx.strokeStyle = "#334155";
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, W / 2 - 70, 52, 140, 20, 10);
   ctx.fill();
   ctx.stroke();
 
-  // Top Orange Gradient Header Band
-  const hdr = ctx.createLinearGradient(32, 32, W - 32, 272);
-  hdr.addColorStop(0, "#ea580c");
-  hdr.addColorStop(1, "#f59e0b");
-  ctx.save();
-  drawRoundedRect(ctx, 32, 32, W - 64, 240, 40);
-  ctx.clip();
-  ctx.fillStyle = hdr;
-  ctx.fillRect(32, 32, W - 64, 240);
-  ctx.restore();
-
-  // Lanyard slot pill
-  ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
-  drawRoundedRect(ctx, W / 2 - 64, 58, 128, 16, 8);
-  ctx.fill();
-
   // Department pill
   ctx.textAlign = "center";
-  ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
-  drawRoundedRect(ctx, W / 2 - 220, 96, 440, 36, 18);
+  ctx.fillStyle = "rgba(249, 115, 22, 0.14)";
+  ctx.strokeStyle = "#f97316";
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, W / 2 - 250, 96, 500, 38, 19);
   ctx.fill();
-  ctx.fillStyle = "#ffffff";
+  ctx.stroke();
+
+  ctx.fillStyle = "#fed7aa";
   ctx.font = 'bold 16px "JetBrains Mono", monospace';
-  ctx.fillText(params.departmentName.toUpperCase(), W / 2, 120);
+  ctx.fillText(`${params.departmentName.toUpperCase()} · AWKUM`, W / 2, 120);
 
-  // Event Title
+  // Event Title (sized cleanly inside card frame)
   ctx.fillStyle = "#ffffff";
-  ctx.font = '800 30px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(params.eventTitle, W / 2, 182);
+  ctx.font = '800 26px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(params.eventTitle, W / 2, 180, W - 110);
 
-  // Circular portrait overlapping banner
+  // Circular portrait
   const cx = W / 2;
-  const cy = 285;
-  const radius = 84;
+  const cy = 286;
+  const radius = 78;
 
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.clip();
-  ctx.fillStyle = "#f1f5f9";
+  ctx.fillStyle = "#1e293b";
   ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
 
   if (params.photoBuffer) {
@@ -151,16 +149,16 @@ export async function renderPassCardPng(params: {
       const dh = img.height * scale;
       ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
     } catch {
-      ctx.fillStyle = "#ea580c";
-      ctx.font = 'bold 42px "JetBrains Mono", monospace';
+      ctx.fillStyle = "#f97316";
+      ctx.font = 'bold 40px "JetBrains Mono", monospace';
       ctx.fillText(params.fullName.slice(0, 2).toUpperCase(), cx, cy + 14);
     }
   }
   ctx.restore();
 
-  // White + Orange portrait ring
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 8;
+  // Portrait ring
+  ctx.strokeStyle = "#f97316";
+  ctx.lineWidth = 5;
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.stroke();
@@ -168,61 +166,61 @@ export async function renderPassCardPng(params: {
   // Verified emerald check badge
   ctx.fillStyle = "#10b981";
   ctx.beginPath();
-  ctx.arc(cx + 58, cy + 58, 20, 0, Math.PI * 2);
+  ctx.arc(cx + 54, cy + 54, 19, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = "#ffffff";
+  ctx.strokeStyle = "#0b1220";
   ctx.lineWidth = 4;
   ctx.stroke();
 
   ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = 3.5;
   ctx.beginPath();
-  ctx.moveTo(cx + 50, cy + 58);
-  ctx.lineTo(cx + 56, cy + 64);
-  ctx.lineTo(cx + 67, cy + 51);
+  ctx.moveTo(cx + 46, cy + 54);
+  ctx.lineTo(cx + 52, cy + 60);
+  ctx.lineTo(cx + 63, cy + 47);
   ctx.stroke();
 
   // Uppercase Student Name
-  ctx.fillStyle = "#0f172a";
+  ctx.fillStyle = "#ffffff";
   ctx.font = '800 34px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(params.fullName.toUpperCase(), W / 2, 422);
+  ctx.fillText(params.fullName.toUpperCase(), W / 2, 416);
 
   // Monospace Reg ID + Program pill
-  ctx.fillStyle = "#fff7ed";
-  ctx.strokeStyle = "#fed7aa";
+  ctx.fillStyle = "#0f172a";
+  ctx.strokeStyle = "#334155";
   ctx.lineWidth = 2;
-  drawRoundedRect(ctx, 110, 446, W - 220, 44, 22);
+  drawRoundedRect(ctx, 110, 440, W - 220, 42, 21);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = "#9a3412";
+  ctx.fillStyle = "#e2e8f0";
   ctx.font = 'bold 19px "JetBrains Mono", monospace';
   ctx.fillText(
     `${params.regId} · ${params.program.toUpperCase()} - Sem ${params.semester} (${params.section})`,
     W / 2,
-    475
+    467
   );
 
   // Event Date, Time & Venue Box
-  ctx.fillStyle = "#faf8f5";
-  ctx.strokeStyle = "#e7dfd4";
+  ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+  ctx.strokeStyle = "#1e293b";
   ctx.lineWidth = 2;
-  drawRoundedRect(ctx, 96, 514, W - 192, 92, 22);
+  drawRoundedRect(ctx, 96, 504, W - 192, 88, 20);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = "#0f172a";
+  ctx.fillStyle = "#ffffff";
   ctx.font = 'bold 22px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(params.dateLine, W / 2, 552);
-  ctx.fillStyle = "#475569";
-  ctx.font = '600 20px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(params.venueLine, W / 2, 586);
+  ctx.fillText(params.dateLine, W / 2, 540);
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = '600 19px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(params.venueLine, W / 2, 574);
 
-  // Zoomed-out QR Container encoding ONLY 64-hex pass_hash
+  // Larger crisp QR Container encoding ONLY 64-hex pass_hash
   const qrBuffer = await QRCode.toBuffer(params.passHash, {
     errorCorrectionLevel: "H",
-    margin: 3,
-    width: 240,
+    margin: 2,
+    width: 312,
     color: {
       dark: "#0f172a",
       light: "#ffffff",
@@ -231,36 +229,32 @@ export async function renderPassCardPng(params: {
   const qrImg = await loadImage(qrBuffer);
 
   ctx.fillStyle = "#ffffff";
-  ctx.strokeStyle = "#e7dfd4";
-  ctx.lineWidth = 3;
-  drawRoundedRect(ctx, W / 2 - 155, 636, 310, 326, 28);
+  ctx.strokeStyle = "#f97316";
+  ctx.lineWidth = 4;
+  drawRoundedRect(ctx, W / 2 - 180, 620, 360, 360, 28);
   ctx.fill();
   ctx.stroke();
 
-  ctx.drawImage(qrImg, W / 2 - 118, 662, 236, 236);
-
-  ctx.fillStyle = "#c2410c";
-  ctx.font = 'bold 17px "JetBrains Mono", monospace';
-  ctx.fillText("SCAN AT GATE", W / 2, 932);
+  ctx.drawImage(qrImg, W / 2 - 156, 644, 312, 312);
 
   // Perforated ticket-stub divider
   ctx.setLineDash([12, 10]);
-  ctx.strokeStyle = "#dfd7cb";
+  ctx.strokeStyle = "#334155";
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(56, 1004);
-  ctx.lineTo(W - 56, 1004);
+  ctx.moveTo(56, 1020);
+  ctx.lineTo(W - 56, 1020);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Clean Footer Pill
-  ctx.fillStyle = "#0f172a";
-  drawRoundedRect(ctx, 110, 1042, W - 220, 56, 16);
+  // Clean Official Footer Pill
+  ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+  drawRoundedRect(ctx, 110, 1054, W - 220, 54, 16);
   ctx.fill();
 
   ctx.fillStyle = "#ffffff";
   ctx.font = 'bold 19px "JetBrains Mono", monospace';
-  ctx.fillText("VALID FOR SINGLE ENTRY · DO NOT SHARE", W / 2, 1077);
+  ctx.fillText("VALID FOR SINGLE ENTRY · DO NOT SHARE", W / 2, 1088);
 
   return canvas.toBuffer("image/png");
 }

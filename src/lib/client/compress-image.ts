@@ -1,9 +1,69 @@
 /**
  * Compresses an uploaded image file client-side via Canvas to WebP/JPEG
  * before sending it to POST /api/upload-url.
- * When `centerFace` is true, detects the face via FaceDetector (when available)
- * or uses an upper-third portrait bias so faces stay centered in circular avatars.
+ * When `centerFace` is true, uses native FaceDetector when available and
+ * falls back to a fast 64x64 skin-tone + upper-portrait centroid detector
+ * so faces stay centered across all mobile & desktop browsers.
  */
+function detectPortraitCentroid(
+  bitmap: ImageBitmap
+): { cx: number; cy: number } {
+  const sampleSize = 64;
+  const c = document.createElement("canvas");
+  c.width = sampleSize;
+  c.height = sampleSize;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return { cx: bitmap.width / 2, cy: bitmap.height * 0.34 };
+
+  ctx.drawImage(bitmap, 0, 0, sampleSize, sampleSize);
+  const { data } = ctx.getImageData(0, 0, sampleSize, sampleSize);
+
+  let sumX = 0;
+  let sumY = 0;
+  let weightSum = 0;
+
+  // Scan upper 78% where head/face normally sits
+  const maxY = Math.floor(sampleSize * 0.78);
+  for (let y = 2; y < maxY; y++) {
+    for (let x = 2; x < sampleSize - 2; x++) {
+      const idx = (y * sampleSize + x) * 4;
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+
+      // Broad skin-tone chrominance heuristic (works across light to deep tones)
+      const isSkin =
+        r > 60 &&
+        g > 40 &&
+        b > 20 &&
+        r > g &&
+        r > b &&
+        Math.abs(r - g) > 10 &&
+        r - b > 15;
+
+      if (isSkin) {
+        // Weight slightly higher toward center-X and upper-middle-Y
+        const centerBias = 1.2 - Math.abs(x / sampleSize - 0.5);
+        const w = Math.max(0.2, centerBias);
+        sumX += x * w;
+        sumY += y * w;
+        weightSum += w;
+      }
+    }
+  }
+
+  if (weightSum < 8) {
+    return { cx: bitmap.width / 2, cy: bitmap.height * 0.34 };
+  }
+
+  const normX = sumX / weightSum / sampleSize;
+  const normY = sumY / weightSum / sampleSize;
+  return {
+    cx: normX * bitmap.width,
+    cy: normY * bitmap.height,
+  };
+}
+
 export async function compressImageClient(
   file: File,
   options: { maxLongEdge: number; quality?: number; centerFace?: boolean }
@@ -19,12 +79,14 @@ export async function compressImageClient(
 
     if (centerFace) {
       const side = Math.min(bitmap.width, bitmap.height);
-      let cx = bitmap.width / 2;
-      let cy = bitmap.height * 0.36; // Natural upper-third portrait bias
+      let { cx, cy } = detectPortraitCentroid(bitmap);
 
       const FaceDet = (
         window as unknown as {
-          FaceDetector?: new (opts?: { fastMode?: boolean; maxDetectedFaces?: number }) => {
+          FaceDetector?: new (opts?: {
+            fastMode?: boolean;
+            maxDetectedFaces?: number;
+          }) => {
             detect: (
               src: ImageBitmap
             ) => Promise<Array<{ boundingBox: DOMRectReadOnly }>>;
@@ -39,10 +101,10 @@ export async function compressImageClient(
           if (faces[0]?.boundingBox) {
             const box = faces[0].boundingBox;
             cx = box.x + box.width / 2;
-            cy = box.y + box.height / 2;
+            cy = box.y + box.height * 0.48;
           }
         } catch {
-          // Use upper-third portrait bias fallback
+          // Keep skin-tone centroid fallback
         }
       }
 

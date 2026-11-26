@@ -8,13 +8,13 @@ import {
   ClipboardList,
   Download,
   LayoutDashboard,
-  LogOut,
   QrCode,
   Settings,
   ShieldCheck,
   Users,
 } from "lucide-react";
 import { ToastProvider } from "@/components/ui";
+import { LogoutButton } from "@/components/auth/LogoutButton";
 import type { StaffProfile } from "@/lib/auth/staff";
 
 export function AdminShell({
@@ -68,15 +68,12 @@ export function AdminShell({
               <Download className="h-3.5 w-3.5" />
               Excel
             </a>
-            <form action="/api/auth/logout" method="POST">
-              <button
-                type="submit"
-                aria-label="Sign out"
-                className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-[#dfd7cb] bg-white text-slate-700"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-            </form>
+            <LogoutButton
+              redirectTo="/login"
+              label="Sign out"
+              iconOnly
+              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-[#dfd7cb] bg-white text-slate-700"
+            />
           </div>
         </header>
 
@@ -124,15 +121,13 @@ export function AdminShell({
               </a>
             </nav>
 
-            <form action="/api/auth/logout" method="POST" className="pt-4 border-t border-[#ede4d8]">
-              <button
-                type="submit"
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#dfd7cb] hover:border-slate-400 px-3.5 text-sm font-semibold text-slate-700 cursor-pointer"
-              >
-                <LogOut className="h-4 w-4" />
-                Sign Out
-              </button>
-            </form>
+            <div className="pt-4 border-t border-[#ede4d8]">
+              <LogoutButton
+                redirectTo="/login"
+                label="Sign Out"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#dfd7cb] hover:border-slate-400 px-3.5 text-sm font-semibold text-slate-700"
+              />
+            </div>
           </aside>
 
           {/* Main Content */}

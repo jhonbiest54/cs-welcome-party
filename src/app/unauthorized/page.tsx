@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ShieldX, ArrowLeft, LogOut } from "lucide-react";
+import { ShieldX, ArrowLeft } from "lucide-react";
+import { LogoutButton } from "@/components/auth/LogoutButton";
 
 const REASON_COPY: Record<string, { title: string; detail: string }> = {
   not_allowlisted: {
@@ -70,15 +71,13 @@ export default async function UnauthorizedPage({
             <ArrowLeft className="h-4 w-4" />
             Return Home
           </Link>
-          <form action="/api/auth/logout" method="POST" className="flex-1">
-            <button
-              type="submit"
-              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#dfd7cb] hover:border-slate-400 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:text-slate-900 transition-colors cursor-pointer"
-            >
-              <LogOut className="h-4 w-4" />
-              Sign Out
-            </button>
-          </form>
+          <div className="flex-1">
+            <LogoutButton
+              redirectTo="/login"
+              label="Sign Out"
+              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#dfd7cb] hover:border-slate-400 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:text-slate-900"
+            />
+          </div>
         </div>
       </div>
     </main>

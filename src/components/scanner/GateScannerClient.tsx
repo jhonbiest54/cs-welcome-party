@@ -7,14 +7,16 @@ import {
   CheckCircle2,
   CloudOff,
   Keyboard,
-  LogOut,
+  Pause,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Wifi,
+  X,
   XCircle,
 } from "lucide-react";
 import { Button, Input } from "@/components/ui";
+import { LogoutButton } from "@/components/auth/LogoutButton";
 import {
   listPendingScans,
   lookupManifestByPassHash,
@@ -460,11 +462,11 @@ export function GateScannerClient({
           <p className="text-sm text-slate-300">
             An administrator has disabled gate scanning in Event Settings.
           </p>
-          <form action="/api/auth/logout" method="POST">
-            <Button type="submit" variant="secondary" size="md">
-              Sign Out
-            </Button>
-          </form>
+          <LogoutButton
+            redirectTo="/login"
+            label="Sign Out"
+            className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 text-sm font-semibold text-slate-200"
+          />
         </div>
       </main>
     );
@@ -508,20 +510,17 @@ export function GateScannerClient({
               />
             </button>
 
-            <form action="/api/auth/logout" method="POST">
-              <button
-                type="submit"
-                aria-label="Sign out"
-                className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-300"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-            </form>
+            <LogoutButton
+              redirectTo="/login"
+              label="Sign out"
+              iconOnly
+              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-300"
+            />
           </div>
         </header>
 
         {/* Camera Viewfinder */}
-        <div className="relative flex-1 min-h-[300px] max-h-[540px] rounded-3xl border border-slate-800 bg-slate-950 overflow-hidden flex items-center justify-center">
+        <div className="relative flex-1 min-h-[220px] max-h-[460px] rounded-3xl border border-slate-800 bg-slate-950 overflow-hidden flex items-center justify-center">
           <video
             ref={videoRef}
             playsInline
@@ -530,11 +529,21 @@ export function GateScannerClient({
           />
           <canvas ref={canvasRef} className="hidden" />
 
-          {/* Target Reticle */}
+          {/* Target Reticle + Pause Camera Button */}
           {cameraActive && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <div className="h-52 w-52 rounded-3xl border-2 border-orange-400/90 shadow-[0_0_0_9999px_rgba(10,15,28,0.45)]" />
-            </div>
+            <>
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div className="h-52 w-52 rounded-3xl border-2 border-orange-400/90 shadow-[0_0_0_9999px_rgba(10,15,28,0.45)]" />
+              </div>
+              <button
+                type="button"
+                onClick={() => setCameraActive(false)}
+                className="absolute top-3 right-3 z-10 min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-slate-950/80 backdrop-blur-md px-3 text-xs font-bold text-white cursor-pointer"
+              >
+                <Pause className="h-3.5 w-3.5 text-orange-400" />
+                Pause Camera
+              </button>
+            </>
           )}
 
           {!cameraActive && (
@@ -619,10 +628,10 @@ export function GateScannerClient({
                   Manual Reg ID Entry
                 </button>
               ) : (
-                <form onSubmit={handleManualSubmit} className="flex gap-2">
+                <form onSubmit={handleManualSubmit} className="flex items-center gap-2">
                   <div className="flex-1">
                     <Input
-                      placeholder="AWKUM-CS-2026-1234"
+                      placeholder="AWKUM-CS-2026-1234 or 1234"
                       value={manualRegId}
                       onChange={(e) =>
                         setManualRegId(e.target.value.toUpperCase())
@@ -635,9 +644,18 @@ export function GateScannerClient({
                     variant="primary"
                     size="md"
                     loading={processing}
+                    disabled={!manualRegId.trim()}
                   >
                     Verify
                   </Button>
+                  <button
+                    type="button"
+                    aria-label="Close manual entry"
+                    onClick={() => setManualOpen(false)}
+                    className="min-h-[48px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-300"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
                 </form>
               )}
             </div>

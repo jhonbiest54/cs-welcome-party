@@ -81,7 +81,13 @@ export async function lookupManifestByRegId(
     const req = tx.objectStore("manifest").getAll();
     req.onsuccess = () => {
       const items = (req.result as ManifestItem[]) ?? [];
-      resolve(items.find((it) => it.regId.toUpperCase() === clean) ?? null);
+      resolve(
+        items.find(
+          (it) =>
+            it.regId.toUpperCase() === clean ||
+            (/^\d{4,6}$/.test(clean) && it.regId.toUpperCase().endsWith(`-${clean}`))
+        ) ?? null
+      );
     };
     req.onerror = () => reject(req.error);
   });

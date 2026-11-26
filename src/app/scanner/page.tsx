@@ -5,6 +5,7 @@ import { GateScannerClient } from "@/components/scanner/GateScannerClient";
 
 export const metadata: Metadata = {
   title: "Gate Scanner | AWKUM CS Party 2026",
+  manifest: "/scanner/manifest.webmanifest",
   robots: { index: false, follow: false },
 };
 

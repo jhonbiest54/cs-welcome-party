@@ -38,7 +38,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const cleanRegId = parsed.data.regId.trim().toUpperCase();
+    let cleanRegId = parsed.data.regId.trim().toUpperCase();
+    if (/^\d{4,6}$/.test(cleanRegId)) {
+      const { data: cfg } = await admin
+        .from("event_settings")
+        .select("id_prefix")
+        .eq("id", 1)
+        .maybeSingle();
+      const prefix = cfg?.id_prefix || "AWKUM-CS-2026";
+      cleanRegId = `${prefix}-${cleanRegId}`;
+    }
+
     const { data: reg } = await admin
       .from("registrations")
       .select("id")

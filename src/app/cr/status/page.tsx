@@ -5,7 +5,6 @@ import {
   MessageCircle,
   Wallet,
   ShieldAlert,
-  LogOut,
   CheckCircle2,
 } from "lucide-react";
 import { redirect } from "next/navigation";
@@ -13,6 +12,7 @@ import { requireStaffPage } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { CrOwnFeeForm } from "@/components/cr/CrOwnFeeForm";
 import { CrRefreshButton } from "@/components/cr/CrRefreshButton";
+import { LogoutButton } from "@/components/auth/LogoutButton";
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
@@ -91,15 +91,11 @@ export default async function CrStatusPage() {
 
           <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
             <CrRefreshButton />
-            <form action="/api/auth/logout" method="POST">
-              <button
-                type="submit"
-                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#dfd7cb] hover:border-slate-400 px-3.5 text-xs font-semibold text-slate-700 whitespace-nowrap cursor-pointer"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                Sign Out
-              </button>
-            </form>
+            <LogoutButton
+              redirectTo="/cr/login"
+              label="Sign Out"
+              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#dfd7cb] hover:border-slate-400 px-3.5 text-xs font-semibold text-slate-700 whitespace-nowrap"
+            />
           </div>
         </div>
 

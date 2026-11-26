@@ -10,13 +10,13 @@ import {
   Copy,
   Loader2,
   Lock,
-  LogOut,
   Users,
   AlertCircle,
 } from "lucide-react";
 import { MotionProvider } from "@/components/motion/MotionProvider";
 import { BlurReveal, copyToClipboard } from "@/components/ui/motion-kit";
 import { Button, Input, ToastProvider, useToast } from "@/components/ui";
+import { LogoutButton } from "@/components/auth/LogoutButton";
 import { compressImageClient } from "@/lib/client/compress-image";
 import { normalizePakPhone } from "@/lib/validation/upload";
 
@@ -212,15 +212,11 @@ function CashDeskInner({
             </div>
           </div>
 
-          <form action="/api/auth/logout" method="POST">
-            <button
-              type="submit"
-              className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-[#dfd7cb] bg-white hover:border-slate-400 px-3 text-xs font-semibold text-slate-700 cursor-pointer"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Sign Out
-            </button>
-          </form>
+          <LogoutButton
+            redirectTo="/cr/login"
+            label="Sign Out"
+            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-[#dfd7cb] bg-white hover:border-slate-400 px-3 text-xs font-semibold text-slate-700"
+          />
         </div>
       </header>
 

@@ -7,9 +7,9 @@ import {
   Copy,
   Check,
   Loader2,
-  LogOut,
 } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { LogoutButton } from "@/components/auth/LogoutButton";
 
 interface VerifiedFactor {
   id: string;
@@ -144,15 +144,11 @@ export function MfaChallenge({ userEmail }: { userEmail: string }) {
             </div>
           </div>
 
-          <form action="/api/auth/logout" method="POST">
-            <button
-              type="submit"
-              className="min-h-[44px] min-w-[44px] rounded-xl border border-[#dfd7cb] hover:border-slate-400 px-3 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Exit
-            </button>
-          </form>
+          <LogoutButton
+            redirectTo="/login"
+            label="Exit"
+            className="min-h-[44px] min-w-[44px] rounded-xl border border-[#dfd7cb] hover:border-slate-400 px-3 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5"
+          />
         </div>
 
         <p className="text-xs text-slate-600">
