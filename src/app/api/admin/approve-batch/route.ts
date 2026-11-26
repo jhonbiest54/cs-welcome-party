@@ -1,0 +1,61 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
+import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
+import { issueOrRegeneratePassForRegistration } from "@/lib/pass/renderer";
+
+const schema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(10),
+});
+
+export async function POST(request: NextRequest) {
+  const auth = await requireAdminApi();
+  if (!auth.ok) return auth.response;
+
+  const body = await request.json().catch(() => null);
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Provide 1 to 10 valid registration IDs per batch." },
+      { status: 400 }
+    );
+  }
+
+  const succeeded: string[] = [];
+  const skippedMissingPhoto: string[] = [];
+  const failed: Array<{ id: string; error: string }> = [];
+
+  for (const id of parsed.data.ids) {
+    try {
+      await issueOrRegeneratePassForRegistration({
+        registrationId: id,
+        adminUserId: auth.userId,
+      });
+      succeeded.push(id);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "UNKNOWN_ERROR";
+      if (msg === "MISSING_PHOTO") {
+        skippedMissingPhoto.push(id);
+      } else {
+        failed.push({ id, error: msg });
+      }
+    }
+  }
+
+  await writeAuditLog({
+    staffId: auth.userId,
+    action: "BATCH_APPROVE",
+    meta: {
+      requested: parsed.data.ids.length,
+      succeededCount: succeeded.length,
+      skippedMissingPhotoCount: skippedMissingPhoto.length,
+      failedCount: failed.length,
+    },
+  });
+
+  return NextResponse.json({
+    ok: true,
+    succeeded,
+    skippedMissingPhoto,
+    failed,
+  });
+}

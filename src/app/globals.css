@@ -1,0 +1,340 @@
+@import "tailwindcss";
+
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* ==========================================================================
+   AWKUM CS Party 2026 — Crisp Warm White & Department Orange Design System
+   Matches the AWKUM CS Department Crest (White + Orange/Amber + Deep Ink)
+   ========================================================================== */
+
+:root {
+  --background: 36 33% 98%;
+  --foreground: 222 47% 11%;
+
+  --card: 0 0% 100%;
+  --card-foreground: 222 47% 11%;
+
+  --popover: 0 0% 100%;
+  --popover-foreground: 222 47% 11%;
+
+  --primary: 21 90% 48%;
+  --primary-foreground: 0 0% 100%;
+
+  --secondary: 34 30% 94%;
+  --secondary-foreground: 222 35% 18%;
+
+  --muted: 34 24% 94%;
+  --muted-foreground: 215 16% 42%;
+
+  --accent: 24 95% 53%;
+  --accent-foreground: 0 0% 100%;
+
+  --destructive: 0 78% 52%;
+  --destructive-foreground: 0 0% 100%;
+
+  --border: 32 18% 88%;
+  --input: 32 18% 86%;
+  --ring: 21 90% 48%;
+
+  --radius: 0.9rem;
+
+  /* Brand Surface & Accent Tokens */
+  --bg-canvas: #faf8f5;
+  --bg-surface: #ffffff;
+  --bg-inset: #f4efe8;
+  --accent-orange: #ea580c;
+  --accent-amber: #f97316;
+  --text-primary: #0f172a;
+  --text-muted: #526075;
+
+  /* Signature Promptly Motion Curves & Durations */
+  --st-ease-out-expo: cubic-bezier(0.23, 1, 0.32, 1);
+  --st-ease-link: cubic-bezier(0.16, 1, 0.3, 1);
+  --st-dur-micro: 140ms;
+  --st-dur-base: 320ms;
+  --st-dur-panel: 500ms;
+  --st-dur-exit: 160ms;
+}
+
+@theme inline {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100dvh;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.font-mono-code {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.text-fluid-hero {
+  font-size: clamp(2rem, 5.2vw, 3.65rem);
+  line-height: 1.07;
+}
+
+.text-fluid-h2 {
+  font-size: clamp(1.5rem, 3.2vw, 2.35rem);
+  line-height: 1.15;
+}
+
+.text-fluid-lead {
+  font-size: clamp(0.95rem, 1.4vw, 1.125rem);
+  line-height: 1.65;
+}
+
+/* Subtle architectural warm-orange dot grid on studio white */
+.bg-pass-grid {
+  background-image: radial-gradient(rgba(234, 88, 12, 0.12) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Fluid focus ring for keyboard accessibility */
+:focus-visible {
+  outline: 2px solid var(--accent-orange);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   Smooth Promptly Surfaces, Orange Spotlights & Conic Glow
+   ========================================================================== */
+
+.card-elevated {
+  background-color: #ffffff;
+  border: 1px solid rgba(226, 218, 208, 0.9);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 18px rgba(15, 23, 42, 0.04);
+}
+
+.card-interactive {
+  background-color: #ffffff;
+  border: 1px solid rgba(226, 218, 208, 0.95);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 18px rgba(15, 23, 42, 0.04);
+  transition: transform 0.32s var(--st-ease-out-expo),
+    border-color 0.25s var(--st-ease-out-expo),
+    box-shadow 0.32s var(--st-ease-out-expo);
+}
+
+.card-interactive:hover {
+  transform: translateY(-2px);
+  border-color: rgba(234, 88, 12, 0.4);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.07), 0 4px 14px rgba(234, 88, 12, 0.08);
+}
+
+/* Animated Underline Links */
+.animated-underline {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.animated-underline::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 1.5px;
+  background-color: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.3s var(--st-ease-link);
+}
+
+.animated-underline:hover::after,
+.animated-underline:focus-visible::after {
+  transform: scaleX(1);
+}
+
+/* Spotlight + 3D Tilt Cards */
+.idea-card,
+.tool-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.35s var(--st-ease-out-expo),
+    border-color 0.25s ease,
+    box-shadow 0.35s var(--st-ease-out-expo);
+}
+
+.idea-card::before,
+.tool-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    400px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(249, 115, 22, 0.11),
+    transparent 65%
+  );
+  transition: opacity 0.3s ease;
+}
+
+.idea-card:hover::before,
+.tool-card:hover::before {
+  opacity: 1;
+}
+
+.tool-card {
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.tool-card:hover {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-3px);
+  border-color: rgba(234, 88, 12, 0.42);
+  box-shadow: 0 14px 30px -10px rgba(15, 23, 42, 0.09), 0 6px 20px -8px rgba(234, 88, 12, 0.14);
+}
+
+/* Rotating Orange-Amber Conic Border Glow */
+.advisor {
+  position: relative;
+  border-radius: 1.75rem;
+  overflow: hidden;
+}
+
+.advisor::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--advisor-angle, 0deg),
+    transparent 0%,
+    rgba(249, 115, 22, 0.78) 18%,
+    rgba(245, 158, 11, 0.65) 28%,
+    transparent 42%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: advisor-spin 8s linear infinite;
+}
+
+@property --advisor-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes advisor-spin {
+  to {
+    --advisor-angle: 360deg;
+  }
+}
+
+/* Animated Search Caret & Focus Halo */
+.idea-native-input {
+  caret-color: transparent;
+}
+
+.idea-search-focused {
+  border-color: rgba(234, 88, 12, 0.6);
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.14), 0 8px 20px -6px rgba(15, 23, 42, 0.08);
+}
+
+/* Letter & Word CSS Reveal */
+.letter-reveal-item,
+.letter-reveal-word {
+  display: inline-block;
+  opacity: 0;
+  animation: letter-blur-in 0.42s var(--st-ease-out-expo) forwards;
+  animation-delay: var(--reveal-delay, 0ms);
+}
+
+@keyframes letter-blur-in {
+  0% {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+@keyframes idea-caret {
+  0%, 49% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes stack-line {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .letter-reveal-item,
+  .letter-reveal-word {
+    opacity: 1 !important;
+    filter: none !important;
+    transform: none !important;
+  }
+
+  .tool-card:hover {
+    transform: none !important;
+  }
+}

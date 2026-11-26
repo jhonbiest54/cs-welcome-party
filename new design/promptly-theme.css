@@ -1,0 +1,503 @@
+/* ==========================================================================
+   Promptly Portable Design System, Animations & Smoothness Stylesheet
+   Drop into any React / Next.js / Tailwind CSS project and import once in
+   your root CSS or layout file.
+   ========================================================================== */
+
+:root {
+  /* Warm Scandinavian Nordic Light Palette (Cloudly signature) */
+  --background: 42 35% 97%;
+  --foreground: 220 20% 10%;
+
+  --card: 0 0% 100%;
+  --card-foreground: 220 20% 10%;
+
+  --popover: 0 0% 100%;
+  --popover-foreground: 220 20% 10%;
+
+  --primary: 220 25% 12%;
+  --primary-foreground: 0 0% 100%;
+
+  --secondary: 42 20% 94%;
+  --secondary-foreground: 220 20% 18%;
+
+  --muted: 42 18% 93%;
+  --muted-foreground: 220 10% 45%;
+
+  --accent: 215 90% 54%;
+  --accent-foreground: 0 0% 100%;
+
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+
+  --border: 42 15% 89%;
+  --input: 42 15% 89%;
+  --ring: 215 90% 54%;
+
+  --radius: 0.75rem;
+
+  /* Semantic Surface & Text Tokens */
+  --surface-elevated: 0 0% 100%;
+  --surface-subtle: 42 25% 95%;
+  --text-primary: 220 20% 10%;
+  --text-secondary: 220 12% 38%;
+  --text-muted: 220 8% 54%;
+
+  /* Studio & Token System Surface Scale */
+  --page: #faf8f4;
+  --canvas: #ffffff;
+  --st-surface: #ffffff;
+  --inset: #f4f1ea;
+  --hover: #eeebe3;
+  --hover-2: #e7e2d8;
+  --ink: #16181d;
+  --ink-2: #575d69;
+  --ink-3: #838995;
+  --line: #e7e3da;
+  --line-strong: #d5cfc3;
+  --field: #ffffff;
+  --st-accent: #1d7df2;
+  --st-on-accent: #ffffff;
+  --accent-ink: #1362c4;
+  --green: #18864b;
+  --orange: #c96a15;
+  --red: #d4383d;
+  --st-danger: #d4383d;
+  --st-overlay: rgba(22, 24, 29, 0.42);
+  --st-focus-ring: rgba(29, 125, 242, 0.35);
+
+  /* Signature Motion Curves & Durations */
+  --st-ease-out-expo: cubic-bezier(0.23, 1, 0.32, 1);
+  --st-ease-link: cubic-bezier(0.16, 1, 0.3, 1);
+  --st-dur-micro: 140ms;
+  --st-dur-base: 320ms;
+  --st-dur-panel: 500ms;
+  --st-dur-exit: 160ms;
+
+  /* Hairline Shadows */
+  --st-shadow-hairline: 0 0 0 1px var(--line);
+  --st-shadow-btn: 0 0 0 1px var(--line-strong), 0 1px 2px rgba(22, 24, 29, 0.06);
+  --st-shadow-card: 0 0 0 1px var(--line), 0 1px 2px rgba(22, 24, 29, 0.04), 0 4px 12px rgba(22, 24, 29, 0.04);
+  --st-shadow-popover: 0 0 0 1px var(--line), 0 8px 24px rgba(22, 24, 29, 0.1);
+  --st-gradient-soft-surface: linear-gradient(180deg, #ffffff 0%, #f8f6f1 100%);
+  --st-gradient-accent-glow: radial-gradient(circle at 50% 0%, rgba(29, 125, 242, 0.14) 0%, #ffffff 100%);
+
+  /* Isolated Social Proof Pill Tokens */
+  --proof-bg: hsl(0 0% 100% / 0.84);
+  --proof-border: hsl(42 15% 86% / 0.9);
+  --proof-text: hsl(220 12% 38%);
+  --proof-count: hsl(220 20% 10%);
+  --proof-avatar-ring: hsl(0 0% 100%);
+  --proof-shadow: 0 2px 10px hsl(220 20% 10% / 0.05), 0 1px 2px hsl(220 20% 10% / 0.04);
+  --proof-glow: radial-gradient(120% 100% at 50% 0%, hsl(215 90% 54% / 0.09), transparent 70%);
+
+  /* Stack & Badge Tones */
+  --stack-accent: 215 90% 54%;
+  --stack-muted: 42 18% 93%;
+  --stack-pill: 0 0% 100%;
+}
+
+.dark {
+  --background: 220 20% 7%;
+  --foreground: 42 20% 95%;
+
+  --card: 220 18% 10%;
+  --card-foreground: 42 20% 95%;
+
+  --popover: 220 18% 10%;
+  --popover-foreground: 42 20% 95%;
+
+  --primary: 42 20% 95%;
+  --primary-foreground: 220 20% 8%;
+
+  --secondary: 220 16% 14%;
+  --secondary-foreground: 42 15% 88%;
+
+  --muted: 220 16% 14%;
+  --muted-foreground: 220 10% 58%;
+
+  --accent: 215 90% 60%;
+  --accent-foreground: 0 0% 100%;
+
+  --destructive: 0 65% 55%;
+  --destructive-foreground: 0 0% 100%;
+
+  --border: 220 14% 17%;
+  --input: 220 14% 17%;
+  --ring: 215 90% 60%;
+
+  --surface-elevated: 220 18% 11%;
+  --surface-subtle: 220 18% 9%;
+  --text-primary: 42 20% 95%;
+  --text-secondary: 220 10% 68%;
+  --text-muted: 220 8% 48%;
+
+  --page: #111215;
+  --canvas: #17181c;
+  --st-surface: #1b1c20;
+  --inset: #131418;
+  --hover: #22242a;
+  --hover-2: #292b32;
+  --ink: #f3f1ec;
+  --ink-2: #a8adb8;
+  --ink-3: #767b87;
+  --line: #272930;
+  --line-strong: #373a44;
+  --field: #17181c;
+  --st-accent: #3d9aff;
+  --st-on-accent: #ffffff;
+  --accent-ink: #72b7ff;
+  --green: #38b873;
+  --orange: #eb9338;
+  --red: #ee5c61;
+  --st-danger: #ee5c61;
+  --st-overlay: rgba(0, 0, 0, 0.65);
+  --st-focus-ring: rgba(61, 154, 255, 0.45);
+
+  --st-shadow-hairline: 0 0 0 1px var(--line);
+  --st-shadow-btn: 0 0 0 1px var(--line-strong), 0 1px 2px #0000004d;
+  --st-shadow-card: 0 0 0 1px var(--line), 0 1px 2px #0003, 0 2px 6px #0003;
+  --st-shadow-popover: 0 0 0 1px var(--line), 0 8px 24px #00000066;
+  --st-gradient-soft-surface: linear-gradient(180deg in oklch, #232427 0%, #1f2022 100%);
+  --st-gradient-accent-glow: radial-gradient(in oklch, #3d9aff29 0%, #232427 100%);
+
+  --proof-bg: hsl(220 18% 12% / 0.85);
+  --proof-border: hsl(220 14% 22% / 0.9);
+  --proof-text: hsl(220 10% 72%);
+  --proof-count: hsl(42 20% 96%);
+  --proof-avatar-ring: hsl(220 18% 10%);
+  --proof-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  --proof-glow: radial-gradient(120% 100% at 50% 0%, hsl(215 90% 60% / 0.14), transparent 70%);
+
+  --stack-accent: 215 90% 60%;
+  --stack-muted: 220 16% 15%;
+  --stack-pill: 220 18% 12%;
+}
+
+/* ==========================================================================
+   Core Utility Surfaces & Smooth Transitions
+   ========================================================================== */
+
+.page-shell {
+  padding-top: 5.5rem;
+}
+
+.card-elevated {
+  background-color: hsl(var(--card));
+  border: 1px solid hsl(var(--border) / 0.65);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 12px rgba(0, 0, 0, 0.03);
+}
+
+.card-interactive {
+  background-color: hsl(var(--card));
+  border: 1px solid hsl(var(--border) / 0.65);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 12px rgba(0, 0, 0, 0.03);
+  transition: transform 0.25s var(--st-ease-out-expo),
+    border-color 0.25s var(--st-ease-out-expo),
+    box-shadow 0.25s var(--st-ease-out-expo);
+}
+
+.card-interactive:hover {
+  transform: translateY(-2px);
+  border-color: hsl(var(--border));
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.06), 0 2px 6px rgba(0, 0, 0, 0.03);
+}
+
+.bg-st-gradient-soft-surface {
+  background-image: var(--st-gradient-soft-surface);
+}
+
+.bg-st-gradient-accent-glow {
+  background-image: var(--st-gradient-accent-glow);
+}
+
+/* Animated Underline Links */
+.animated-underline {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.animated-underline::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 1px;
+  background-color: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.3s var(--st-ease-link);
+}
+
+.animated-underline:hover::after,
+.animated-underline:focus-visible::after {
+  transform: scaleX(1);
+}
+
+/* Idea & Stack Card Spotlight + 3D Tilt Effects */
+.idea-card,
+.tool-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.35s var(--st-ease-out-expo),
+    border-color 0.25s ease,
+    box-shadow 0.35s var(--st-ease-out-expo);
+}
+
+.idea-card::before,
+.tool-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 50%),
+    hsl(var(--accent) / 0.1),
+    transparent 65%
+  );
+  transition: opacity 0.3s ease;
+}
+
+.idea-card:hover::before,
+.tool-card:hover::before {
+  opacity: 1;
+}
+
+.tool-card {
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.tool-card:hover {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-3px);
+  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.09);
+}
+
+/* Rotating Conic Border Glow (Advisor / Highlighted Box) */
+.advisor {
+  position: relative;
+  border-radius: 1.25rem;
+  overflow: hidden;
+}
+
+.advisor::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(
+    from var(--advisor-angle, 0deg),
+    transparent 0%,
+    hsl(var(--accent) / 0.45) 18%,
+    transparent 36%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: advisor-spin 8s linear infinite;
+}
+
+@property --advisor-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes advisor-spin {
+  to {
+    --advisor-angle: 360deg;
+  }
+}
+
+/* Animated Search Caret & Focus Halo */
+.idea-native-input {
+  caret-color: transparent;
+}
+
+.idea-search-focused {
+  border-color: hsl(var(--accent) / 0.55);
+  box-shadow: 0 0 0 3px hsl(var(--accent) / 0.12), 0 8px 24px -6px rgba(0, 0, 0, 0.08);
+}
+
+/* Social Proof Pill & Avatar Fan-out */
+.social-proof-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.375rem 0.875rem 0.375rem 0.45rem;
+  border-radius: 9999px;
+  background: var(--proof-bg);
+  border: 1px solid var(--proof-border);
+  box-shadow: var(--proof-shadow);
+  backdrop-filter: blur(12px);
+  transition: transform 0.25s var(--st-ease-out-expo), border-color 0.25s ease;
+}
+
+.social-proof-pill:hover {
+  transform: translateY(-1px);
+}
+
+.social-proof-avatars {
+  display: flex;
+  align-items: center;
+}
+
+.social-proof-avatars > * + * {
+  margin-left: -0.45rem;
+  transition: margin-left 0.28s var(--st-ease-out-expo);
+}
+
+.social-proof-pill:hover .social-proof-avatars > * + * {
+  margin-left: -0.22rem;
+}
+
+/* Letter & Word CSS Reveal */
+.letter-reveal-item,
+.letter-reveal-word {
+  display: inline-block;
+  opacity: 0;
+  animation: letter-blur-in 0.42s var(--st-ease-out-expo) forwards;
+  animation-delay: var(--reveal-delay, 0ms);
+}
+
+/* Clean Scrollbar */
+.scrollbar-thin::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background-color: hsl(var(--border));
+  border-radius: 9999px;
+}
+
+/* ==========================================================================
+   Keyframes
+   ========================================================================== */
+
+@keyframes letter-blur-in {
+  0% {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+@keyframes proof-float {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes idea-caret {
+  0%, 49% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes stack-line {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+@keyframes shimmer-text {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes rec-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+}
+
+/* ==========================================================================
+   Accessibility: Reduced Motion Guard
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .letter-reveal-item,
+  .letter-reveal-word {
+    opacity: 1 !important;
+    filter: none !important;
+    transform: none !important;
+  }
+
+  .tool-card:hover {
+    transform: none !important;
+  }
+}

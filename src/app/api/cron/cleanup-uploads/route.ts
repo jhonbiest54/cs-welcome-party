@@ -1,0 +1,93 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { getServerEnv } from "@/lib/env";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+
+function isAuthorizedCron(request: NextRequest): boolean {
+  const { CRON_SECRET } = getServerEnv();
+  const authHeader = request.headers.get("authorization");
+  return authHeader === `Bearer ${CRON_SECRET}`;
+}
+
+async function listFolderRecursive(
+  bucket: "photos" | "receipts",
+  prefix: string
+): Promise<Array<{ path: string; createdAt: string | null }>> {
+  const admin = createSupabaseAdminClient();
+  const { data } = await admin.storage.from(bucket).list(prefix, { limit: 1000 });
+  if (!data) return [];
+
+  const results: Array<{ path: string; createdAt: string | null }> = [];
+  for (const item of data) {
+    const fullPath = prefix ? `${prefix}/${item.name}` : item.name;
+    if (!item.id) {
+      const nested = await listFolderRecursive(bucket, fullPath);
+      results.push(...nested);
+    } else {
+      results.push({ path: fullPath, createdAt: item.created_at ?? null });
+    }
+  }
+  return results;
+}
+
+export async function GET(request: NextRequest) {
+  if (!isAuthorizedCron(request)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const admin = createSupabaseAdminClient();
+  const [{ data: regs }, { data: staff }] = await Promise.all([
+    admin.from("registrations").select("photo_path, receipt_path"),
+    admin.from("staff_profiles").select("photo_path"),
+  ]);
+
+  const referencedPhotos = new Set<string>();
+  const referencedReceipts = new Set<string>();
+
+  for (const r of regs ?? []) {
+    if (r.photo_path) referencedPhotos.add(r.photo_path);
+    if (r.receipt_path) referencedReceipts.add(r.receipt_path);
+  }
+  for (const s of staff ?? []) {
+    if (s.photo_path) referencedPhotos.add(s.photo_path);
+  }
+
+  const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+  let deletedPhotos = 0;
+  let deletedReceipts = 0;
+
+  const allPhotos = await listFolderRecursive("photos", "");
+  const orphanPhotos = allPhotos
+    .filter(
+      (f) =>
+        !referencedPhotos.has(f.path) &&
+        f.createdAt &&
+        new Date(f.createdAt).getTime() < cutoffMs
+    )
+    .map((f) => f.path);
+
+  if (orphanPhotos.length > 0) {
+    await admin.storage.from("photos").remove(orphanPhotos);
+    deletedPhotos = orphanPhotos.length;
+  }
+
+  const allReceipts = await listFolderRecursive("receipts", "");
+  const orphanReceipts = allReceipts
+    .filter(
+      (f) =>
+        !referencedReceipts.has(f.path) &&
+        f.createdAt &&
+        new Date(f.createdAt).getTime() < cutoffMs
+    )
+    .map((f) => f.path);
+
+  if (orphanReceipts.length > 0) {
+    await admin.storage.from("receipts").remove(orphanReceipts);
+    deletedReceipts = orphanReceipts.length;
+  }
+
+  return NextResponse.json({
+    ok: true,
+    deletedPhotos,
+    deletedReceipts,
+  });
+}

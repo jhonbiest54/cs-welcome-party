@@ -1,0 +1,213 @@
+import Link from "next/link";
+import {
+  ArrowRight,
+  Banknote,
+  CheckCircle2,
+  Clock,
+  Download,
+  QrCode,
+  Users,
+} from "lucide-react";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { Card } from "@/components/ui";
+import { StaleCardsBanner } from "@/components/admin/StaleCardsBanner";
+
+export const dynamic = "force-dynamic";
+
+export default async function AdminDashboardPage() {
+  const admin = createSupabaseAdminClient();
+
+  const [
+    { data: registrations },
+    { data: handovers },
+    { data: passes },
+    { data: settings },
+    { count: pendingCrCount },
+  ] = await Promise.all([
+    admin.from("registrations").select("status, pay_method, amount, photo_path"),
+    admin.from("cash_handovers").select("amount"),
+    admin.from("passes").select("checked_in, card_version, revoked"),
+    admin.from("event_settings").select("card_version, fee_amount, event_title").eq("id", 1).single(),
+    admin
+      .from("staff_profiles")
+      .select("*", { count: "exact", head: true })
+      .in("role", ["cr", "gr"])
+      .in("onboarding_status", ["pending_approval", "fee_submitted"]),
+  ]);
+
+  const regs = registrations ?? [];
+  const handoverList = handovers ?? [];
+  const passList = passes ?? [];
+  const targetCardVersion = settings?.card_version ?? 1;
+
+  const nonRejected = regs.filter((r) => r.status !== "rejected");
+  const pendingCount = regs.filter((r) => r.status === "pending").length;
+  const resubmitCount = regs.filter((r) => r.status === "resubmit").length;
+  const approvedCount = regs.filter((r) => r.status === "approved").length;
+  const checkedInCount = passList.filter((p) => p.checked_in).length;
+  const staleCount = passList.filter(
+    (p) => !p.revoked && p.card_version < targetCardVersion
+  ).length;
+
+  const onlineCollected = nonRejected
+    .filter((r) => r.pay_method !== "cash")
+    .reduce((acc, r) => acc + r.amount, 0);
+  const cashCollected = nonRejected
+    .filter((r) => r.pay_method === "cash")
+    .reduce((acc, r) => acc + r.amount, 0);
+  const cashHandedOver = handoverList.reduce((acc, h) => acc + h.amount, 0);
+  const cashOutstanding = cashCollected - cashHandedOver;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+            Admin Overview
+          </h1>
+          <p className="text-sm text-slate-600">
+            {settings?.event_title ?? "CS Welcome & Farewell Party 2026"} · Fee{" "}
+            {(settings?.fee_amount ?? 2000).toLocaleString()} PKR
+          </p>
+        </div>
+
+        <a
+          href="/api/admin/export"
+          className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 hover:bg-orange-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm"
+        >
+          <Download className="h-4 w-4" />
+          Download Excel Report
+        </a>
+      </div>
+
+      <StaleCardsBanner staleCount={staleCount} />
+
+      {/* Primary KPI Grid */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <Card className="p-4 sm:p-5">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+            <span>Pending Queue</span>
+            <Clock className="h-4 w-4 text-amber-600" />
+          </div>
+          <p className="mt-2 text-2xl sm:text-3xl font-extrabold text-slate-900">
+            {pendingCount}
+          </p>
+          <p className="text-xs text-slate-500 mt-1">
+            +{resubmitCount} resubmit requested
+          </p>
+        </Card>
+
+        <Card className="p-4 sm:p-5">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+            <span>Approved Passes</span>
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+          </div>
+          <p className="mt-2 text-2xl sm:text-3xl font-extrabold text-slate-900">
+            {approvedCount}
+          </p>
+          <p className="text-xs text-slate-500 mt-1">
+            {nonRejected.length} total active entries
+          </p>
+        </Card>
+
+        <Card className="p-4 sm:p-5">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+            <span>Checked In</span>
+            <QrCode className="h-4 w-4 text-orange-600" />
+          </div>
+          <p className="mt-2 text-2xl sm:text-3xl font-extrabold text-slate-900">
+            {checkedInCount}
+          </p>
+          <p className="text-xs text-slate-500 mt-1">Gate entries verified</p>
+        </Card>
+
+        <Card className="p-4 sm:p-5">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+            <span>CR/GR Queue</span>
+            <Users className="h-4 w-4 text-orange-600" />
+          </div>
+          <p className="mt-2 text-2xl sm:text-3xl font-extrabold text-slate-900">
+            {pendingCrCount ?? 0}
+          </p>
+          <p className="text-xs text-slate-500 mt-1">Awaiting review/activation</p>
+        </Card>
+      </div>
+
+      {/* Financial Reconciliation */}
+      <Card className="p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+            <Banknote className="h-5 w-5 text-orange-600" />
+            Financial Summary (Non-Rejected)
+          </h2>
+          <Link
+            href="/admin/cash"
+            className="text-xs font-bold text-orange-700 hover:text-orange-600 inline-flex items-center gap-1"
+          >
+            Cash Ledger <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-4">
+            <p className="text-xs text-slate-500">Online (Easypaisa/Bank)</p>
+            <p className="mt-1 text-lg sm:text-xl font-extrabold text-slate-900">
+              {onlineCollected.toLocaleString()} PKR
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-4">
+            <p className="text-xs text-slate-500">CR/GR Cash Collected</p>
+            <p className="mt-1 text-lg sm:text-xl font-extrabold text-slate-900">
+              {cashCollected.toLocaleString()} PKR
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-4">
+            <p className="text-xs text-slate-500">Cash Handed Over</p>
+            <p className="mt-1 text-lg sm:text-xl font-extrabold text-emerald-700">
+              {cashHandedOver.toLocaleString()} PKR
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-4">
+            <p className="text-xs text-slate-500">Cash Outstanding</p>
+            <p className="mt-1 text-lg sm:text-xl font-extrabold text-orange-700">
+              {cashOutstanding.toLocaleString()} PKR
+            </p>
+          </div>
+        </div>
+      </Card>
+
+      {/* Quick Navigation Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <Link href="/admin/registrations?status=pending">
+          <Card className="p-5 hover:border-orange-300 transition-colors flex items-center justify-between gap-4">
+            <div>
+              <p className="font-bold text-slate-900">
+                Review Pending Registrations ({pendingCount})
+              </p>
+              <p className="text-xs text-slate-600 mt-1">
+                Verify receipts, inspect portraits, batch-approve passes, or
+                request resubmission.
+              </p>
+            </div>
+            <ArrowRight className="h-5 w-5 text-orange-600 shrink-0" />
+          </Card>
+        </Link>
+
+        <Link href="/admin/cash">
+          <Card className="p-5 hover:border-orange-300 transition-colors flex items-center justify-between gap-4">
+            <div>
+              <p className="font-bold text-slate-900">
+                CR/GR Cash Handover Reconciliation
+              </p>
+              <p className="text-xs text-slate-600 mt-1">
+                Record cash received from CR/GRs and batch-approve photo-complete
+                cash students.
+              </p>
+            </div>
+            <ArrowRight className="h-5 w-5 text-orange-600 shrink-0" />
+          </Card>
+        </Link>
+      </div>
+    </div>
+  );
+}

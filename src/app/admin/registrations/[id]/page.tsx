@@ -1,0 +1,68 @@
+import { notFound } from "next/navigation";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { RegistrationDetailClient } from "@/components/admin/RegistrationDetailClient";
+
+export const dynamic = "force-dynamic";
+
+export default async function AdminRegistrationDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const admin = createSupabaseAdminClient();
+
+  const { data: reg, error } = await admin
+    .from("registrations")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (error || !reg) {
+    notFound();
+  }
+
+  const [{ data: passRow }, collectorRes, accountRes, photoSigned, receiptSigned] =
+    await Promise.all([
+      admin
+        .from("passes")
+        .select("card_path")
+        .eq("registration_id", reg.id)
+        .maybeSingle(),
+      reg.collected_by_staff_id
+        ? admin
+            .from("staff_profiles")
+            .select("full_name")
+            .eq("user_id", reg.collected_by_staff_id)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      reg.paid_to_account_id
+        ? admin
+            .from("payment_accounts")
+            .select("label")
+            .eq("id", reg.paid_to_account_id)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      reg.photo_path
+        ? admin.storage.from("photos").createSignedUrl(reg.photo_path, 300)
+        : Promise.resolve({ data: null }),
+      reg.receipt_path
+        ? admin.storage.from("receipts").createSignedUrl(reg.receipt_path, 300)
+        : Promise.resolve({ data: null }),
+    ]);
+
+  const cardSigned = passRow?.card_path
+    ? await admin.storage.from("cards").createSignedUrl(passRow.card_path, 300)
+    : { data: null };
+
+  return (
+    <RegistrationDetailClient
+      reg={reg}
+      photoUrl={photoSigned.data?.signedUrl ?? null}
+      receiptUrl={receiptSigned.data?.signedUrl ?? null}
+      cardUrl={cardSigned.data?.signedUrl ?? null}
+      collectorName={collectorRes.data?.full_name ?? null}
+      accountLabel={accountRes.data?.label ?? null}
+    />
+  );
+}

@@ -1,0 +1,291 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Check,
+  CheckCircle2,
+  Copy,
+  FileImage,
+  Loader2,
+  AlertCircle,
+} from "lucide-react";
+import { MotionProvider } from "@/components/motion/MotionProvider";
+import { BlobSelect, copyToClipboard } from "@/components/ui/motion-kit";
+import { Button, Input, Select, ToastProvider, useToast } from "@/components/ui";
+import { compressImageClient } from "@/lib/client/compress-image";
+import { stripTrxHash } from "@/lib/validation/registration";
+
+export interface CrPaymentAccount {
+  id: string;
+  method: "easypaisa" | "bank";
+  label: string;
+  account_title: string;
+  account_number: string;
+  bank_name: string | null;
+}
+
+function OwnFeeInner({
+  feeAmount,
+  accounts,
+}: {
+  feeAmount: number;
+  accounts: CrPaymentAccount[];
+}) {
+  const router = useRouter();
+  const { pushToast } = useToast();
+
+  const [payMethod, setPayMethod] = useState<"easypaisa" | "bank">("easypaisa");
+  const filteredAccounts = accounts.filter((a) => a.method === payMethod);
+  const [selectedAccountId, setSelectedAccountId] = useState<string>(
+    filteredAccounts[0]?.id ?? accounts[0]?.id ?? ""
+  );
+
+  const activeAccount =
+    filteredAccounts.find((a) => a.id === selectedAccountId) ??
+    filteredAccounts[0] ??
+    null;
+
+  const [trxId, setTrxId] = useState("");
+  const [payerName, setPayerName] = useState("");
+  const [payerRef, setPayerRef] = useState("");
+  const [receiptPath, setReceiptPath] = useState<string | null>(null);
+  const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopyAccount(num: string) {
+    const ok = await copyToClipboard(num);
+    if (ok) {
+      setCopied(true);
+      pushToast("Account number copied", "success");
+      setTimeout(() => setCopied(false), 1800);
+    }
+  }
+
+  async function handleReceiptUpload(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    setUploading(true);
+    try {
+      const compressed = await compressImageClient(file, {
+        maxLongEdge: 1080,
+        quality: 0.72,
+      });
+      const fd = new FormData();
+      fd.set("purpose", "receipt");
+      fd.set("file", compressed);
+
+      const res = await fetch("/api/upload-url", { method: "POST", body: fd });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        path?: string;
+        error?: string;
+      };
+      if (!res.ok || !json.ok || !json.path) {
+        setError(json.error ?? "Receipt upload failed.");
+        return;
+      }
+      setReceiptPath(json.path);
+      setReceiptPreview(URL.createObjectURL(compressed));
+      pushToast("Receipt uploaded", "success");
+    } catch {
+      setError("Network error uploading receipt.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!activeAccount) {
+      setError("No active account for selected payment method.");
+      return;
+    }
+    if (!receiptPath) {
+      setError("Please upload your payment receipt screenshot.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/cr/pay-fee", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          payMethod,
+          paidToAccountId: activeAccount.id,
+          trxId: stripTrxHash(trxId),
+          payerName,
+          payerRef,
+          receiptPath,
+        }),
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setError(json.error ?? "Unable to submit fee payment.");
+        return;
+      }
+      pushToast("Fee submitted for verification", "success");
+      router.refresh();
+    } catch {
+      setError("Network error submitting payment.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="rounded-2xl border border-orange-200 bg-[#faf8f5] p-4 sm:p-5 space-y-4"
+    >
+      <BlobSelect
+        fullWidth
+        layoutId="cr-own-fee-method"
+        value={payMethod}
+        onChange={(m) => {
+          setPayMethod(m);
+          const first = accounts.find((a) => a.method === m);
+          if (first) setSelectedAccountId(first.id);
+        }}
+        options={[
+          { value: "easypaisa", label: "Easypaisa" },
+          { value: "bank", label: "Bank Transfer" },
+        ]}
+      />
+
+      {filteredAccounts.length > 1 && (
+        <Select
+          label="Receiving Account"
+          value={selectedAccountId}
+          onChange={(e) => setSelectedAccountId(e.target.value)}
+        >
+          {filteredAccounts.map((acc) => (
+            <option key={acc.id} value={acc.id}>
+              {acc.label} — {acc.account_title}
+            </option>
+          ))}
+        </Select>
+      )}
+
+      {activeAccount && (
+        <div className="rounded-xl border border-orange-200 bg-white p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div>
+            <p className="font-bold text-orange-700 uppercase">
+              {activeAccount.label} · {feeAmount} PKR
+            </p>
+            <p className="text-slate-900 font-semibold mt-0.5">
+              {activeAccount.account_title}
+            </p>
+            <p className="font-mono-code text-sm font-bold text-slate-900">
+              {activeAccount.account_number}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleCopyAccount(activeAccount.account_number)}
+            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-orange-300 bg-orange-50 px-3 text-xs font-semibold text-orange-700 cursor-pointer"
+          >
+            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800"
+        >
+          <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <Input
+        label={payMethod === "easypaisa" ? "11-Digit TRX ID" : "Bank Reference ID"}
+        value={trxId}
+        onChange={(e) => setTrxId(stripTrxHash(e.target.value))}
+        required
+        placeholder={payMethod === "easypaisa" ? "29184756102" : "FT261194821"}
+      />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Input
+          label="Sender Name"
+          value={payerName}
+          onChange={(e) => setPayerName(e.target.value)}
+          required
+          placeholder="Account holder name"
+        />
+        <Input
+          label="Sender Last 4 Digits"
+          value={payerRef}
+          inputMode="numeric"
+          maxLength={4}
+          onChange={(e) => setPayerRef(e.target.value.replace(/\D/g, "").slice(0, 4))}
+          required
+          placeholder="5586"
+        />
+      </div>
+
+      <div className="rounded-xl border border-dashed border-[#d9cfc1] bg-white p-3 flex items-center gap-3">
+        <div className="h-12 w-12 rounded-lg border border-[#dfd7cb] bg-[#faf8f5] overflow-hidden flex items-center justify-center shrink-0">
+          {receiptPreview ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={receiptPreview}
+              alt="Receipt preview"
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <FileImage className="h-5 w-5 text-slate-400" />
+          )}
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-xs font-semibold text-slate-900">
+            {receiptPath ? "Receipt Uploaded ✓" : "Upload Fee Receipt"}
+          </p>
+          <p className="text-[11px] text-slate-500">JPG, PNG, or WebP · Max 5 MB</p>
+        </div>
+        <label className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-orange-300 bg-orange-50 px-3 text-xs font-semibold text-orange-700 cursor-pointer">
+          {uploading ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : receiptPath ? (
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+          ) : (
+            <FileImage className="h-3.5 w-3.5" />
+          )}
+          {receiptPath ? "Replace" : "Upload"}
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={uploading}
+            onChange={(e) => handleReceiptUpload(e.target.files?.[0])}
+            className="sr-only"
+          />
+        </label>
+      </div>
+
+      <Button type="submit" loading={submitting} disabled={uploading} className="w-full">
+        Submit My Party Fee ({feeAmount} PKR)
+      </Button>
+    </form>
+  );
+}
+
+export function CrOwnFeeForm(props: {
+  feeAmount: number;
+  accounts: CrPaymentAccount[];
+}) {
+  return (
+    <MotionProvider>
+      <ToastProvider>
+        <OwnFeeInner {...props} />
+      </ToastProvider>
+    </MotionProvider>
+  );
+}
