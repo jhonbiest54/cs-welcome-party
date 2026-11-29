@@ -106,30 +106,36 @@ export async function renderPassCardPng(params: {
   ctx.fillStyle = glowBottom;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle dot grid
+  // Clip decorative dot grid & diagonal anti-copy watermark strictly inside the inner frame
+  ctx.save();
+  drawRoundedRect(ctx, 32, 32, W - 64, H - 64, 30);
+  ctx.clip();
+
+  // Subtle dot grid (inside frame)
   ctx.fillStyle = "rgba(255, 255, 255, 0.045)";
-  for (let y = 32; y < H; y += 28) {
-    for (let x = 32; x < W; x += 28) {
+  for (let y = 44; y < H - 40; y += 28) {
+    for (let x = 44; x < W - 40; x += 28) {
       ctx.beginPath();
       ctx.arc(x, y, 1.3, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
-  // Diagonal anti-copy micro-watermark
+  // Diagonal anti-copy micro-watermark (strictly inside frame)
   ctx.save();
   ctx.translate(W / 2, H / 2);
   ctx.rotate(-Math.PI / 6);
   ctx.fillStyle = "rgba(255, 255, 255, 0.032)";
-  ctx.font = 'bold 16px "JetBrains Mono", monospace';
+  ctx.font = 'bold 15px "JetBrains Mono", monospace';
   ctx.textAlign = "center";
-  for (let wy = -620; wy <= 620; wy += 130) {
+  for (let wy = -520; wy <= 520; wy += 130) {
     ctx.fillText(
       `AWKUM CS 2026 · OFFICIAL PASS · ${params.regId} · DO NOT DUPLICATE`,
       0,
       wy
     );
   }
+  ctx.restore();
   ctx.restore();
 
   // Outer 3D gradient frame + inner glass bevel
@@ -250,10 +256,10 @@ export async function renderPassCardPng(params: {
   ctx.lineTo(cx + 63, cy + 47);
   ctx.stroke();
 
-  // Uppercase Student Name
+  // Uppercase Student Name (constrained cleanly inside frame)
   ctx.fillStyle = "#ffffff";
   ctx.font = '800 34px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(params.fullName.toUpperCase(), W / 2, 416);
+  ctx.fillText(params.fullName.toUpperCase(), W / 2, 416, W - 120);
 
   // Monospace Reg ID + Program pill
   ctx.fillStyle = "#0f172a";
