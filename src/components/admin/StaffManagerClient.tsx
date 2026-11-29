@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { m } from "framer-motion";
 import { CheckCircle2, KeyRound, UserCheck, UserPlus, XCircle } from "lucide-react";
 import { Button, Card, Input, Modal, Select, useToast } from "@/components/ui";
 import type { Database } from "@/types/database";
@@ -45,6 +46,8 @@ export function StaffManagerClient({
   const [pwTarget, setPwTarget] = useState<StaffProfileRow | null>(null);
   const [pwValue, setPwValue] = useState("");
   const [savingPw, setSavingPw] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<"cr" | "allowlist" | "staff">("cr");
 
   const crApplicants = staffList.filter(
     (s) => s.role === "cr" || s.role === "gr"
@@ -143,7 +146,43 @@ export function StaffManagerClient({
         </p>
       </div>
 
+      {isSuperAdmin && (
+        <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#e7dfd4] bg-white p-1.5 shadow-xs">
+          {(
+            [
+              { id: "cr", label: `CR Accounts (${crApplicants.length})` },
+              { id: "allowlist", label: `CR Allowlist (${allowlist.length})` },
+              { id: "staff", label: `Staff & Scanners (${coreStaff.length})` },
+            ] as const
+          ).map((t) => {
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className={`relative min-h-[44px] rounded-xl text-[11px] sm:text-sm font-bold transition-colors active:scale-[0.97] cursor-pointer ${
+                  active ? "text-white" : "text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {active && (
+                  <m.span
+                    layoutId="staff-tab-pill"
+                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-xl bg-orange-600 shadow-sm"
+                  />
+                )}
+                <span className="relative z-10 px-2 truncate block">
+                  {t.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* 1. CR Onboarding & Active Accounts */}
+      {(!isSuperAdmin || activeTab === "cr") && (
       <Card className="p-5 space-y-4">
         <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
           <UserCheck className="h-4 w-4 text-orange-600" />
@@ -311,14 +350,15 @@ export function StaffManagerClient({
             </div>
           ))}
           {crApplicants.length === 0 && (
-            <p className="text-xs text-slate-500">No CR/GR applications yet.</p>
+            <p className="text-xs text-slate-500">No CR accounts yet.</p>
           )}
         </div>
       </Card>
+      )}
 
       {/* 2. Core Admin & Scanner Staff (Super Admin Only) */}
-      {isSuperAdmin && (
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {isSuperAdmin && activeTab === "staff" && (
+      <div className="max-w-2xl">
         <Card className="p-5 space-y-4">
           <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
             <UserPlus className="h-4 w-4 text-orange-600" />
@@ -415,8 +455,12 @@ export function StaffManagerClient({
             ))}
           </div>
         </Card>
+      </div>
+      )}
 
-        {/* 3. Gmail Allowlist */}
+      {/* 3. CR Email Allowlist (Super Admin Only) */}
+      {isSuperAdmin && activeTab === "allowlist" && (
+        <div className="max-w-2xl">
         <Card className="p-5 space-y-4">
           <h2 className="text-base font-extrabold text-slate-900">
             CR Email Allowlist

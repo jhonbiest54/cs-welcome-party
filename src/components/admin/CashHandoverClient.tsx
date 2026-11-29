@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { m } from "framer-motion";
 import {
   ArrowUpRight,
   Banknote,
@@ -91,6 +92,10 @@ export function CashHandoverClient({
   const [reviewingTransfer, setReviewingTransfer] = useState<
     "approve" | "reject" | null
   >(null);
+
+  const [activeTab, setActiveTab] = useState<
+    "cards" | "settlements" | "handovers"
+  >("cards");
 
   async function handleRecordHandover(e: FormEvent) {
     e.preventDefault();
@@ -278,7 +283,42 @@ export function CashHandoverClient({
         </Button>
       </div>
 
+      {/* 3-Tab Switcher */}
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#e7dfd4] bg-white p-1.5 shadow-xs">
+        {(
+          [
+            { id: "cards", label: `CR Cards (${rows.length})` },
+            { id: "settlements", label: `Settlements (${transfers.length})` },
+            { id: "handovers", label: `Handovers (${recentHandovers.length})` },
+          ] as const
+        ).map((t) => {
+          const active = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveTab(t.id)}
+              className={`relative min-h-[44px] rounded-xl text-[11px] sm:text-sm font-bold transition-colors active:scale-[0.97] cursor-pointer ${
+                active ? "text-white" : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              {active && (
+                <m.span
+                  layoutId="cash-tab-pill"
+                  transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-xl bg-orange-600 shadow-sm"
+                />
+              )}
+              <span className="relative z-10 px-2 truncate block">
+                {t.label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       {/* CR-Submitted Settlements */}
+      {activeTab === "settlements" && (
       <Card className="p-5 space-y-4">
         <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
           <Send className="h-4 w-4 text-orange-600" />
@@ -369,8 +409,10 @@ export function CashHandoverClient({
           </div>
         )}
       </Card>
+      )}
 
       {/* Per-CR Reconciliation Cards */}
+      {activeTab === "cards" && (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {rows.map((r) => (
           <Card key={r.userId} className="p-5 space-y-4">
@@ -465,12 +507,14 @@ export function CashHandoverClient({
 
         {rows.length === 0 && (
           <Card className="p-6 text-sm text-slate-500 md:col-span-2">
-            No CR/GR accounts found yet.
+            No CR accounts found yet.
           </Card>
         )}
       </div>
+      )}
 
       {/* Recent Handover History */}
+      {activeTab === "handovers" && (
       <Card className="p-5 space-y-3">
         <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
           <Banknote className="h-4 w-4 text-orange-600" />
@@ -502,6 +546,7 @@ export function CashHandoverClient({
           </div>
         )}
       </Card>
+      )}
 
       {/* Manual Handover Modal */}
       <Modal

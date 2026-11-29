@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -119,6 +120,17 @@ export function LandingPage({
   eventInfo: PublicEventInfo;
   paymentAccounts: PublicPaymentTeaser[];
 }) {
+  const [showStickyBar, setShowStickyBar] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setShowStickyBar(window.scrollY > 360);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
   const venueSubtitle =
     eventInfo.venue && eventInfo.eventDateFormatted
       ? `${eventInfo.venue}${eventInfo.doorsOpenTime ? ` · Doors ${eventInfo.doorsOpenTime}` : ""}`
@@ -577,8 +589,14 @@ export function LandingPage({
           </div>
         </footer>
 
-        {/* MOBILE STICKY BOTTOM CTA BAR */}
-        <div className="sm:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#e8e0d4] bg-white/95 backdrop-blur-xl px-4 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-3 shadow-lg">
+        {/* MOBILE STICKY BOTTOM CTA BAR (appears after scrolling past hero CTA) */}
+        <div
+          className={`sm:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#e8e0d4] bg-white/95 backdrop-blur-xl px-4 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-3 shadow-lg transition-all duration-200 ${
+            showStickyBar
+              ? "translate-y-0 opacity-100"
+              : "translate-y-full opacity-0 pointer-events-none"
+          }`}
+        >
           <div>
             <p className="text-[10px] uppercase tracking-wider text-slate-500">
               Entry Fee
