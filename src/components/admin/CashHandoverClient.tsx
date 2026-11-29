@@ -566,7 +566,7 @@ export function CashHandoverClient({
                 {reviewTransfer.pendingStudents.length}) — auto-approved with
                 settlement:
               </p>
-              <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+              <div className="max-h-36 overflow-y-auto no-scrollbar space-y-1.5 pr-1">
                 {reviewTransfer.pendingStudents.map((st) => (
                   <div
                     key={st.id}

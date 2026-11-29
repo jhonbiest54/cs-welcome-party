@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { m } from "framer-motion";
@@ -28,6 +28,15 @@ export function AdminShell({
 }) {
   const pathname = usePathname();
   const isSuperAdmin = profile.role === "super_admin";
+
+  useEffect(() => {
+    document.documentElement.classList.add("no-scrollbar");
+    document.body.classList.add("no-scrollbar");
+    return () => {
+      document.documentElement.classList.remove("no-scrollbar");
+      document.body.classList.remove("no-scrollbar");
+    };
+  }, []);
 
   const navItems = [
     {

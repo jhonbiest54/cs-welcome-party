@@ -337,7 +337,7 @@ export function RegistrationsManager({
 
       {/* Desktop Data Table */}
       <Card className="hidden md:block overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto no-scrollbar">
           <table className="w-full text-left text-sm">
             <thead className="bg-[#faf8f5] border-b border-[#ede4d8] text-xs font-bold text-slate-600 uppercase">
               <tr>
