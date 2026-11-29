@@ -7,7 +7,7 @@ const syncSchema = z.object({
   scans: z
     .array(
       z.object({
-        passHash: z.string().trim().regex(/^[a-f0-9]{64}$/),
+        passHash: z.string().trim().min(1).max(256),
         mode: z.enum(["CHECKIN", "INSPECT"]).default("CHECKIN"),
         clientScanId: z.string().trim().min(4).max(80),
         scannedAt: z.string().trim().min(10),

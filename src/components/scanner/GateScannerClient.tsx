@@ -322,6 +322,16 @@ export function GateScannerClient({
           return;
         }
         if (item.checkedIn) {
+          if (payload.passHash) {
+            await queuePendingScan({
+              clientScanId,
+              passHash: payload.passHash.trim().toLowerCase(),
+              mode,
+              scannedAt,
+            });
+            const pending = await listPendingScans();
+            setPendingSyncCount(pending.length);
+          }
           applyVerdict({
             result: "DUPLICATE",
             name: item.name,
@@ -352,6 +362,16 @@ export function GateScannerClient({
           offline: true,
         });
       } else {
+        if (payload.passHash && mode === "CHECKIN") {
+          await queuePendingScan({
+            clientScanId,
+            passHash: payload.passHash.trim(),
+            mode,
+            scannedAt,
+          });
+          const pending = await listPendingScans();
+          setPendingSyncCount(pending.length);
+        }
         applyVerdict({ result: "INVALID", offline: true });
       }
     },

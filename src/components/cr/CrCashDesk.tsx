@@ -653,9 +653,9 @@ function CashDeskInner({
                     variant="primary"
                     size="lg"
                     loading={submitting}
-                    className="w-full"
+                    className="w-full text-sm sm:text-base"
                   >
-                    Submit Student Registration ({feeAmount.toLocaleString()} PKR)
+                    Register Student · {feeAmount.toLocaleString()} PKR
                   </Button>
                 </form>
               )}
