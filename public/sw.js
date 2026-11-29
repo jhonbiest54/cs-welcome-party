@@ -1,5 +1,11 @@
-const CACHE_NAME = "awkum-scanner-v1";
-const PRECACHE_URLS = ["/scanner", "/manifest.webmanifest"];
+const CACHE_NAME = "awkum-cs-party-v2";
+const PRECACHE_URLS = [
+  "/scanner",
+  "/cr",
+  "/login",
+  "/manifest.webmanifest",
+  "/scanner/manifest.webmanifest",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -27,7 +33,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.pathname.startsWith("/scanner") || url.pathname.startsWith("/_next/static/")) {
+  if (
+    url.pathname.startsWith("/scanner") ||
+    url.pathname.startsWith("/cr") ||
+    url.pathname.startsWith("/_next/static/")
+  ) {
     event.respondWith(
       fetch(event.request)
         .then((res) => {

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
+import { syncCrHandoverAfterApproval } from "@/lib/admin/sync-cr-handover";
 import { issueOrRegeneratePassForRegistration } from "@/lib/pass/renderer";
 
 const schema = z.object({
@@ -25,6 +26,8 @@ export async function POST(request: NextRequest) {
       registrationId: parsed.data.id,
       adminUserId: auth.userId,
     });
+
+    await syncCrHandoverAfterApproval(parsed.data.id, auth.userId);
 
     await writeAuditLog({
       staffId: auth.userId,

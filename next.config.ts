@@ -36,6 +36,11 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   serverExternalPackages: ["@napi-rs/canvas"],
+  experimental: {
+    staleTimes: {
+      dynamic: 0,
+    },
+  },
   images: {
     formats: ["image/avif", "image/webp"],
   },

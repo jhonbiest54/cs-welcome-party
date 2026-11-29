@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
-  CameraOff,
   CheckSquare,
   Search,
   Square,
@@ -83,7 +82,7 @@ export function RegistrationsManager({
   const approvableIds = useMemo(
     () =>
       filtered
-        .filter((r) => r.status !== "approved" && Boolean(r.photo_path))
+        .filter((r) => r.status !== "approved")
         .map((r) => r.id),
     [filtered]
   );
@@ -225,19 +224,19 @@ export function RegistrationsManager({
             <option value="all">All Payment Methods</option>
             <option value="easypaisa">Easypaisa</option>
             <option value="bank">Bank Transfer</option>
-            <option value="cash">CR/GR Cash</option>
+            <option value="cash">CR Cash</option>
           </select>
 
           <select
             value={crFilter}
             onChange={(e) => setCrFilter(e.target.value)}
-            aria-label="Filter by CR/GR"
+            aria-label="Filter by CR"
             className="min-h-[44px] rounded-xl border border-[#dfd7cb] bg-white px-3 text-base sm:text-sm text-slate-900"
           >
-            <option value="all">All Collectors</option>
+            <option value="all">All CRs</option>
             {crCollectors.map((c) => (
               <option key={c.user_id} value={c.user_id}>
-                CR/GR: {c.full_name}
+                CR: {c.full_name}
               </option>
             ))}
           </select>
@@ -313,9 +312,9 @@ export function RegistrationsManager({
                 <span className="rounded-lg bg-slate-100 px-2 py-1 font-semibold uppercase text-slate-700">
                   {r.pay_method} · {r.amount} PKR
                 </span>
-                {!r.photo_path && (
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2 py-1 font-semibold text-amber-800">
-                    <CameraOff className="h-3 w-3" /> Missing Photo
+                {r.collector_name && (
+                  <span className="rounded-lg bg-orange-50 border border-orange-200 px-2 py-1 font-semibold text-orange-800">
+                    CR: {r.collector_name}
                   </span>
                 )}
                 {r.duplicate_warning && (
@@ -353,7 +352,7 @@ export function RegistrationsManager({
             </thead>
             <tbody className="divide-y divide-[#ede4d8]">
               {filtered.map((r) => {
-                const canSelect = r.status !== "approved" && Boolean(r.photo_path);
+                const canSelect = r.status !== "approved";
                 const isChecked = selectedIds.includes(r.id);
                 return (
                   <tr key={r.id} className="hover:bg-[#faf8f5]/70">
@@ -382,18 +381,13 @@ export function RegistrationsManager({
                         {r.pay_method} · {r.amount} PKR
                       </p>
                       <p className="font-mono-code text-slate-500">
-                        {r.pay_method === "cash"
-                          ? r.collector_name ?? "CR/GR"
+                        {r.collector_name
+                          ? `CR: ${r.collector_name}`
                           : r.trx_id ?? "—"}
                       </p>
                     </td>
                     <td className="py-3 px-4">
                       <div className="flex flex-wrap gap-1.5">
-                        {!r.photo_path && (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
-                            <CameraOff className="h-3 w-3" /> No Photo
-                          </span>
-                        )}
                         {r.duplicate_warning && (
                           <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-800">
                             <AlertTriangle className="h-3 w-3" /> Duplicate

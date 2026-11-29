@@ -1,6 +1,7 @@
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
   CashHandoverClient,
+  type AdminCrTransferItem,
   type CrCashSummaryItem,
 } from "@/components/admin/CashHandoverClient";
 
@@ -9,26 +10,42 @@ export const dynamic = "force-dynamic";
 export default async function AdminCashPage() {
   const admin = createSupabaseAdminClient();
 
-  const [{ data: crList }, { data: cashRegs }, { data: handovers }] =
-    await Promise.all([
-      admin
-        .from("staff_profiles")
-        .select(
-          "user_id, full_name, role, assigned_program, assigned_semester, assigned_section"
-        )
-        .in("role", ["cr", "gr"])
-        .order("full_name", { ascending: true }),
-      admin
-        .from("registrations")
-        .select("id, collected_by_staff_id, amount, status, photo_path")
-        .eq("pay_method", "cash")
-        .neq("status", "rejected"),
-      admin
-        .from("cash_handovers")
-        .select("id, cr_gr_staff_id, amount, notes, handed_over_at")
-        .order("handed_over_at", { ascending: false })
-        .limit(30),
-    ]);
+  const [
+    { data: settings },
+    { data: crList },
+    { data: cashRegs },
+    { data: handovers },
+    { data: crTransfers },
+  ] = await Promise.all([
+    admin
+      .from("event_settings")
+      .select("cr_passes_enabled")
+      .eq("id", 1)
+      .maybeSingle(),
+    admin
+      .from("staff_profiles")
+      .select(
+        "user_id, full_name, role, assigned_program, assigned_semester, assigned_section"
+      )
+      .in("role", ["cr", "gr"])
+      .order("full_name", { ascending: true }),
+    admin
+      .from("registrations")
+      .select("id, full_name, phone, cnic, collected_by_staff_id, amount, status, created_at")
+      .eq("pay_method", "cash")
+      .neq("status", "rejected")
+      .order("created_at", { ascending: true }),
+    admin
+      .from("cash_handovers")
+      .select("id, cr_gr_staff_id, amount, notes, handed_over_at")
+      .order("handed_over_at", { ascending: false })
+      .limit(30),
+    admin
+      .from("cr_transfers")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(50),
+  ]);
 
   const staffMap = new Map((crList ?? []).map((c) => [c.user_id, c.full_name]));
 
@@ -37,11 +54,17 @@ export default async function AdminCashPage() {
       (r) => r.collected_by_staff_id === cr.user_id
     );
     const collected = entries.reduce((acc, r) => acc + r.amount, 0);
-    const handedOver = (handovers ?? [])
-      .filter((h) => h.cr_gr_staff_id === cr.user_id)
-      .reduce((acc, h) => acc + h.amount, 0);
+    const approvedTotal = entries
+      .filter((r) => r.status === "approved")
+      .reduce((acc, r) => acc + r.amount, 0);
+    const handedOver = Math.max(
+      (handovers ?? [])
+        .filter((h) => h.cr_gr_staff_id === cr.user_id)
+        .reduce((acc, h) => acc + h.amount, 0),
+      approvedTotal
+    );
     const photoReadyPendingIds = entries
-      .filter((r) => r.status === "pending" && Boolean(r.photo_path))
+      .filter((r) => r.status === "pending")
       .map((r) => r.id);
 
     return {
@@ -53,7 +76,7 @@ export default async function AdminCashPage() {
       photoReadyPendingIds,
       collected,
       handedOver,
-      outstanding: collected - handedOver,
+      outstanding: Math.max(0, collected - handedOver),
     };
   });
 
@@ -65,5 +88,52 @@ export default async function AdminCashPage() {
     handedOverAt: h.handed_over_at,
   }));
 
-  return <CashHandoverClient rows={rows} recentHandovers={recentHandovers} />;
+  const transfers: AdminCrTransferItem[] = await Promise.all(
+    (crTransfers ?? []).map(async (t) => {
+      const [receiptSigned, adminReceiptSigned] = await Promise.all([
+        t.receipt_path
+          ? admin.storage.from("receipts").createSignedUrl(t.receipt_path, 300)
+          : Promise.resolve({ data: null }),
+        t.admin_receipt_path
+          ? admin.storage.from("receipts").createSignedUrl(t.admin_receipt_path, 300)
+          : Promise.resolve({ data: null }),
+      ]);
+      return {
+        id: t.id,
+        crStaffId: t.cr_staff_id,
+        crName: staffMap.get(t.cr_staff_id) ?? t.cr_staff_id,
+        amount: t.amount,
+        transferMethod: t.transfer_method,
+        trxId: t.trx_id,
+        notes: t.notes,
+        status: t.status,
+        adminNotes: t.admin_notes,
+        createdAt: t.created_at,
+        receiptUrl: receiptSigned.data?.signedUrl ?? null,
+        adminReceiptUrl: adminReceiptSigned.data?.signedUrl ?? null,
+        pendingStudents: (cashRegs ?? [])
+          .filter(
+            (r) =>
+              r.collected_by_staff_id === t.cr_staff_id &&
+              r.status === "pending"
+          )
+          .map((r) => ({
+            id: r.id,
+            fullName: r.full_name,
+            phone: r.phone,
+            cnic: r.cnic,
+            amount: r.amount,
+          })),
+      };
+    })
+  );
+
+  return (
+    <CashHandoverClient
+      rows={rows}
+      recentHandovers={recentHandovers}
+      transfers={transfers}
+      initialCrPassesEnabled={settings?.cr_passes_enabled ?? false}
+    />
+  );
 }

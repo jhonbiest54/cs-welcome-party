@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
-  CameraOff,
   CheckCircle2,
   DollarSign,
   QrCode,
@@ -189,19 +188,6 @@ export function RegistrationDetailClient({
         </div>
       )}
 
-      {!reg.photo_path && (
-        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex items-start gap-3 text-sm text-amber-950">
-          <CameraOff className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-bold">Portrait Photo Missing</p>
-            <p className="text-xs mt-0.5">
-              Approval is blocked until the student uploads their portrait photo
-              on <code className="font-mono-code font-bold">/status</code>.
-            </p>
-          </div>
-        </div>
-      )}
-
       {/* Mobile Tab Switcher */}
       <div className="lg:hidden grid grid-cols-3 gap-2 rounded-2xl border border-[#e7dfd4] bg-white p-1.5">
         {(["info", "photo", "receipt"] as const).map((tab) => (
@@ -243,6 +229,12 @@ export function RegistrationDetailClient({
                 <dt className="text-slate-500">Mobile</dt>
                 <dd className="font-mono-code font-bold text-slate-900">
                   {reg.phone}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">CNIC</dt>
+                <dd className="font-mono-code font-bold text-slate-900">
+                  {reg.cnic ?? "—"}
                 </dd>
               </div>
               <div>
@@ -300,7 +292,6 @@ export function RegistrationDetailClient({
                 size="lg"
                 className="w-full"
                 loading={approving}
-                disabled={!reg.photo_path}
                 onClick={handleApprove}
               >
                 <CheckCircle2 className="h-4 w-4" />

@@ -34,6 +34,7 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
     { data: registrations },
     { data: staffList },
     { data: handovers },
+    { data: crTransfers },
     { data: paymentAccounts },
     { data: passes },
     { data: scanLogs },
@@ -41,6 +42,7 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
     admin.from("registrations").select("*").order("serial_no", { ascending: true }),
     admin.from("staff_profiles").select("*").order("created_at", { ascending: true }),
     admin.from("cash_handovers").select("*").order("handed_over_at", { ascending: true }),
+    admin.from("cr_transfers").select("*").order("created_at", { ascending: false }),
     admin.from("payment_accounts").select("*").order("sort_order", { ascending: true }),
     admin.from("passes").select("*"),
     admin.from("scan_logs").select("*").order("scanned_at", { ascending: false }),
@@ -49,6 +51,7 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
   const regs = registrations ?? [];
   const staff = staffList ?? [];
   const handoverRows = handovers ?? [];
+  const transferRows = crTransfers ?? [];
   const accounts = paymentAccounts ?? [];
   const passRows = passes ?? [];
   const scans = scanLogs ?? [];
@@ -159,12 +162,13 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
       { header: "Reg ID", key: "regId", width: 20, style: { numFmt: "@" } },
       { header: "Full Name", key: "fullName", width: 24 },
       { header: "Mobile", key: "phone", width: 16, style: { numFmt: "@" } },
+      { header: "CNIC", key: "cnic", width: 18, style: { numFmt: "@" } },
       { header: "Program", key: "program", width: 10 },
       { header: "Semester", key: "semester", width: 10 },
       { header: "Section", key: "section", width: 10 },
       { header: "Payment Method", key: "payMethod", width: 16 },
-      { header: "Collected By / Paid To Account", key: "source", width: 26 },
-      { header: "Amount", key: "amount", width: 12 },
+      { header: "CR / Account", key: "source", width: 26 },
+      { header: "Amount (PKR)", key: "amount", width: 14 },
       { header: "TRX ID", key: "trxId", width: 20, style: { numFmt: "@" } },
       { header: "Duplicate Flag", key: "dup", width: 14 },
       { header: "Status", key: "status", width: 14 },
@@ -174,7 +178,7 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
     for (const r of rows) {
       const source =
         r.pay_method === "cash"
-          ? staffById.get(r.collected_by_staff_id ?? "")?.full_name ?? "CR/GR"
+          ? staffById.get(r.collected_by_staff_id ?? "")?.full_name ?? "CR"
           : accountById.get(r.paid_to_account_id ?? "")?.label ?? r.pay_method;
       const verifier = r.verified_by
         ? staffById.get(r.verified_by)?.full_name ?? r.verified_by
@@ -185,6 +189,7 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
         regId: sanitizeCell(r.reg_id),
         fullName: sanitizeCell(r.full_name),
         phone: sanitizeCell(r.phone),
+        cnic: sanitizeCell(r.cnic),
         program: r.program.toUpperCase(),
         semester: r.semester,
         section: r.section,
@@ -356,6 +361,84 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
       rejected: row.rejected,
       inspect: row.inspect,
       total: row.total,
+    });
+  }
+
+  // 11. CR Settlements (cr_transfers)
+  const transferWs = wb.addWorksheet("CR Settlements");
+  transferWs.columns = [
+    { header: "CR Name", key: "crName", width: 24 },
+    { header: "Amount (PKR)", key: "amount", width: 15 },
+    { header: "Method", key: "method", width: 14 },
+    { header: "TRX ID", key: "trxId", width: 20, style: { numFmt: "@" } },
+    { header: "Status", key: "status", width: 14 },
+    { header: "CR Notes", key: "notes", width: 28 },
+    { header: "Admin Notes", key: "adminNotes", width: 28 },
+    { header: "Submitted At (PKT)", key: "createdAt", width: 22 },
+    { header: "Reviewed At (PKT)", key: "reviewedAt", width: 22 },
+  ];
+  for (const t of transferRows) {
+    transferWs.addRow({
+      crName: sanitizeCell(staffById.get(t.cr_staff_id)?.full_name ?? t.cr_staff_id),
+      amount: t.amount,
+      method: t.transfer_method.toUpperCase(),
+      trxId: sanitizeCell(t.trx_id),
+      status: t.status.toUpperCase(),
+      notes: sanitizeCell(t.notes),
+      adminNotes: sanitizeCell(t.admin_notes),
+      createdAt: formatKarachi(t.created_at),
+      reviewedAt: formatKarachi(t.reviewed_at),
+    });
+  }
+
+  // Apply AWKUM CS Department styling across every worksheet
+  for (const ws of wb.worksheets) {
+    ws.views = [{ state: "frozen", ySplit: 1 }];
+    if (ws.columnCount > 0) {
+      ws.autoFilter = {
+        from: { row: 1, column: 1 },
+        to: { row: 1, column: ws.columnCount },
+      };
+    }
+
+    const headerRow = ws.getRow(1);
+    headerRow.height = 26;
+    headerRow.eachCell((cell) => {
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FF0F172A" },
+      };
+      cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
+      cell.alignment = { vertical: "middle", horizontal: "left" };
+      cell.border = {
+        bottom: { style: "medium", color: { argb: "FFF97316" } },
+      };
+    });
+
+    ws.eachRow((row, rowNumber) => {
+      if (rowNumber === 1) return;
+      row.height = 20;
+      const isEven = rowNumber % 2 === 0;
+      row.eachCell((cell) => {
+        if (isEven) {
+          cell.fill = {
+            type: "pattern",
+            pattern: "solid",
+            fgColor: { argb: "FFFAF8F5" },
+          };
+        }
+        cell.border = {
+          bottom: { style: "thin", color: { argb: "FFE7DFD4" } },
+        };
+        cell.alignment = { vertical: "middle" };
+        if (typeof cell.value === "number" && cell.numFmt !== "@") {
+          const colHeader = String(ws.getRow(1).getCell(cell.col).value ?? "");
+          if (colHeader.includes("PKR") || colHeader === "Amount") {
+            cell.numFmt = '#,##0 "PKR"';
+          }
+        }
+      });
     });
   }
 

@@ -75,16 +75,10 @@ export function LandingNavbar() {
 
         <div className="hidden sm:flex items-center gap-2.5">
           <Link
-            href="/status"
-            className="min-h-[44px] inline-flex items-center rounded-xl border border-[#dfd7cb] bg-white hover:border-orange-400 px-3.5 text-xs sm:text-sm font-semibold text-slate-700 hover:text-orange-700 transition-colors"
+            href="/login"
+            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-orange-600 hover:bg-orange-500 px-5 text-xs sm:text-sm font-semibold text-white shadow-sm shadow-orange-600/20 transition-all active:scale-[0.97] whitespace-nowrap"
           >
-            Check Status
-          </Link>
-          <Link
-            href="/register"
-            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-orange-600 hover:bg-orange-500 px-4 text-xs sm:text-sm font-semibold text-white shadow-sm shadow-orange-600/20 transition-colors"
-          >
-            Register Now
+            Portal Login
             <ArrowRight className="h-4 w-4" />
           </Link>
         </div>
@@ -125,20 +119,14 @@ export function LandingNavbar() {
                   </a>
                 ))}
               </div>
-              <div className="grid grid-cols-2 gap-2 pt-2">
+              <div className="pt-2">
                 <Link
-                  href="/status"
+                  href="/login"
                   onClick={() => setOpen(false)}
-                  className="min-h-[44px] rounded-xl border border-[#dfd7cb] bg-white px-3 flex items-center justify-center text-sm font-semibold text-slate-800 whitespace-nowrap"
+                  className="min-h-[44px] w-full rounded-xl bg-orange-600 px-3 flex items-center justify-center gap-1.5 text-sm font-semibold text-white transition-all active:scale-[0.97] whitespace-nowrap"
                 >
-                  Check Status
-                </Link>
-                <Link
-                  href="/register"
-                  onClick={() => setOpen(false)}
-                  className="min-h-[44px] rounded-xl bg-orange-600 px-3 flex items-center justify-center text-sm font-semibold text-white whitespace-nowrap"
-                >
-                  Register Now
+                  Portal Login
+                  <ArrowRight className="h-4 w-4" />
                 </Link>
               </div>
             </div>

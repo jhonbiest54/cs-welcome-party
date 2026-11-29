@@ -102,14 +102,12 @@ export default async function CrStatusPage() {
         {stage === "pending_approval" && (
           <div className="space-y-2.5">
             <h1 className="text-2xl font-bold text-slate-900">
-              You Are on the CR / GR Waiting List
+              You Are on the CR Waiting List
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
               Your details have been received. To prevent unauthorized students
-              from opening CR/GR cash portals, an administrator must manually
-              verify and approve your account. Once approved, you will pay your
-              own party fee ({feeAmount} PKR) to activate your Cash Desk and
-              generate your personal Entry Pass.
+              from opening CR portals, an administrator must manually verify and
+              approve your account.
             </p>
           </div>
         )}
@@ -151,11 +149,11 @@ export default async function CrStatusPage() {
         {stage === "rejected" && (
           <div className="space-y-2.5">
             <h1 className="text-2xl font-bold text-slate-900">
-              CR / GR Application Not Approved
+              CR Application Not Approved
             </h1>
             <p className="text-sm text-rose-700 leading-relaxed">
               {profile.reject_reason ||
-                "Your CR/GR application was declined. If this was a mistake or you are a regular student, please register via the main student portal or contact the administrator."}
+                "Your CR application was declined. Please contact the administrator if this was a mistake."}
             </p>
           </div>
         )}

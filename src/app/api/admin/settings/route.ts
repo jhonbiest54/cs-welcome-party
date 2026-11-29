@@ -13,6 +13,7 @@ const eventSettingsSchema = z.object({
   feeAmount: z.coerce.number().int().positive().max(50000),
   registrationOpen: z.boolean(),
   cashSubmissionsOpen: z.boolean(),
+  crPassesEnabled: z.boolean().optional(),
   registrationDeadline: z.string().trim().max(80).nullable().optional(),
   maxSeats: z.coerce.number().int().positive().max(10000).nullable().optional(),
   scannerEnabled: z.boolean(),
@@ -40,10 +41,16 @@ const paymentToggleSchema = z.object({
   active: z.boolean(),
 });
 
+const crPassesToggleSchema = z.object({
+  action: z.literal("toggle_cr_passes"),
+  enabled: z.boolean(),
+});
+
 const payloadSchema = z.discriminatedUnion("action", [
   eventSettingsSchema,
   paymentUpsertSchema,
   paymentToggleSchema,
+  crPassesToggleSchema,
 ]);
 
 export async function POST(request: NextRequest) {
@@ -95,6 +102,9 @@ export async function POST(request: NextRequest) {
         card_version: nextCardVersion,
         registration_open: data.registrationOpen,
         cash_submissions_open: data.cashSubmissionsOpen,
+        ...(typeof data.crPassesEnabled === "boolean"
+          ? { cr_passes_enabled: data.crPassesEnabled }
+          : {}),
         registration_deadline: data.registrationDeadline?.trim() || null,
         max_seats: data.maxSeats ?? null,
         scanner_enabled: data.scannerEnabled,
@@ -125,6 +135,28 @@ export async function POST(request: NextRequest) {
       cardVersion: nextCardVersion,
       cardContentChanged: Boolean(cardContentChanged),
     });
+  }
+
+  if (data.action === "toggle_cr_passes") {
+    const { error } = await admin
+      .from("event_settings")
+      .update({ cr_passes_enabled: data.enabled })
+      .eq("id", 1);
+
+    if (error) {
+      return NextResponse.json(
+        { error: "Failed to update CR pass release status." },
+        { status: 500 }
+      );
+    }
+
+    await writeAuditLog({
+      staffId: auth.userId,
+      action: "TOGGLE_CR_PASSES",
+      meta: { enabled: data.enabled },
+    });
+
+    return NextResponse.json({ ok: true, enabled: data.enabled });
   }
 
   // Payment accounts require super_admin

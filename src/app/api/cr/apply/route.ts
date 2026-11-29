@@ -1,15 +1,9 @@
-import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { enforceRateLimit, hashClientIp } from "@/lib/redis/ratelimit";
-import {
-  detectImageMagicBytes,
-  normalizePakPhone,
-} from "@/lib/validation/upload";
-
-const MAX_PHOTO_BYTES = 3 * 1024 * 1024; // 3 MB
+import { normalizePakPhone } from "@/lib/validation/upload";
 
 const applySchema = z
   .object({
@@ -92,33 +86,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const photoFile = formData.get("photo");
-    if (!(photoFile instanceof File) || photoFile.size === 0) {
-      return NextResponse.json(
-        {
-          error:
-            "A portrait photo is required so we can verify your identity and generate your party pass once approved.",
-        },
-        { status: 400 }
-      );
-    }
-
-    if (photoFile.size > MAX_PHOTO_BYTES) {
-      return NextResponse.json(
-        { error: "Portrait photo must be 3 MB or smaller." },
-        { status: 400 }
-      );
-    }
-
-    const photoBytes = new Uint8Array(await photoFile.arrayBuffer());
-    const validatedImage = detectImageMagicBytes(photoBytes);
-    if (!validatedImage) {
-      return NextResponse.json(
-        { error: "Portrait photo must be a valid JPG, PNG, or WebP image." },
-        { status: 400 }
-      );
-    }
-
     const normalizedEmail = parsed.data.email.toLowerCase();
     const admin = createSupabaseAdminClient();
 
@@ -156,22 +123,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Upload portrait photo to private `photos` bucket under staff/<uuid>.<ext>
-    const photoPath = `staff/${crypto.randomUUID()}.${validatedImage.ext}`;
-    const { error: uploadError } = await admin.storage
-      .from("photos")
-      .upload(photoPath, photoBytes, {
-        contentType: validatedImage.mime,
-        upsert: false,
-      });
-
-    if (uploadError) {
-      return NextResponse.json(
-        { error: "Failed to store portrait photo securely. Please try again." },
-        { status: 500 }
-      );
-    }
-
     // Create auth user via service_role (bypasses built-in email confirmation rate limits)
     const { data: createdUser, error: authCreateError } =
       await admin.auth.admin.createUser({
@@ -181,7 +132,6 @@ export async function POST(request: NextRequest) {
       });
 
     if (authCreateError || !createdUser.user) {
-      await admin.storage.from("photos").remove([photoPath]);
       const msg = authCreateError?.message?.toLowerCase().includes("already")
         ? "This email is already registered. Sign in on the CR/GR tab to view your status."
         : "Unable to create CR/GR account. Please try again.";
@@ -203,14 +153,13 @@ export async function POST(request: NextRequest) {
       assigned_semester: parsed.data.semester,
       assigned_section: parsed.data.section,
       phone: normalizedPhone,
-      photo_path: photoPath,
+      photo_path: null,
       onboarding_status: "pending_approval",
       active: false,
     });
 
     if (profileInsertError) {
       await admin.auth.admin.deleteUser(newUserId);
-      await admin.storage.from("photos").remove([photoPath]);
       return NextResponse.json(
         { error: "Could not save your CR/GR application. Please try again." },
         { status: 500 }

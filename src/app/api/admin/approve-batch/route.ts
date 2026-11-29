@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
+import { syncCrHandoverAfterApproval } from "@/lib/admin/sync-cr-handover";
 import { issueOrRegeneratePassForRegistration } from "@/lib/pass/renderer";
 
 const schema = z.object({
@@ -30,6 +31,7 @@ export async function POST(request: NextRequest) {
         registrationId: id,
         adminUserId: auth.userId,
       });
+      await syncCrHandoverAfterApproval(id, auth.userId);
       succeeded.push(id);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "UNKNOWN_ERROR";

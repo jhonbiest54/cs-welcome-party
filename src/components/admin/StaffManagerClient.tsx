@@ -2,8 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, UserCheck, UserPlus, XCircle } from "lucide-react";
-import { Button, Card, Input, Select, useToast } from "@/components/ui";
+import { CheckCircle2, KeyRound, UserCheck, UserPlus, XCircle } from "lucide-react";
+import { Button, Card, Input, Modal, Select, useToast } from "@/components/ui";
 import type { Database } from "@/types/database";
 
 type StaffProfileRow = Database["public"]["Tables"]["staff_profiles"]["Row"];
@@ -13,10 +13,12 @@ export function StaffManagerClient({
   staffList,
   allowlist,
   currentUserId,
+  isSuperAdmin,
 }: {
   staffList: StaffProfileRow[];
   allowlist: AllowlistRow[];
   currentUserId: string;
+  isSuperAdmin: boolean;
 }) {
   const router = useRouter();
   const { pushToast } = useToast();
@@ -30,13 +32,19 @@ export function StaffManagerClient({
 
   // Allowlist form
   const [alEmail, setAlEmail] = useState("");
+  const [alPassword, setAlPassword] = useState("AwkumCS@2026");
   const [alName, setAlName] = useState("");
-  const [alRole, setAlRole] = useState<"cr" | "gr">("cr");
+  const alRole = "cr" as const;
   const [alProgram, setAlProgram] = useState<"bscs" | "bsai" | "bsse" | "bscys">("bscs");
   const [alSemester, setAlSemester] = useState("3");
   const [alSection, setAlSection] = useState<"A" | "B" | "C">("A");
   const [addingAllow, setAddingAllow] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  // Super-Admin-only password reset modal
+  const [pwTarget, setPwTarget] = useState<StaffProfileRow | null>(null);
+  const [pwValue, setPwValue] = useState("");
+  const [savingPw, setSavingPw] = useState(false);
 
   const crApplicants = staffList.filter(
     (s) => s.role === "cr" || s.role === "gr"
@@ -104,17 +112,19 @@ export function StaffManagerClient({
         {
           action: "add_allowlist",
           email: alEmail,
+          password: alPassword,
           fullName: alName,
           role: alRole,
           assignedProgram: alProgram,
           assignedSemester: Number(alSemester),
           assignedSection: alSection,
         },
-        `Allowlisted ${alEmail} as ${alRole.toUpperCase()}.`
+        `CR account created & allowlisted for ${alEmail}.`
       );
       if (ok) {
         setAlEmail("");
         setAlName("");
+        setAlPassword("AwkumCS@2026");
       }
     } finally {
       setAddingAllow(false);
@@ -125,19 +135,19 @@ export function StaffManagerClient({
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900">
-          Staff &amp; CR/GR Management
+          Staff &amp; CR Management
         </h1>
         <p className="text-sm text-slate-600">
-          Approve CR/GR applications, manage allowlists, create scanner/admin
+          Approve CR applications, manage allowlists, create scanner/admin
           accounts, or deactivate staff (`active = false`).
         </p>
       </div>
 
-      {/* 1. CR / GR Onboarding & Active Accounts */}
+      {/* 1. CR Onboarding & Active Accounts */}
       <Card className="p-5 space-y-4">
         <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
           <UserCheck className="h-4 w-4 text-orange-600" />
-          CR / GR Onboarding &amp; Accounts ({crApplicants.length})
+          CR Onboarding &amp; Accounts ({crApplicants.length})
         </h2>
         <div className="space-y-3">
           {crApplicants.map((cr) => (
@@ -166,26 +176,49 @@ export function StaffManagerClient({
 
               <div className="flex flex-wrap gap-2 shrink-0">
                 {cr.onboarding_status === "pending_approval" && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="primary"
-                    loading={busyKey === `fee-${cr.user_id}`}
-                    disabled={busyKey !== null}
-                    onClick={() =>
-                      postStaff(
-                        {
-                          action: "cr_onboarding",
-                          userId: cr.user_id,
-                          decision: "approve_for_fee",
-                        },
-                        `Approved ${cr.full_name} for party fee payment.`,
-                        `fee-${cr.user_id}`
-                      )
-                    }
-                  >
-                    Approve for Fee
-                  </Button>
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="primary"
+                      loading={busyKey === `act-${cr.user_id}`}
+                      disabled={busyKey !== null}
+                      onClick={() =>
+                        postStaff(
+                          {
+                            action: "cr_onboarding",
+                            userId: cr.user_id,
+                            decision: "activate",
+                          },
+                          `Activated ${cr.full_name}'s /cr portal!`,
+                          `act-${cr.user_id}`
+                        )
+                      }
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Activate /cr
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      loading={busyKey === `fee-${cr.user_id}`}
+                      disabled={busyKey !== null}
+                      onClick={() =>
+                        postStaff(
+                          {
+                            action: "cr_onboarding",
+                            userId: cr.user_id,
+                            decision: "approve_for_fee",
+                          },
+                          `Approved ${cr.full_name} for party fee payment.`,
+                          `fee-${cr.user_id}`
+                        )
+                      }
+                    >
+                      Approve for Fee
+                    </Button>
+                  </>
                 )}
 
                 {(cr.onboarding_status === "fee_submitted" ||
@@ -213,27 +246,41 @@ export function StaffManagerClient({
                   </Button>
                 )}
 
-                {cr.onboarding_status === "active" && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    loading={busyKey === `tog-${cr.user_id}`}
-                    disabled={busyKey !== null}
-                    onClick={() =>
-                      postStaff(
-                        {
-                          action: "toggle_staff_active",
-                          userId: cr.user_id,
-                          active: !cr.active,
-                        },
-                        `${cr.full_name} set to active=${!cr.active}.`,
-                        `tog-${cr.user_id}`
-                      )
-                    }
-                  >
-                    {cr.active ? "Deactivate" : "Reactivate"}
-                  </Button>
+                {cr.onboarding_status === "active" && isSuperAdmin && (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setPwTarget(cr);
+                        setPwValue("");
+                      }}
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      Set Password
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      loading={busyKey === `tog-${cr.user_id}`}
+                      disabled={busyKey !== null}
+                      onClick={() =>
+                        postStaff(
+                          {
+                            action: "toggle_staff_active",
+                            userId: cr.user_id,
+                            active: !cr.active,
+                          },
+                          `${cr.full_name} set to active=${!cr.active}.`,
+                          `tog-${cr.user_id}`
+                        )
+                      }
+                    >
+                      {cr.active ? "Deactivate" : "Reactivate"}
+                    </Button>
+                  </>
                 )}
 
                 {cr.onboarding_status !== "rejected" &&
@@ -269,7 +316,8 @@ export function StaffManagerClient({
         </div>
       </Card>
 
-      {/* 2. Core Admin & Scanner Staff */}
+      {/* 2. Core Admin & Scanner Staff (Super Admin Only) */}
+      {isSuperAdmin && (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card className="p-5 space-y-4">
           <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
@@ -331,23 +379,37 @@ export function StaffManagerClient({
                   <p className="text-slate-500">{s.email}</p>
                 </div>
                 {s.user_id !== currentUserId && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onClick={() =>
-                      postStaff(
-                        {
-                          action: "toggle_staff_active",
-                          userId: s.user_id,
-                          active: !s.active,
-                        },
-                        `${s.full_name} active=${!s.active}.`
-                      )
-                    }
-                  >
-                    {s.active ? "Deactivate" : "Reactivate"}
-                  </Button>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setPwTarget(s);
+                        setPwValue("");
+                      }}
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      Password
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        postStaff(
+                          {
+                            action: "toggle_staff_active",
+                            userId: s.user_id,
+                            active: !s.active,
+                          },
+                          `${s.full_name} active=${!s.active}.`
+                        )
+                      }
+                    >
+                      {s.active ? "Deactivate" : "Reactivate"}
+                    </Button>
+                  </div>
                 )}
               </div>
             ))}
@@ -357,7 +419,7 @@ export function StaffManagerClient({
         {/* 3. Gmail Allowlist */}
         <Card className="p-5 space-y-4">
           <h2 className="text-base font-extrabold text-slate-900">
-            CR / GR Email Allowlist
+            CR Email Allowlist
           </h2>
           <form onSubmit={handleAddAllowlist} className="space-y-3">
             <Input
@@ -373,15 +435,16 @@ export function StaffManagerClient({
               onChange={(e) => setAlEmail(e.target.value)}
               required
             />
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <Select
-                label="Role"
-                value={alRole}
-                onChange={(e) => setAlRole(e.target.value as "cr" | "gr")}
-              >
-                <option value="cr">CR</option>
-                <option value="gr">GR</option>
-              </Select>
+            <Input
+              label="Initial Password (Min 8 chars)"
+              type="text"
+              minLength={8}
+              value={alPassword}
+              onChange={(e) => setAlPassword(e.target.value)}
+              placeholder="e.g. AwkumCS@2026"
+              required
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <Select
                 label="Program"
                 value={alProgram}
@@ -464,6 +527,63 @@ export function StaffManagerClient({
           </div>
         </Card>
       </div>
+      )}
+
+      {isSuperAdmin && (
+        <Modal
+          open={pwTarget !== null}
+          onClose={() => setPwTarget(null)}
+          title={`Update Password — ${pwTarget?.full_name ?? ""}`}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!pwTarget || pwValue.length < 8) return;
+              setSavingPw(true);
+              try {
+                const ok = await postStaff(
+                  {
+                    action: "reset_password",
+                    userId: pwTarget.user_id,
+                    newPassword: pwValue,
+                  },
+                  `Password updated for ${pwTarget.email}.`
+                );
+                if (ok) {
+                  setPwTarget(null);
+                  setPwValue("");
+                }
+              } finally {
+                setSavingPw(false);
+              }
+            }}
+            className="space-y-4"
+          >
+            <p className="text-xs text-slate-600">
+              Account: <strong>{pwTarget?.email}</strong> (
+              {pwTarget?.role.toUpperCase()})
+            </p>
+            <Input
+              label="New Password (Min 8 characters)"
+              type="text"
+              minLength={8}
+              value={pwValue}
+              onChange={(e) => setPwValue(e.target.value)}
+              placeholder="Enter new password"
+              required
+            />
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              className="w-full"
+              loading={savingPw}
+            >
+              Save New Password
+            </Button>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }

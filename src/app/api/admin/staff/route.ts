@@ -7,8 +7,9 @@ const staffActionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("add_allowlist"),
     email: z.string().trim().email().toLowerCase(),
+    password: z.string().min(8).max(128),
     fullName: z.string().trim().min(2).max(80),
-    role: z.enum(["cr", "gr"]),
+    role: z.enum(["cr", "gr"]).default("cr"),
     assignedProgram: z.enum(["bscs", "bsai", "bsse", "bscys"]),
     assignedSemester: z.coerce.number().int().refine((v) => [1, 3, 5, 7].includes(v)),
     assignedSection: z.enum(["A", "B", "C"]),
@@ -36,11 +37,18 @@ const staffActionSchema = z.discriminatedUnion("action", [
     userId: z.string().uuid(),
     active: z.boolean(),
   }),
+  z.object({
+    action: z.literal("reset_password"),
+    userId: z.string().uuid(),
+    newPassword: z.string().min(8).max(128),
+  }),
 ]);
 
 export async function POST(request: NextRequest) {
-  const auth = await requireAdminApi({ superAdminOnly: true });
+  const auth = await requireAdminApi();
   if (!auth.ok) return auth.response;
+
+  const isSuperAdmin = auth.profile.role === "super_admin";
 
   const body = await request.json().catch(() => null);
   const parsed = staffActionSchema.safeParse(body);
@@ -53,6 +61,13 @@ export async function POST(request: NextRequest) {
 
   const admin = createSupabaseAdminClient();
   const data = parsed.data;
+
+  if (data.action !== "cr_onboarding" && !isSuperAdmin) {
+    return NextResponse.json(
+      { error: "Super Admin access required for this action." },
+      { status: 403 }
+    );
+  }
 
   if (data.action === "add_allowlist") {
     const { data: row, error } = await admin
@@ -80,11 +95,63 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Create or update the CR's active auth account + staff_profiles immediately
+    const { data: existingProf } = await admin
+      .from("staff_profiles")
+      .select("user_id")
+      .eq("email", data.email)
+      .maybeSingle();
+
+    let targetUserId = existingProf?.user_id ?? null;
+
+    if (targetUserId) {
+      await admin.auth.admin.updateUserById(targetUserId, {
+        password: data.password,
+        email_confirm: true,
+      });
+    } else {
+      const { data: created, error: createErr } =
+        await admin.auth.admin.createUser({
+          email: data.email,
+          password: data.password,
+          email_confirm: true,
+        });
+      if (createErr || !created.user) {
+        return NextResponse.json(
+          { error: createErr?.message ?? "Could not create CR login account." },
+          { status: 400 }
+        );
+      }
+      targetUserId = created.user.id;
+    }
+
+    const { error: profErr } = await admin.from("staff_profiles").upsert(
+      {
+        user_id: targetUserId,
+        email: data.email,
+        full_name: data.fullName,
+        role: data.role,
+        assigned_program: data.assignedProgram,
+        assigned_semester: data.assignedSemester,
+        assigned_section: data.assignedSection,
+        onboarding_status: "active",
+        active: true,
+      },
+      { onConflict: "user_id" }
+    );
+
+    if (profErr) {
+      return NextResponse.json(
+        { error: "Allowlist saved, but failed to activate CR profile." },
+        { status: 500 }
+      );
+    }
+
     await writeAuditLog({
       staffId: auth.userId,
       action: "ALLOWLIST_UPSERT",
       targetId: row.id,
-      meta: { email: data.email, role: data.role },
+      meta: { email: data.email, role: data.role, userId: targetUserId },
     });
     return NextResponse.json({ ok: true, allowlist: row });
   }
@@ -177,6 +244,27 @@ export async function POST(request: NextRequest) {
       meta: { email: data.email, role: data.role },
     });
     return NextResponse.json({ ok: true, userId: created.user.id });
+  }
+
+  if (data.action === "reset_password") {
+    const { error: pwErr } = await admin.auth.admin.updateUserById(
+      data.userId,
+      { password: data.newPassword }
+    );
+    if (pwErr) {
+      return NextResponse.json(
+        { error: pwErr.message ?? "Failed to update account password." },
+        { status: 500 }
+      );
+    }
+
+    await writeAuditLog({
+      staffId: auth.userId,
+      action: "STAFF_PASSWORD_RESET",
+      targetId: data.userId,
+      meta: { bySuperAdmin: true },
+    });
+    return NextResponse.json({ ok: true });
   }
 
   // toggle_staff_active

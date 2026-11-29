@@ -56,6 +56,13 @@ function drawRoundedRect(
   ctx.roundRect(x, y, w, h, r);
 }
 
+function getInitials(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "CS";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export async function renderPassCardPng(params: {
   regId: string;
   fullName: string;
@@ -76,28 +83,68 @@ export async function renderPassCardPng(params: {
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
 
-  // Deep navy gradient (classic official pass)
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  // 3D-inspired deep midnight-indigo gradient
+  const bg = ctx.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0, "#0f172a");
-  bg.addColorStop(0.55, "#0b1220");
-  bg.addColorStop(1, "#070b14");
+  bg.addColorStop(0.45, "#111827");
+  bg.addColorStop(1, "#050814");
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
+  // Top-right warm 3D radial glow
+  const glowTop = ctx.createRadialGradient(W * 0.78, 180, 20, W * 0.78, 180, 420);
+  glowTop.addColorStop(0, "rgba(249, 115, 22, 0.24)");
+  glowTop.addColorStop(0.5, "rgba(245, 158, 11, 0.08)");
+  glowTop.addColorStop(1, "rgba(15, 23, 42, 0)");
+  ctx.fillStyle = glowTop;
+  ctx.fillRect(0, 0, W, H);
+
+  // Bottom-left cool indigo depth glow
+  const glowBottom = ctx.createRadialGradient(W * 0.2, H * 0.85, 20, W * 0.2, H * 0.85, 380);
+  glowBottom.addColorStop(0, "rgba(56, 189, 248, 0.12)");
+  glowBottom.addColorStop(1, "rgba(15, 23, 42, 0)");
+  ctx.fillStyle = glowBottom;
+  ctx.fillRect(0, 0, W, H);
+
   // Subtle dot grid
-  ctx.fillStyle = "rgba(255, 255, 255, 0.05)";
+  ctx.fillStyle = "rgba(255, 255, 255, 0.045)";
   for (let y = 32; y < H; y += 28) {
     for (let x = 32; x < W; x += 28) {
       ctx.beginPath();
-      ctx.arc(x, y, 1.4, 0, Math.PI * 2);
+      ctx.arc(x, y, 1.3, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
-  // Outer orange frame
-  ctx.strokeStyle = "#f97316";
+  // Diagonal anti-copy micro-watermark
+  ctx.save();
+  ctx.translate(W / 2, H / 2);
+  ctx.rotate(-Math.PI / 6);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.032)";
+  ctx.font = 'bold 16px "JetBrains Mono", monospace';
+  ctx.textAlign = "center";
+  for (let wy = -620; wy <= 620; wy += 130) {
+    ctx.fillText(
+      `AWKUM CS 2026 · OFFICIAL PASS · ${params.regId} · DO NOT DUPLICATE`,
+      0,
+      wy
+    );
+  }
+  ctx.restore();
+
+  // Outer 3D gradient frame + inner glass bevel
+  const frameGrad = ctx.createLinearGradient(24, 24, W - 24, H - 24);
+  frameGrad.addColorStop(0, "#fb923c");
+  frameGrad.addColorStop(0.5, "#f97316");
+  frameGrad.addColorStop(1, "#ea580c");
+  ctx.strokeStyle = frameGrad;
   ctx.lineWidth = 4;
   drawRoundedRect(ctx, 24, 24, W - 48, H - 48, 36);
+  ctx.stroke();
+
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.lineWidth = 1.5;
+  drawRoundedRect(ctx, 32, 32, W - 64, H - 64, 30);
   ctx.stroke();
 
   // Lanyard slot pill
@@ -126,7 +173,7 @@ export async function renderPassCardPng(params: {
   ctx.font = '800 26px "Plus Jakarta Sans", sans-serif';
   ctx.fillText(params.eventTitle, W / 2, 180, W - 110);
 
-  // Circular portrait
+  // Circular monogram / portrait badge
   const cx = W / 2;
   const cy = 286;
   const radius = 78;
@@ -135,7 +182,17 @@ export async function renderPassCardPng(params: {
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.clip();
-  ctx.fillStyle = "#1e293b";
+
+  const avatarGrad = ctx.createLinearGradient(
+    cx - radius,
+    cy - radius,
+    cx + radius,
+    cy + radius
+  );
+  avatarGrad.addColorStop(0, "#1e293b");
+  avatarGrad.addColorStop(0.5, "#0f172a");
+  avatarGrad.addColorStop(1, "#1e1b4b");
+  ctx.fillStyle = avatarGrad;
   ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
 
   if (params.photoBuffer) {
@@ -149,15 +206,28 @@ export async function renderPassCardPng(params: {
       const dh = img.height * scale;
       ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
     } catch {
-      ctx.fillStyle = "#f97316";
-      ctx.font = 'bold 40px "JetBrains Mono", monospace';
-      ctx.fillText(params.fullName.slice(0, 2).toUpperCase(), cx, cy + 14);
+      ctx.fillStyle = "#fb923c";
+      ctx.font = '800 50px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(getInitials(params.fullName), cx, cy + 17);
     }
+  } else {
+    ctx.fillStyle = "#fb923c";
+    ctx.font = '800 52px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(getInitials(params.fullName), cx, cy + 18);
   }
   ctx.restore();
 
-  // Portrait ring
-  ctx.strokeStyle = "#f97316";
+  // 3D Gradient Ring
+  const ringGrad = ctx.createLinearGradient(
+    cx - radius,
+    cy - radius,
+    cx + radius,
+    cy + radius
+  );
+  ringGrad.addColorStop(0, "#fdba74");
+  ringGrad.addColorStop(0.5, "#f97316");
+  ringGrad.addColorStop(1, "#c2410c");
+  ctx.strokeStyle = ringGrad;
   ctx.lineWidth = 5;
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
@@ -253,8 +323,8 @@ export async function renderPassCardPng(params: {
   ctx.fill();
 
   ctx.fillStyle = "#ffffff";
-  ctx.font = 'bold 19px "JetBrains Mono", monospace';
-  ctx.fillText("VALID FOR SINGLE ENTRY · DO NOT SHARE", W / 2, 1088);
+  ctx.font = 'bold 17px "JetBrains Mono", monospace';
+  ctx.fillText("OFFICIAL CS DEPT PASS · NON-TRANSFERABLE", W / 2, 1088);
 
   return canvas.toBuffer("image/png");
 }
@@ -279,18 +349,16 @@ export async function issueOrRegeneratePassForRegistration(options: {
     throw new Error("REGISTRATION_NOT_FOUND");
   }
 
-  if (!reg.photo_path) {
-    throw new Error("MISSING_PHOTO");
+  let photoBuffer: Buffer | null = null;
+  if (reg.photo_path) {
+    const { data: photoBlob, error: photoErr } = await admin.storage
+      .from("photos")
+      .download(reg.photo_path);
+
+    if (!photoErr && photoBlob) {
+      photoBuffer = Buffer.from(await photoBlob.arrayBuffer());
+    }
   }
-
-  const { data: photoBlob, error: photoErr } = await admin.storage
-    .from("photos")
-    .download(reg.photo_path);
-
-  const photoBuffer =
-    !photoErr && photoBlob
-      ? Buffer.from(await photoBlob.arrayBuffer())
-      : null;
 
   const { data: existingPass } = await admin
     .from("passes")

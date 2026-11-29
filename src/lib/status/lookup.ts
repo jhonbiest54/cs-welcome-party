@@ -90,7 +90,7 @@ export async function buildStatusPayload(
 
   let passInfo: PublicStatusPayload["pass"] = null;
 
-  if (reg.status === "approved" && reg.photo_path) {
+  if (reg.status === "approved") {
     const { data: passRow } = await admin
       .from("passes")
       .select(

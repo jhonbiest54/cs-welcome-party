@@ -1,0 +1,204 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
+import { checkStaffSession } from "@/lib/auth/staff";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { stripTrxHash } from "@/lib/validation/registration";
+
+const createTransferSchema = z
+  .object({
+    amount: z.coerce.number().int().positive("Amount must be greater than 0"),
+    transferMethod: z.enum(["cash", "easypaisa", "bank"]),
+    trxId: z.string().trim().max(40).optional().nullable(),
+    receiptPath: z
+      .string()
+      .trim()
+      .optional()
+      .nullable()
+      .refine((p) => !p || p.startsWith("online/"), {
+        message: "Invalid receipt upload reference",
+      }),
+    notes: z.string().trim().max(300).optional().nullable(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.transferMethod !== "cash") {
+      const clean = stripTrxHash(val.trxId ?? "");
+      if (clean.length < 6) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["trxId"],
+          message: "Transaction / Reference ID is required for online transfers",
+        });
+      }
+      if (!val.receiptPath) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["receiptPath"],
+          message: "Receipt screenshot is required for online transfers",
+        });
+      }
+    }
+  });
+
+export async function POST(request: NextRequest) {
+  const session = await checkStaffSession({
+    allowedRoles: ["cr", "gr"],
+    requireAdminAal2: false,
+  });
+
+  if (!session.ok) {
+    return NextResponse.json(
+      { error: "CR/GR authorization failed." },
+      { status: session.code === "UNAUTHENTICATED" ? 401 : 403 }
+    );
+  }
+
+  const body = await request.json().catch(() => null);
+  const parsed = createTransferSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? "Invalid transfer details." },
+      { status: 400 }
+    );
+  }
+
+  const admin = createSupabaseAdminClient();
+  const [{ data: entries }, { data: transfers }] = await Promise.all([
+    admin
+      .from("registrations")
+      .select("amount, status")
+      .eq("collected_by_staff_id", session.userId)
+      .neq("status", "rejected"),
+    admin
+      .from("cr_transfers")
+      .select("amount, status")
+      .eq("cr_staff_id", session.userId)
+      .in("status", ["pending", "approved"]),
+  ]);
+
+  const totalCollected = (entries ?? []).reduce((a, r) => a + r.amount, 0);
+  const approvedTotal = (entries ?? [])
+    .filter((r) => r.status === "approved")
+    .reduce((a, r) => a + r.amount, 0);
+  const reservedOrApproved = Math.max(
+    (transfers ?? []).reduce((a, t) => a + t.amount, 0),
+    approvedTotal
+  );
+  const remaining = Math.max(0, totalCollected - reservedOrApproved);
+
+  if (remaining <= 0) {
+    return NextResponse.json(
+      { error: "No remaining balance to transfer to admin." },
+      { status: 400 }
+    );
+  }
+
+  if (parsed.data.amount > remaining) {
+    return NextResponse.json(
+      {
+        error: `Amount exceeds remaining balance (${remaining.toLocaleString()} PKR).`,
+      },
+      { status: 400 }
+    );
+  }
+
+  const cleanTrx =
+    parsed.data.transferMethod === "cash"
+      ? null
+      : stripTrxHash(parsed.data.trxId ?? "");
+
+  const { data: inserted, error } = await admin
+    .from("cr_transfers")
+    .insert({
+      cr_staff_id: session.userId,
+      amount: parsed.data.amount,
+      transfer_method: parsed.data.transferMethod,
+      trx_id: cleanTrx,
+      receipt_path: parsed.data.receiptPath ?? null,
+      notes: parsed.data.notes?.trim() || null,
+      status: "pending",
+    })
+    .select("*")
+    .single();
+
+  if (error || !inserted) {
+    return NextResponse.json(
+      { error: "Failed to submit transfer to admin." },
+      { status: 500 }
+    );
+  }
+
+  return NextResponse.json({ ok: true, transfer: inserted }, { status: 201 });
+}
+
+const patchCashReceiptSchema = z.object({
+  transferId: z.string().uuid(),
+  receiptPath: z
+    .string()
+    .trim()
+    .refine((p) => p.startsWith("online/"), {
+      message: "Invalid receipt upload reference",
+    }),
+});
+
+export async function PATCH(request: NextRequest) {
+  const session = await checkStaffSession({
+    allowedRoles: ["cr", "gr"],
+    requireAdminAal2: false,
+  });
+
+  if (!session.ok) {
+    return NextResponse.json(
+      { error: "CR authorization failed." },
+      { status: session.code === "UNAUTHENTICATED" ? 401 : 403 }
+    );
+  }
+
+  const body = await request.json().catch(() => null);
+  const parsed = patchCashReceiptSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? "Invalid receipt payload." },
+      { status: 400 }
+    );
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { data: existing } = await admin
+    .from("cr_transfers")
+    .select("id, cr_staff_id, transfer_method, receipt_path")
+    .eq("id", parsed.data.transferId)
+    .maybeSingle();
+
+  if (!existing || existing.cr_staff_id !== session.userId) {
+    return NextResponse.json({ error: "Transfer not found." }, { status: 404 });
+  }
+
+  if (existing.transfer_method !== "cash") {
+    return NextResponse.json(
+      { error: "One-time receipt upload is only for cash transfers." },
+      { status: 400 }
+    );
+  }
+
+  if (existing.receipt_path) {
+    return NextResponse.json(
+      { error: "Cash receipt was already uploaded (one-time only)." },
+      { status: 409 }
+    );
+  }
+
+  const { error: updErr } = await admin
+    .from("cr_transfers")
+    .update({ receipt_path: parsed.data.receiptPath })
+    .eq("id", existing.id)
+    .is("receipt_path", null);
+
+  if (updErr) {
+    return NextResponse.json(
+      { error: "Could not save cash receipt." },
+      { status: 500 }
+    );
+  }
+
+  return NextResponse.json({ ok: true });
+}

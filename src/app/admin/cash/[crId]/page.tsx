@@ -1,0 +1,80 @@
+import { notFound } from "next/navigation";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { CrDetailAdminClient } from "@/components/admin/CrDetailAdminClient";
+
+export const dynamic = "force-dynamic";
+
+export default async function AdminCrDetailPage({
+  params,
+}: {
+  params: Promise<{ crId: string }>;
+}) {
+  const { crId } = await params;
+  const admin = createSupabaseAdminClient();
+
+  const [{ data: crProfile }, { data: students }, { data: handovers }] =
+    await Promise.all([
+      admin
+        .from("staff_profiles")
+        .select(
+          "user_id, full_name, role, email, phone, assigned_program, assigned_semester, assigned_section, active"
+        )
+        .eq("user_id", crId)
+        .in("role", ["cr", "gr"])
+        .maybeSingle(),
+      admin
+        .from("registrations")
+        .select(
+          "id, reg_id, full_name, phone, cnic, email, amount, status, reject_reason, created_at"
+        )
+        .eq("collected_by_staff_id", crId)
+        .order("created_at", { ascending: false }),
+      admin
+        .from("cash_handovers")
+        .select("amount")
+        .eq("cr_gr_staff_id", crId),
+    ]);
+
+  if (!crProfile) {
+    notFound();
+  }
+
+  const totalCollected = (students ?? [])
+    .filter((s) => s.status !== "rejected")
+    .reduce((sum, s) => sum + s.amount, 0);
+  const totalApproved = (students ?? [])
+    .filter((s) => s.status === "approved")
+    .reduce((sum, s) => sum + s.amount, 0);
+  const totalHandedOver = Math.max(
+    (handovers ?? []).reduce((sum, h) => sum + h.amount, 0),
+    totalApproved
+  );
+
+  return (
+    <CrDetailAdminClient
+      cr={{
+        userId: crProfile.user_id,
+        fullName: crProfile.full_name,
+        role: crProfile.role as "cr" | "gr",
+        email: crProfile.email,
+        phone: crProfile.phone,
+        classLabel: `${(crProfile.assigned_program ?? "").toUpperCase()} · Sem ${crProfile.assigned_semester ?? ""} · Sec ${crProfile.assigned_section ?? ""}`,
+        totalCollected,
+        totalHandedOver,
+        outstanding: Math.max(0, totalCollected - totalHandedOver),
+      }}
+      students={(students ?? []).map((s) => ({
+        id: s.id,
+        regId: s.reg_id,
+        fullName: s.full_name,
+        phone: s.phone,
+        cnic: s.cnic,
+        email: s.email,
+        amount: s.amount,
+        status: s.status,
+        rejectReason: s.reject_reason,
+        createdAt: s.created_at,
+      }))}
+    />
+  );
+}

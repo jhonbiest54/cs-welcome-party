@@ -42,6 +42,9 @@ export function SettingsManagerClient({
   const [cashSubmissionsOpen, setCashSubmissionsOpen] = useState(
     settings.cash_submissions_open
   );
+  const [crPassesEnabled, setCrPassesEnabled] = useState(
+    settings.cr_passes_enabled
+  );
   const [scannerEnabled, setScannerEnabled] = useState(
     settings.scanner_enabled
   );
@@ -74,6 +77,7 @@ export function SettingsManagerClient({
           feeAmount: Number(feeAmount),
           registrationOpen,
           cashSubmissionsOpen,
+          crPassesEnabled,
           maxSeats: maxSeats ? Number(maxSeats) : null,
           scannerEnabled,
           strictQrOnly,
@@ -232,9 +236,14 @@ export function SettingsManagerClient({
                 set: setRegistrationOpen,
               },
               {
-                label: "CR/GR Cash Open",
+                label: "CR Intake Open",
                 checked: cashSubmissionsOpen,
                 set: setCashSubmissionsOpen,
+              },
+              {
+                label: "CR Pass Downloads Open",
+                checked: crPassesEnabled,
+                set: setCrPassesEnabled,
               },
               {
                 label: "Gate Scanner Enabled",

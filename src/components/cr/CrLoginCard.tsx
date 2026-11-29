@@ -81,7 +81,7 @@ export function CrLoginCard({
                 </div>
                 <div>
                   <span className="font-mono-code text-[11px] uppercase tracking-wider text-orange-700 font-semibold">
-                    Dedicated CR / GR Portal
+                    Dedicated CR Portal
                   </span>
                   <h1 className="text-xl font-bold text-slate-900">
                     Cash Desk &amp; Waitlist
@@ -90,14 +90,13 @@ export function CrLoginCard({
               </div>
 
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                Direct link portal for Class Representatives (CR) &amp; Gender
-                Representatives (GR).
+                Direct link portal for Class Representatives (CR).
               </p>
 
               <div className="space-y-2.5 text-xs text-slate-700 pt-2">
                 <div className="flex items-center gap-2.5">
                   <Clock className="h-4 w-4 text-amber-600 shrink-0" />
-                  <span>New CR/GR applicants enter the Admin Waiting List</span>
+                  <span>New CR applicants enter the Admin Waiting List</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Wallet className="h-4 w-4 text-orange-600 shrink-0" />
@@ -141,8 +140,8 @@ export function CrLoginCard({
                 setError(null);
               }}
               options={[
-                { value: "signin", label: "CR / GR Sign In" },
-                { value: "apply", label: "New CR / GR Apply" },
+                { value: "signin", label: "CR Sign In" },
+                { value: "apply", label: "New CR Apply" },
               ]}
             />
 
@@ -233,19 +232,19 @@ export function CrLoginCard({
             ) : (
               <div className="space-y-4 rounded-2xl border border-orange-200 bg-orange-50/60 p-5">
                 <h2 className="text-base font-bold text-slate-900">
-                  Apply as Class / Gender Representative
+                  Apply as Class Representative (CR)
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                  You will submit your Full Name, Mobile, Program, Semester,
-                  Section, and Portrait Photo. Your account enters the Waiting
-                  List until approved by Admin ({adminContactPhone}).
+                  Submit your Full Name, Mobile, Program, Semester, and Section.
+                  Your account enters the Waiting List until approved by Admin
+                  ({adminContactPhone}).
                 </p>
                 <Link
                   href="/cr/apply"
                   className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 hover:bg-orange-500 px-5 py-3 text-base font-semibold text-white transition-colors"
                 >
                   <UserPlus className="h-4 w-4" />
-                  Open CR / GR Application Form
+                  Open CR Application Form
                   <ArrowRight className="h-4 w-4" />
                 </Link>
               </div>

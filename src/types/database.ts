@@ -120,6 +120,7 @@ export interface Database {
           card_version: number;
           registration_open: boolean;
           cash_submissions_open: boolean;
+          cr_passes_enabled: boolean;
           registration_deadline: string | null;
           max_seats: number | null;
           scanner_enabled: boolean;
@@ -139,6 +140,7 @@ export interface Database {
           full_name: string;
           normalized_name: string;
           phone: string;
+          cnic: string | null;
           program: ProgramType;
           semester: number;
           section: "A" | "B" | "C";
@@ -195,6 +197,40 @@ export interface Database {
           handed_over_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["cash_handovers"]["Insert"]>;
+        Relationships: [];
+      };
+      cr_transfers: {
+        Row: {
+          id: string;
+          cr_staff_id: string;
+          amount: number;
+          transfer_method: PayMethod;
+          trx_id: string | null;
+          receipt_path: string | null;
+          notes: string | null;
+          status: "pending" | "approved" | "rejected";
+          admin_receipt_path: string | null;
+          admin_notes: string | null;
+          reviewed_by: string | null;
+          reviewed_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          cr_staff_id: string;
+          amount: number;
+          transfer_method: PayMethod;
+          trx_id?: string | null;
+          receipt_path?: string | null;
+          notes?: string | null;
+          status?: "pending" | "approved" | "rejected";
+          admin_receipt_path?: string | null;
+          admin_notes?: string | null;
+          reviewed_by?: string | null;
+          reviewed_at?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["cr_transfers"]["Insert"]>;
         Relationships: [];
       };
       passes: {

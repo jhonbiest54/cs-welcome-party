@@ -9,8 +9,6 @@ import {
   Mail,
   KeyRound,
   Phone,
-  Camera,
-  CheckCircle2,
   AlertCircle,
   Loader2,
   ArrowRight,
@@ -40,12 +38,10 @@ export function CrApplyForm({
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"cr" | "gr">("cr");
+  const role = "cr" as const;
   const [program, setProgram] = useState("bscs");
   const [semester, setSemester] = useState<number>(1);
   const [section, setSection] = useState<"A" | "B" | "C">("A");
-  const [photo, setPhoto] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,26 +55,9 @@ export function CrApplyForm({
     }
   }
 
-  function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0] ?? null;
-    if (!file) return;
-    if (file.size > 3 * 1024 * 1024) {
-      setError("Portrait photo must be 3 MB or smaller.");
-      return;
-    }
-    setError(null);
-    setPhoto(file);
-    setPreviewUrl(URL.createObjectURL(file));
-  }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-
-    if (!photo) {
-      setError("Please upload a clear portrait photo (required for your pass card).");
-      return;
-    }
 
     setSubmitting(true);
     try {
@@ -91,7 +70,6 @@ export function CrApplyForm({
       fd.set("program", program);
       fd.set("semester", String(semester));
       fd.set("section", section);
-      fd.set("photo", photo);
 
       const res = await fetch("/api/cr/apply", {
         method: "POST",
@@ -134,7 +112,7 @@ export function CrApplyForm({
               </div>
               <div>
                 <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
-                  CR / GR Representative Registration
+                  Class Representative (CR) Registration
                 </h1>
                 <p className="text-xs text-slate-500">
                   Department of Computer Science · AWKUM Welcome &amp; Farewell 2026
@@ -142,7 +120,7 @@ export function CrApplyForm({
               </div>
             </div>
             <Link
-              href="/cr/login"
+              href="/login"
               className="min-h-[44px] inline-flex items-center rounded-xl border border-[#dfd7cb] bg-white hover:border-orange-400 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 transition-colors"
             >
               Already applied? Sign In →
@@ -183,8 +161,8 @@ export function CrApplyForm({
                 Step 3 · Cash Desk Opens
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
-                After fee confirmation, your CR/GR Cash Desk opens so you can
-                register classmates who pay in cash.
+                After fee confirmation, your CR Portal opens so you can register
+                classmates and track settlements.
               </p>
             </div>
           </div>
@@ -294,21 +272,8 @@ export function CrApplyForm({
                 <span className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-2">
                   Role
                 </span>
-                <div className="grid grid-cols-2 gap-2">
-                  {(["cr", "gr"] as const).map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => setRole(r)}
-                      className={`min-h-[48px] rounded-xl border text-sm font-bold uppercase transition-all cursor-pointer ${
-                        role === r
-                          ? "border-orange-500 bg-orange-600 text-white shadow-sm"
-                          : "border-[#dfd7cb] bg-[#faf8f5] text-slate-600 hover:text-slate-900"
-                      }`}
-                    >
-                      {r}
-                    </button>
-                  ))}
+                <div className="min-h-[48px] rounded-xl border border-orange-500 bg-orange-600 text-white shadow-sm flex items-center justify-center text-sm font-bold uppercase">
+                  CR (Class Rep)
                 </div>
               </div>
 
@@ -374,53 +339,6 @@ export function CrApplyForm({
                   ))}
                 </select>
               </div>
-            </div>
-
-            {/* Portrait Photo Upload */}
-            <div className="rounded-2xl border border-dashed border-[#d9cfc1] bg-[#faf8f5] p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-4">
-              <div className="h-20 w-20 rounded-full border-2 border-orange-400 bg-white overflow-hidden flex items-center justify-center shrink-0">
-                {previewUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={previewUrl}
-                    alt="Portrait preview"
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <Camera className="h-7 w-7 text-slate-400" />
-                )}
-              </div>
-
-              <div className="flex-1 text-center sm:text-left space-y-1">
-                <p className="text-sm font-semibold text-slate-900">
-                  Your Portrait Photo (Required for Your Pass Card)
-                </p>
-                <p className="text-xs text-slate-500">
-                  Clear front-facing photo (JPG, PNG, or WebP · Max 3 MB). Stored
-                  in private encrypted storage for your own Welcome &amp; Farewell
-                  pass.
-                </p>
-              </div>
-
-              <label className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-orange-300 bg-orange-50 hover:bg-orange-100 px-4 py-2.5 text-sm font-semibold text-orange-700 cursor-pointer shrink-0">
-                {photo ? (
-                  <>
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                    Change Photo
-                  </>
-                ) : (
-                  <>
-                    <Camera className="h-4 w-4" />
-                    Upload Portrait
-                  </>
-                )}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={handlePhotoChange}
-                  className="sr-only"
-                />
-              </label>
             </div>
 
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-3 border-t border-[#efe9e0]">

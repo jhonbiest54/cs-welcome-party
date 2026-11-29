@@ -14,8 +14,7 @@ export async function GET(request: NextRequest) {
       "pass_hash, checked_in, checked_in_at, revoked, registrations!inner(reg_id, full_name, program, semester, section, status, photo_path)"
     )
     .eq("revoked", false)
-    .eq("registrations.status", "approved")
-    .not("registrations.photo_path", "is", null);
+    .eq("registrations.status", "approved");
 
   if (error) {
     return NextResponse.json(

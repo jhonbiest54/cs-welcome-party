@@ -48,6 +48,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${plusJakarta.variable} ${jetbrainsMono.variable}`}
     >
       <body className="antialiased bg-[#faf8f5] text-slate-900 selection:bg-orange-500/20 selection:text-orange-900">

@@ -44,6 +44,16 @@ export async function sha256HexClient(input: string): Promise<string> {
     .join("");
 }
 
+export async function getManifestCount(): Promise<number> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("manifest", "readonly");
+    const req = tx.objectStore("manifest").count();
+    req.onsuccess = () => resolve(req.result ?? 0);
+    req.onerror = () => reject(req.error);
+  });
+}
+
 export async function saveManifest(items: ManifestItem[]): Promise<void> {
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {

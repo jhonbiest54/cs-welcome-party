@@ -55,8 +55,14 @@ export default async function AdminDashboardPage() {
   const cashCollected = nonRejected
     .filter((r) => r.pay_method === "cash")
     .reduce((acc, r) => acc + r.amount, 0);
-  const cashHandedOver = handoverList.reduce((acc, h) => acc + h.amount, 0);
-  const cashOutstanding = cashCollected - cashHandedOver;
+  const cashApprovedTotal = nonRejected
+    .filter((r) => r.pay_method === "cash" && r.status === "approved")
+    .reduce((acc, r) => acc + r.amount, 0);
+  const cashHandedOver = Math.max(
+    handoverList.reduce((acc, h) => acc + h.amount, 0),
+    cashApprovedTotal
+  );
+  const cashOutstanding = Math.max(0, cashCollected - cashHandedOver);
 
   return (
     <div className="space-y-6">

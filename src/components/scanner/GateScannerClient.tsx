@@ -18,6 +18,7 @@ import {
 import { Button, Input } from "@/components/ui";
 import { LogoutButton } from "@/components/auth/LogoutButton";
 import {
+  getManifestCount,
   listPendingScans,
   lookupManifestByPassHash,
   lookupManifestByRegId,
@@ -121,19 +122,28 @@ export function GateScannerClient({
       if (pending.length === 0 || !navigator.onLine) return;
 
       setSyncing(true);
-      const res = await fetch("/api/scan/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scans: pending.slice(0, 50) }),
-      });
-      if (res.ok) {
-        const syncedIds = pending.slice(0, 50).map((p) => p.clientScanId);
+      let cursor = pending;
+      while (cursor.length > 0 && navigator.onLine) {
+        const batch = cursor.slice(0, 50);
+        const res = await fetch("/api/scan/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ scans: batch }),
+        });
+        if (!res.ok) break;
+        const json = (await res.json().catch(() => null)) as {
+          results?: Array<{ clientScanId: string; result: string }>;
+        } | null;
+        const syncedIds = (json?.results ?? [])
+          .filter((r) => r.result !== "ERROR")
+          .map((r) => r.clientScanId);
+        if (syncedIds.length === 0) break;
         await removePendingScans(syncedIds);
-        const remaining = await listPendingScans();
-        setPendingSyncCount(remaining.length);
+        cursor = await listPendingScans();
+        setPendingSyncCount(cursor.length);
       }
     } catch {
-      // Retry on next online event
+      // Retry on next online event or interval
     } finally {
       setSyncing(false);
     }
@@ -156,20 +166,27 @@ export function GateScannerClient({
     }
   }, []);
 
-  // Register SW, online listeners, manifest sync, and Wake Lock
+  // Register SW, online listeners, periodic multi-scanner sync, and Wake Lock
   useEffect(() => {
     setOnline(navigator.onLine);
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
 
-    refreshManifest();
-    syncOfflineQueue();
+    getManifestCount()
+      .then((n) => setManifestCount((prev) => (prev === 0 ? n : prev)))
+      .catch(() => undefined);
+    syncOfflineQueue().then(() => refreshManifest());
+
+    const syncTimer = setInterval(() => {
+      if (navigator.onLine && document.visibilityState === "visible") {
+        syncOfflineQueue().then(() => refreshManifest());
+      }
+    }, 12000);
 
     const onOnline = () => {
       setOnline(true);
-      syncOfflineQueue();
-      refreshManifest();
+      syncOfflineQueue().then(() => refreshManifest());
     };
     const onOffline = () => setOnline(false);
 
@@ -187,6 +204,7 @@ export function GateScannerClient({
     }
 
     return () => {
+      clearInterval(syncTimer);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       wakeLock?.release().catch(() => undefined);
@@ -230,7 +248,7 @@ export function GateScannerClient({
 
       try {
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 8000);
+        const timeout = setTimeout(() => controller.abort(), 2500);
 
         const res = await fetch("/api/scan", {
           method: "POST",
@@ -353,9 +371,9 @@ export function GateScannerClient({
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: "environment",
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-            frameRate: { ideal: 15, max: 15 },
+            width: { ideal: 640 },
+            height: { ideal: 640 },
+            frameRate: { ideal: 10, max: 12 },
           },
           audio: false,
         });
@@ -394,7 +412,7 @@ export function GateScannerClient({
 
             if (!detected && canvasRef.current) {
               const canvas = canvasRef.current;
-              const size = 320;
+              const size = 280;
               canvas.width = size;
               canvas.height = size;
               const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -422,13 +440,13 @@ export function GateScannerClient({
               }
             }
           }
-          // ~11 fps polling saves battery & heat during daytime gate operation
+          // ~10 fps polling saves battery & heat during daytime gate operation
           if (!stopped) {
-            timerId = setTimeout(tick, 90);
+            timerId = setTimeout(tick, 100);
           }
         };
 
-        timerId = setTimeout(tick, 90);
+        timerId = setTimeout(tick, 100);
       } catch {
         setCameraError(
           "Camera permission denied or unavailable. Use manual Reg ID or allow camera access."
@@ -519,54 +537,65 @@ export function GateScannerClient({
           </div>
         </header>
 
-        {/* Camera Viewfinder */}
-        <div className="relative flex-1 min-h-[220px] max-h-[460px] rounded-3xl border border-slate-800 bg-slate-950 overflow-hidden flex items-center justify-center">
-          <video
-            ref={videoRef}
-            playsInline
-            muted
-            className="h-full w-full object-cover"
-          />
-          <canvas ref={canvasRef} className="hidden" />
+        {/* Compact Square Camera Viewfinder */}
+        <div className="flex items-center justify-center py-1">
+          <div className="relative w-full max-w-[330px] aspect-square rounded-3xl border-2 border-slate-700/80 bg-slate-950 overflow-hidden flex items-center justify-center shadow-2xl">
+            <video
+              ref={videoRef}
+              playsInline
+              muted
+              className="h-full w-full object-cover"
+            />
+            <canvas ref={canvasRef} className="hidden" />
 
-          {/* Target Reticle + Pause Camera Button */}
-          {cameraActive && (
-            <>
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <div className="h-52 w-52 rounded-3xl border-2 border-orange-400/90 shadow-[0_0_0_9999px_rgba(10,15,28,0.45)]" />
-              </div>
-              <button
-                type="button"
-                onClick={() => setCameraActive(false)}
-                className="absolute top-3 right-3 z-10 min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-slate-950/80 backdrop-blur-md px-3 text-xs font-bold text-white cursor-pointer"
-              >
-                <Pause className="h-3.5 w-3.5 text-orange-400" />
-                Pause Camera
-              </button>
-            </>
-          )}
+            {/* Target Corner Guides + Live Badge + Pause Camera Button */}
+            {cameraActive && (
+              <>
+                <div className="pointer-events-none absolute inset-6">
+                  <span className="absolute top-0 left-0 h-7 w-7 border-t-4 border-l-4 border-orange-400 rounded-tl-xl" />
+                  <span className="absolute top-0 right-0 h-7 w-7 border-t-4 border-r-4 border-orange-400 rounded-tr-xl" />
+                  <span className="absolute bottom-0 left-0 h-7 w-7 border-b-4 border-l-4 border-orange-400 rounded-bl-xl" />
+                  <span className="absolute bottom-0 right-0 h-7 w-7 border-b-4 border-r-4 border-orange-400 rounded-br-xl" />
+                </div>
+                <span className="pointer-events-none absolute top-3 left-3 z-10 inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/30 bg-slate-950/80 backdrop-blur-md px-2.5 py-1 font-mono-code text-[10px] font-bold text-emerald-300">
+                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                  LIVE · 10 FPS
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCameraActive(false)}
+                  className="absolute top-3 right-3 z-10 min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-slate-950/80 backdrop-blur-md px-3 text-xs font-bold text-white cursor-pointer active:scale-[0.97] transition-all"
+                >
+                  <Pause className="h-3.5 w-3.5 text-orange-400" />
+                  Pause
+                </button>
+              </>
+            )}
 
-          {!cameraActive && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center space-y-4 bg-slate-950/90">
-              <Camera className="h-12 w-12 text-orange-400" />
-              <div className="space-y-1">
-                <p className="font-bold text-base">Ready to Scan Passes</p>
-                <p className="text-xs text-slate-400">
-                  {cameraError ??
-                    "Tap Start Camera to scan student QR entry passes."}
-                </p>
+            {!cameraActive && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center space-y-3.5 bg-slate-950/92">
+                <Camera className="h-10 w-10 text-orange-400" />
+                <div className="space-y-1">
+                  <p className="font-bold text-sm sm:text-base">
+                    Ready to Scan Passes
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    {cameraError ??
+                      "Tap Start Camera to scan student QR entry passes."}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  onClick={() => setCameraActive(true)}
+                >
+                  <Camera className="h-4 w-4" />
+                  Start Camera
+                </Button>
               </div>
-              <Button
-                type="button"
-                variant="primary"
-                size="lg"
-                onClick={() => setCameraActive(true)}
-              >
-                <Camera className="h-4 w-4" />
-                Start Camera
-              </Button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {/* Thumb-zone Controls */}

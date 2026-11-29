@@ -14,7 +14,6 @@ import {
   Phone,
   Sparkles,
   CheckCircle2,
-  Search,
 } from "lucide-react";
 import { MotionProvider } from "@/components/motion/MotionProvider";
 import {
@@ -96,8 +95,8 @@ const FAQ_ITEMS: FaqItem[] = [
     a: "Super simple: pick Easypaisa or Bank Transfer on /register, tap to copy the official account number, paste your TRX ID, and upload your receipt screenshot.",
   },
   {
-    q: "What if I paid cash to my CR/GR without giving a photo?",
-    a: "Your CR or GR records your cash entry directly and shares your Registration ID. Visit /status anytime with your Reg ID and mobile number to upload your portrait photo.",
+    q: "What if I paid cash to my CR?",
+    a: "Your Class Representative (CR) records your entry and submits it to Admin. Once approved, visit /status or get your verified QR pass from your CR.",
   },
   {
     q: "When do I receive my QR entry pass?",
@@ -215,40 +214,23 @@ export function LandingPage({
                   </div>
                 </BlurReveal>
 
-                {/* Primary Student CTAs */}
+                {/* Primary CTAs */}
                 <BlurReveal delay={0.26}>
                   <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 pt-1">
                     <Link
-                      href="/register"
-                      className="min-h-[50px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-orange-600 hover:bg-orange-500 px-6 py-3 text-base font-bold text-white shadow-lg shadow-orange-600/20 transition-all duration-200 whitespace-nowrap"
+                      href="/login"
+                      className="min-h-[50px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-orange-600 hover:bg-orange-500 px-7 py-3 text-base font-bold text-white shadow-lg shadow-orange-600/20 transition-all duration-150 active:scale-[0.97] whitespace-nowrap"
                     >
-                      {eventInfo.registrationOpen
-                        ? "Register & Pay Online"
-                        : "Registration Paused"}
+                      Portal Login
                       <ArrowRight className="h-4 w-4 shrink-0" />
-                    </Link>
-
-                    <Link
-                      href="/status"
-                      className="min-h-[50px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl border border-[#dfd7cb] hover:border-orange-400 bg-white px-5 py-3 text-sm sm:text-base font-semibold text-slate-800 hover:text-orange-700 transition-colors whitespace-nowrap"
-                    >
-                      <Search className="h-4 w-4 text-orange-600 shrink-0" />
-                      Check Pass Status
                     </Link>
                   </div>
                 </BlurReveal>
 
                 <BlurReveal delay={0.3}>
                   <p className="text-xs text-slate-500">
-                    Already registered or paid cash to a CR/GR? Track your
-                    approval and download your QR pass on{" "}
-                    <Link
-                      href="/status"
-                      className="animated-underline text-orange-600 font-semibold"
-                    >
-                      /status
-                    </Link>
-                    .
+                    Students register through their class CR with Name, Mobile
+                    &amp; CNIC. Approved QR passes are distributed by your CR.
                   </p>
                 </BlurReveal>
               </div>
@@ -381,7 +363,7 @@ export function LandingPage({
                   {
                     step: "02",
                     title: "Pay Effortlessly",
-                    desc: `Tap-to-copy Easypaisa or Bank details for ${eventInfo.feeAmount} PKR, or pay cash via your CR/GR.`,
+                    desc: `Submit your fee (${eventInfo.feeAmount} PKR) through your Class Representative (CR).`,
                     Svg: StepPaySvg,
                   },
                   {
@@ -510,16 +492,13 @@ export function LandingPage({
                     In-Person Cash Option
                   </p>
                   <h3 className="text-lg font-bold text-slate-900 mt-0.5">
-                    Class Representative (CR / GR)
+                    Class Representative (CR)
                   </h3>
                 </div>
                 <p className="text-xs sm:text-sm text-slate-600">
-                  Prefer paying cash? Hand your fee to your verified CR or GR in
-                  class and they will issue your{" "}
-                  <code className="font-mono-code text-orange-700 font-semibold">
-                    AWKUM-CS-2026-xxxx
-                  </code>{" "}
-                  ID.
+                  Hand your fee and details (Name, Mobile &amp; CNIC) to your
+                  verified Class Representative (CR) to get your verified entry
+                  pass.
                 </p>
                 <div className="pt-1 flex items-center gap-2 text-xs text-slate-600">
                   <Phone className="h-3.5 w-3.5 text-orange-600 shrink-0" />
@@ -588,11 +567,8 @@ export function LandingPage({
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-5">
-              <Link href="/register" className="hover:text-orange-600 font-medium">
-                Online Registration
-              </Link>
-              <Link href="/status" className="hover:text-orange-600 font-medium">
-                Check Pass Status
+              <Link href="/login" className="hover:text-orange-600 font-medium">
+                Portal Login
               </Link>
               <a href="#faq" className="hover:text-orange-600 font-medium">
                 FAQ
@@ -612,10 +588,10 @@ export function LandingPage({
             </p>
           </div>
           <Link
-            href="/register"
-            className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 hover:bg-orange-500 px-4 text-sm font-bold text-white transition-colors whitespace-nowrap"
+            href="/login"
+            className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 hover:bg-orange-500 px-4 text-sm font-bold text-white transition-all active:scale-[0.97] whitespace-nowrap"
           >
-            Register Now
+            Portal Login
             <ArrowRight className="h-4 w-4 shrink-0" />
           </Link>
         </div>

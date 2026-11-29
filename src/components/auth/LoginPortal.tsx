@@ -88,11 +88,11 @@ export function LoginPortal() {
 
               <div>
                 <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 leading-tight">
-                  Admin &amp; Gate Staff
+                  Unified Role-Based Portal
                 </h1>
                 <p className="mt-2.5 text-sm text-slate-600 leading-relaxed">
-                  Authenticated access for party administrators and entrance gate
-                  scanners.
+                  Single sign-in for Class Representatives (CR), Gate Scanners,
+                  Admins, and Super Admins — automatically routed by your role.
                 </p>
               </div>
             </div>
@@ -198,28 +198,33 @@ export function LoginPortal() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 hover:bg-orange-500 disabled:opacity-60 px-5 py-3 text-base font-semibold text-white shadow-sm shadow-orange-600/20 transition-colors cursor-pointer"
+                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 hover:bg-orange-500 disabled:opacity-60 px-5 py-3 text-base font-semibold text-white shadow-sm shadow-orange-600/20 transition-all active:scale-[0.97] cursor-pointer"
               >
                 {loading ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Verifying credentials...
+                    Signing in...
                   </>
                 ) : (
                   <>
-                    Continue to Verification
+                    Sign In
                     <ArrowRight className="h-4 w-4" />
                   </>
                 )}
               </button>
 
-              <p className="text-xs text-slate-500 leading-relaxed pt-1">
-                <span className="text-orange-700 font-semibold">
-                  Admins &amp; Super Admins
-                </span>{" "}
-                will be prompted for their 6-digit Authenticator TOTP code on
-                the next step.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1">
+                <span>
+                  <strong className="text-orange-700">Admins</strong> verify with
+                  6-digit TOTP next.
+                </span>
+                <Link
+                  href="/cr/apply"
+                  className="font-semibold text-orange-700 hover:underline"
+                >
+                  Apply as CR →
+                </Link>
+              </div>
             </form>
           </div>
         </BlurReveal>

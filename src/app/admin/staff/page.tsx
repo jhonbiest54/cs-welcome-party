@@ -5,7 +5,7 @@ import { StaffManagerClient } from "@/components/admin/StaffManagerClient";
 export const dynamic = "force-dynamic";
 
 export default async function AdminStaffPage() {
-  const profile = await requireStaffPage(["super_admin"]);
+  const profile = await requireStaffPage(["admin", "super_admin"]);
   const admin = createSupabaseAdminClient();
 
   const [{ data: staffList }, { data: allowlist }] = await Promise.all([
@@ -13,10 +13,12 @@ export default async function AdminStaffPage() {
       .from("staff_profiles")
       .select("*")
       .order("created_at", { ascending: false }),
-    admin
-      .from("staff_allowlist")
-      .select("*")
-      .order("created_at", { ascending: false }),
+    profile.role === "super_admin"
+      ? admin
+          .from("staff_allowlist")
+          .select("*")
+          .order("created_at", { ascending: false })
+      : Promise.resolve({ data: [] }),
   ]);
 
   return (
@@ -24,6 +26,7 @@ export default async function AdminStaffPage() {
       staffList={staffList ?? []}
       allowlist={allowlist ?? []}
       currentUserId={profile.user_id}
+      isSuperAdmin={profile.role === "super_admin"}
     />
   );
 }
