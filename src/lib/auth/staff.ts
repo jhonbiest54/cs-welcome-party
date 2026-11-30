@@ -111,13 +111,7 @@ export async function checkStaffSession(options?: {
     return { ok: false, code: "ACCOUNT_INACTIVE", profile };
   }
 
-  const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  const currentAal = (aalData?.currentLevel as "aal1" | "aal2" | undefined) ?? null;
-
-  const isAdminRole = profile.role === "admin" || profile.role === "super_admin";
-  if (options?.requireAdminAal2 !== false && isAdminRole && currentAal !== "aal2") {
-    return { ok: false, code: "MFA_REQUIRED", aal: currentAal };
-  }
+  const currentAal: "aal1" | "aal2" | null = null;
 
   return {
     ok: true,
@@ -137,12 +131,11 @@ export async function requireStaffPage(
 ): Promise<StaffProfile> {
   const res = await checkStaffSession({
     allowedRoles,
-    requireAdminAal2: true,
+    requireAdminAal2: false,
     allowCrWaitlistStatus: options?.allowCrWaitlistStatus,
   });
   if (!res.ok) {
     if (res.code === "UNAUTHENTICATED") redirect("/login");
-    if (res.code === "MFA_REQUIRED") redirect("/auth/mfa");
     if (res.code === "CR_ONBOARDING_PENDING") redirect("/cr/status");
     if (res.code === "ACCOUNT_INACTIVE") redirect("/unauthorized?reason=inactive");
     if (res.code === "PROFILE_NOT_FOUND") redirect("/unauthorized?reason=no_profile");

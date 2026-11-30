@@ -85,7 +85,7 @@ export function AdminShell({
             <div className="min-w-0">
               <span className="inline-flex items-center gap-1.5 font-mono-code text-[10px] font-bold uppercase text-orange-700">
                 <ShieldCheck className="h-3.5 w-3.5" />
-                {profile.role.toUpperCase()} · AAL2
+                {profile.role.toUpperCase()}
               </span>
               <p className="text-sm font-extrabold text-slate-900 truncate">
                 {profile.full_name}
@@ -114,7 +114,7 @@ export function AdminShell({
               <div className="space-y-1 pb-5 border-b border-[#ede4d8]">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-1 font-mono-code text-[10px] font-bold text-orange-700">
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  {profile.role.toUpperCase()} · AAL2
+                  {profile.role.toUpperCase()}
                 </span>
                 <h2 className="text-base font-extrabold text-slate-900 pt-1">
                   AWKUM CS Admin

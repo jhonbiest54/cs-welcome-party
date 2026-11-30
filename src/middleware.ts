@@ -129,10 +129,6 @@ export async function middleware(request: NextRequest) {
         new URL("/unauthorized?reason=forbidden", request.url)
       );
     }
-    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (aal?.currentLevel !== "aal2") {
-      return NextResponse.redirect(new URL("/auth/mfa", request.url));
-    }
   } else if (pathname.startsWith("/cr")) {
     if (profile.role !== "cr" && profile.role !== "gr") {
       return NextResponse.redirect(
@@ -169,20 +165,7 @@ export async function middleware(request: NextRequest) {
       );
     }
   } else if (pathname.startsWith("/auth/mfa")) {
-    if (!profile.active) {
-      return NextResponse.redirect(
-        new URL("/unauthorized?reason=inactive", request.url)
-      );
-    }
-    if (profile.role !== "admin" && profile.role !== "super_admin") {
-      return NextResponse.redirect(
-        new URL("/unauthorized?reason=forbidden", request.url)
-      );
-    }
-    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (aal?.currentLevel === "aal2") {
-      return NextResponse.redirect(new URL("/admin", request.url));
-    }
+    return NextResponse.redirect(new URL("/admin", request.url));
   }
 
   return response;

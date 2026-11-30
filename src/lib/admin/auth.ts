@@ -13,7 +13,7 @@ export async function requireAdminApi(options?: {
     allowedRoles: options?.superAdminOnly
       ? ["super_admin"]
       : ["admin", "super_admin"],
-    requireAdminAal2: true,
+    requireAdminAal2: false,
   });
 
   if (!session.ok) {

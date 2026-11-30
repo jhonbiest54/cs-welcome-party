@@ -100,7 +100,7 @@ export function LoginPortal() {
             <div className="mt-5 pt-4 border-t border-[#e5ddd1] space-y-2.5 text-xs text-slate-600">
               <div className="flex items-center gap-2.5">
                 <ShieldCheck className="h-4 w-4 text-orange-600 shrink-0" />
-                <span>Protected with two-step verification for Admins</span>
+                <span>Protected role-based access for department staff</span>
               </div>
               <div className="flex items-center gap-2.5">
                 <KeyRound className="h-4 w-4 text-orange-600 shrink-0" />

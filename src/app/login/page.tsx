@@ -32,7 +32,7 @@ export default async function LoginPage() {
       session.profile.role === "admin" ||
       session.profile.role === "super_admin"
     ) {
-      redirect(session.aal === "aal2" ? "/admin" : "/auth/mfa");
+      redirect("/admin");
     }
   }
 

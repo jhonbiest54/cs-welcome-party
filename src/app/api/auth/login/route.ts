@@ -97,11 +97,10 @@ export async function POST(request: NextRequest) {
     }
 
     if (profile.role === "admin" || profile.role === "super_admin") {
-      const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       return NextResponse.json({
         ok: true,
         role: profile.role,
-        next: aal?.currentLevel === "aal2" ? "/admin" : "/auth/mfa",
+        next: "/admin",
       });
     }
 
