@@ -121,16 +121,31 @@ export async function renderPassCardPng(params: {
     }
   }
 
-  // Diagonal anti-copy micro-watermark (strictly inside frame)
+  // Guilloche security wave mesh (harder to AI-clone or edit)
+  ctx.strokeStyle = "rgba(249, 115, 22, 0.055)";
+  ctx.lineWidth = 1.2;
+  for (let wave = 0; wave < 12; wave++) {
+    ctx.beginPath();
+    const baseY = 90 + wave * 92;
+    for (let x = 32; x <= W - 32; x += 12) {
+      const y = baseY + Math.sin(x * 0.018 + wave * 0.65) * 18;
+      if (x === 32) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  // Student-bound diagonal anti-copy micro-watermark (strictly inside frame)
   ctx.save();
   ctx.translate(W / 2, H / 2);
   ctx.rotate(-Math.PI / 6);
-  ctx.fillStyle = "rgba(255, 255, 255, 0.032)";
-  ctx.font = 'bold 15px "JetBrains Mono", monospace';
+  ctx.fillStyle = "rgba(255, 255, 255, 0.036)";
+  ctx.font = 'bold 14px "JetBrains Mono", monospace';
   ctx.textAlign = "center";
-  for (let wy = -520; wy <= 520; wy += 130) {
+  const shortName = params.fullName.trim().toUpperCase().slice(0, 20);
+  for (let wy = -520; wy <= 520; wy += 120) {
     ctx.fillText(
-      `AWKUM CS 2026 · OFFICIAL PASS · ${params.regId} · DO NOT DUPLICATE`,
+      `AWKUM CS 2026 · ${params.regId} · ${shortName} · DO NOT DUPLICATE`,
       0,
       wy
     );
@@ -312,6 +327,15 @@ export async function renderPassCardPng(params: {
   ctx.stroke();
 
   ctx.drawImage(qrImg, W / 2 - 156, 644, 312, 312);
+
+  // Cryptographic verification stamp below QR
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = 'bold 13px "JetBrains Mono", monospace';
+  ctx.fillText(
+    `PASS KEY: ${params.passHash.slice(0, 12).toUpperCase()} · VERIFIED BY CS DEPT`,
+    W / 2,
+    1002
+  );
 
   // Perforated ticket-stub divider
   ctx.setLineDash([12, 10]);

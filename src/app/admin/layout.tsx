@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { requireStaffPage } from "@/lib/auth/staff";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { AdminShell } from "@/components/admin/AdminShell";
 
 export const metadata: Metadata = {
@@ -11,6 +12,21 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
-  const profile = await requireStaffPage(["admin", "super_admin"]);
-  return <AdminShell profile={profile}>{children}</AdminShell>;
+  const admin = createSupabaseAdminClient();
+  const [profile, { count: pendingTransferCount }] = await Promise.all([
+    requireStaffPage(["admin", "super_admin"]),
+    admin
+      .from("cr_transfers")
+      .select("*", { count: "exact", head: true })
+      .eq("status", "pending"),
+  ]);
+
+  return (
+    <AdminShell
+      profile={profile}
+      pendingTransferCount={pendingTransferCount ?? 0}
+    >
+      {children}
+    </AdminShell>
+  );
 }

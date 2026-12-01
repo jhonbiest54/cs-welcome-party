@@ -1,28 +1,48 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import {
   AlertCircle,
   ArrowUpRight,
   Banknote,
+  Building2,
+  Check,
   CheckCircle2,
+  Clock,
+  Compass,
   Copy,
   Download,
   FileCheck2,
   Loader2,
   Lock,
   QrCode,
+  RefreshCw,
+  Search,
   Send,
+  Smartphone,
   Upload,
   Users,
 } from "lucide-react";
 import { MotionProvider } from "@/components/motion/MotionProvider";
-import { BlurReveal, copyToClipboard } from "@/components/ui/motion-kit";
-import { Button, Input, Select, ToastProvider, useToast } from "@/components/ui";
+import { copyToClipboard } from "@/components/ui/motion-kit";
+import {
+  Button,
+  Input,
+  LoadMoreControls,
+  Select,
+  ToastProvider,
+  useToast,
+} from "@/components/ui";
 import { LogoutButton } from "@/components/auth/LogoutButton";
+import {
+  CR_ONBOARDING_STEPS,
+  CrFirstLoginPasswordGate,
+  CrOnboardingGuideBanner,
+} from "@/components/cr/CrFirstLoginAndGuide";
 import { compressImageClient } from "@/lib/client/compress-image";
+import { safeRandomId } from "@/lib/client/safe-id";
 import { normalizePakPhone } from "@/lib/validation/upload";
 
 export interface CrPaymentAccount {
@@ -72,6 +92,8 @@ interface CrCashDeskProps {
   feeAmount: number;
   cashOpen: boolean;
   crPassesEnabled: boolean;
+  mustChangePassword?: boolean;
+  initialShowOnboarding?: boolean;
   initialCount: number;
   initialTotalCash: number;
   paymentAccounts: CrPaymentAccount[];
@@ -86,6 +108,20 @@ function formatCnicInput(value: string): string {
   return `${digits.slice(0, 5)}-${digits.slice(5, 12)}-${digits.slice(12)}`;
 }
 
+function formatPktDateTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-PK", {
+    timeZone: "Asia/Karachi",
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
 function CashDeskInner({
   staffName,
   role,
@@ -95,6 +131,8 @@ function CashDeskInner({
   feeAmount,
   cashOpen,
   crPassesEnabled,
+  mustChangePassword = false,
+  initialShowOnboarding = false,
   initialCount,
   initialTotalCash,
   paymentAccounts,
@@ -104,6 +142,9 @@ function CashDeskInner({
   const router = useRouter();
   const { pushToast } = useToast();
 
+  const [mustChangePw, setMustChangePw] = useState(mustChangePassword);
+  const [showOnboarding, setShowOnboarding] = useState(initialShowOnboarding);
+  const [onboardingStep, setOnboardingStep] = useState(0);
   const [activeTab, setActiveTab] = useState<"collect" | "transfer" | "passes">("collect");
   const [count, setCount] = useState(initialCount);
   const [totalCash, setTotalCash] = useState(initialTotalCash);
@@ -148,6 +189,157 @@ function CashDeskInner({
   const [trSubmitting, setTrSubmitting] = useState(false);
   const [trError, setTrError] = useState<string | null>(null);
   const [uploadingCashReceiptId, setUploadingCashReceiptId] = useState<string | null>(null);
+  const [studentSearch, setStudentSearch] = useState("");
+  const [studentStatusFilter, setStudentStatusFilter] = useState<"all" | "pending" | "approved">("all");
+  const [entriesVisible, setEntriesVisible] = useState(8);
+  const [transfersVisible, setTransfersVisible] = useState(8);
+  const [passesVisible, setPassesVisible] = useState(8);
+  const [passSearch, setPassSearch] = useState("");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    setEntries(initialEntries);
+  }, [initialEntries]);
+
+  useEffect(() => {
+    setTransfers(initialTransfers);
+  }, [initialTransfers]);
+
+  useEffect(() => {
+    setCount(initialCount);
+  }, [initialCount]);
+
+  useEffect(() => {
+    setTotalCash(initialTotalCash);
+  }, [initialTotalCash]);
+
+  // Identify students already tagged in pending transfers ([Students: REG-01, REG-02])
+  const pendingTransferRegIds = new Set<string>();
+  for (const t of transfers) {
+    if (t.status !== "pending" || !t.notes) continue;
+    const match = t.notes.match(/\[Students:\s*([^\]]+)\]/i);
+    if (match?.[1]) {
+      for (const code of match[1].split(",")) {
+        const trimmed = code.trim();
+        if (trimmed) pendingTransferRegIds.add(trimmed);
+      }
+    }
+  }
+
+  const pendingEntries = entries.filter(
+    (e) => e.status !== "approved" && e.status !== "rejected"
+  );
+  const selectablePendingEntries = pendingEntries.filter(
+    (e) => !pendingTransferRegIds.has(e.regId)
+  );
+  const selectedPendingEntries = selectablePendingEntries.filter((e) =>
+    selectedStudentIds.includes(e.id)
+  );
+  const selectedTotal = selectedPendingEntries.reduce(
+    (sum, e) => sum + e.amount,
+    0
+  );
+
+  function toggleStudentForTransfer(id: string) {
+    setSelectedStudentIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  }
+
+  function toggleSelectAllForTransfer() {
+    if (
+      selectablePendingEntries.length > 0 &&
+      selectedPendingEntries.length === selectablePendingEntries.length
+    ) {
+      setSelectedStudentIds([]);
+    } else {
+      setSelectedStudentIds(selectablePendingEntries.map((e) => e.id));
+    }
+  }
+
+  const pendingCount = entries.filter(
+    (e) => e.status !== "approved" && e.status !== "rejected"
+  ).length;
+
+  const filteredEntries = entries.filter((entry) => {
+    const matchesStatus =
+      studentStatusFilter === "all"
+        ? true
+        : studentStatusFilter === "approved"
+          ? entry.status === "approved"
+          : entry.status !== "approved" && entry.status !== "rejected";
+    if (!matchesStatus) return false;
+    const q = studentSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      entry.fullName.toLowerCase().includes(q) ||
+      entry.regId.toLowerCase().includes(q) ||
+      entry.phone.toLowerCase().includes(q) ||
+      (entry.cnic ?? "").toLowerCase().includes(q)
+    );
+  });
+
+  const filteredApprovedEntries = approvedEntries.filter((entry) => {
+    const q = passSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      entry.fullName.toLowerCase().includes(q) ||
+      entry.regId.toLowerCase().includes(q) ||
+      entry.phone.toLowerCase().includes(q)
+    );
+  });
+
+  const PAGE_STEP = 8;
+  const paginatedEntries = filteredEntries.slice(0, entriesVisible);
+  const paginatedTransfers = transfers.slice(0, transfersVisible);
+  const paginatedApprovedEntries = filteredApprovedEntries.slice(0, passesVisible);
+
+  useEffect(() => {
+    setEntriesVisible(PAGE_STEP);
+  }, [studentSearch, studentStatusFilter]);
+
+  useEffect(() => {
+    setPassesVisible(PAGE_STEP);
+  }, [passSearch]);
+
+  async function handleCopyField(key: string, value: string, label: string) {
+    const ok = await copyToClipboard(value);
+    if (ok) {
+      setCopiedKey(key);
+      pushToast(`${label} copied`, "success");
+      setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 1800);
+    }
+  }
+
+  function handleRefreshData() {
+    setRefreshing(true);
+    router.refresh();
+    setTimeout(() => setRefreshing(false), 650);
+  }
+
+  function goToOnboardingStep(nextStep: number) {
+    const clamped = Math.max(
+      0,
+      Math.min(CR_ONBOARDING_STEPS.length - 1, nextStep)
+    );
+    setOnboardingStep(clamped);
+    const target = CR_ONBOARDING_STEPS[clamped]?.pointsTo;
+    if (target === "collect" || target === "transfer" || target === "passes") {
+      setActiveTab(target);
+      if (target === "transfer" && !trAmount && remainingBalance > 0) {
+        setTrAmount(String(remainingBalance));
+      }
+    }
+  }
+
+  function finishOnboarding() {
+    setShowOnboarding(false);
+    fetch("/api/cr/onboarding-seen", { method: "POST" }).catch(() => undefined);
+  }
 
   async function uploadReceiptFile(
     file: File | undefined,
@@ -224,6 +416,7 @@ function CashDeskInner({
 
       const json = (await res.json().catch(() => null)) as {
         ok?: boolean;
+        id?: string;
         regId?: string;
         stats?: { count: number; totalCash: number };
         error?: string;
@@ -239,10 +432,13 @@ function CashDeskInner({
       if (json.stats) {
         setCount(json.stats.count);
         setTotalCash(json.stats.totalCash);
+      } else {
+        setCount((prev) => prev + 1);
+        setTotalCash((prev) => prev + feeAmount);
       }
 
       const createdEntry: CrStudentEntry = {
-        id: crypto.randomUUID(),
+        id: json.id || safeRandomId(),
         regId: json.regId,
         fullName: fullName.trim(),
         phone: phone.trim(),
@@ -277,7 +473,13 @@ function CashDeskInner({
     e.preventDefault();
     setTrError(null);
 
-    const parsedAmount = Number(trAmount);
+    const hasSelectable = selectablePendingEntries.length > 0;
+    if (hasSelectable && selectedPendingEntries.length === 0) {
+      setTrError("Please checkmark at least one student to settle.");
+      return;
+    }
+
+    const parsedAmount = hasSelectable ? selectedTotal : Number(trAmount);
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       setTrError("Enter a valid transfer amount.");
       return;
@@ -311,11 +513,15 @@ function CashDeskInner({
           trxId: trMethod === "cash" ? null : trTrxId.trim(),
           receiptPath: trMethod === "cash" ? null : trReceiptPath,
           notes: trNotes.trim() || null,
+          selectedRegistrationIds: hasSelectable
+            ? selectedPendingEntries.map((s) => s.id)
+            : undefined,
         }),
       });
 
       const json = (await res.json().catch(() => null)) as {
         ok?: boolean;
+        receiptUrl?: string | null;
         transfer?: {
           id: string;
           amount: number;
@@ -349,12 +555,13 @@ function CashDeskInner({
           adminNotes: t.admin_notes,
           createdAt: t.created_at,
           reviewedAt: t.reviewed_at,
-          receiptUrl: null,
+          receiptUrl: json.receiptUrl ?? null,
           adminReceiptUrl: null,
         },
         ...prev,
       ]);
 
+      setSelectedStudentIds([]);
       setTrAmount("");
       setTrTrxId("");
       setTrReceiptPath(null);
@@ -431,10 +638,27 @@ function CashDeskInner({
   }
 
   const classLabel = `${assignedProgram.toUpperCase()} · Sem ${assignedSemester} · Sec ${assignedSection}`;
+  const currentGuideTarget = showOnboarding
+    ? CR_ONBOARDING_STEPS[onboardingStep]?.pointsTo
+    : null;
+
+  if (mustChangePw) {
+    return (
+      <CrFirstLoginPasswordGate
+        staffName={staffName}
+        onCompleted={() => {
+          setMustChangePw(false);
+          setShowOnboarding(true);
+          goToOnboardingStep(0);
+          router.refresh();
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-[100dvh] bg-[#faf8f5] bg-pass-grid text-slate-900 pb-10">
-      <header className="sticky top-0 z-30 border-b border-[#e8e0d4] bg-[#faf8f5]/92 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-[#e8e0d4] bg-[#faf8f5]/98">
         <div className="mx-auto max-w-2xl px-4 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="h-9 w-9 rounded-xl bg-white p-1 ring-1 ring-orange-200 flex items-center justify-center shrink-0">
@@ -461,47 +685,123 @@ function CashDeskInner({
             </div>
           </div>
 
-          <LogoutButton
-            redirectTo="/login"
-            label="Logout"
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-[#dfd7cb] bg-white px-3 text-xs font-semibold text-slate-700 hover:border-orange-300 hover:text-orange-700 transition-colors cursor-pointer shrink-0"
-          />
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleRefreshData}
+              title="Refresh live status"
+              aria-label="Refresh live status"
+              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-[#dfd7cb] bg-white text-slate-700 hover:border-orange-300 hover:text-orange-700 transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin text-orange-600" : ""}`} />
+            </button>
+            <LogoutButton
+              redirectTo="/login"
+              label="Logout"
+              className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-[#dfd7cb] bg-white px-2.5 sm:px-3 text-xs font-semibold text-slate-700 hover:border-orange-300 hover:text-orange-700 transition-colors cursor-pointer shrink-0"
+            />
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-2xl px-4 pt-5 space-y-5">
+      <main className="mx-auto max-w-2xl px-4 pt-4 space-y-4">
+        {showOnboarding && (
+          <CrOnboardingGuideBanner
+            step={onboardingStep}
+            onSelectStep={goToOnboardingStep}
+            onBack={() => goToOnboardingStep(onboardingStep - 1)}
+            onNext={() => goToOnboardingStep(onboardingStep + 1)}
+            onFinish={finishOnboarding}
+          />
+        )}
+
+        {/* Quick Context + Guide Bar (keeps top header roomy on mobile) */}
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            Class Cash Overview
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setShowOnboarding(true);
+              goToOnboardingStep(0);
+            }}
+            className="min-h-[32px] inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-white px-3 text-[11px] font-bold text-orange-700 hover:bg-orange-50 transition-colors cursor-pointer shadow-2xs"
+          >
+            <Compass className="h-3.5 w-3.5 shrink-0" />
+            Portal Guide
+          </button>
+        </div>
+
         {/* Cash Ledger Summary */}
-        <BlurReveal className="grid grid-cols-3 gap-2.5">
-          <div className="rounded-2xl border border-[#e7dfd4] bg-white p-3.5 shadow-xs space-y-1">
-            <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-              <Users className="h-3.5 w-3.5 text-orange-600 shrink-0" />
-              <span>Cash Students</span>
+        <div
+          className={`grid grid-cols-3 gap-2 rounded-2xl transition-all ${
+            currentGuideTarget === "summary"
+              ? "ring-2 ring-orange-500 ring-offset-2 ring-offset-[#faf8f5]"
+              : ""
+          }`}
+        >
+          <div className="rounded-2xl border border-[#e7dfd4] bg-white p-3 shadow-xs space-y-1 min-w-0">
+            <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500 whitespace-nowrap">
+              <Users className="h-3 w-3 text-orange-600 shrink-0" />
+              <span className="truncate">Students</span>
             </div>
-            <p className="font-mono-code text-xl sm:text-2xl font-extrabold text-slate-900">
+            <p className="font-mono-code text-lg sm:text-2xl font-extrabold text-slate-900">
               {count}
             </p>
           </div>
 
-          <div className="rounded-2xl border border-orange-200 bg-white p-3.5 shadow-xs space-y-1">
-            <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-              <Banknote className="h-3.5 w-3.5 text-orange-600 shrink-0" />
-              <span>Collected</span>
+          <div className="rounded-2xl border border-orange-200 bg-white p-3 shadow-xs space-y-1 min-w-0">
+            <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500 whitespace-nowrap">
+              <Banknote className="h-3 w-3 text-orange-600 shrink-0" />
+              <span className="truncate">Collected</span>
             </div>
-            <p className="font-mono-code text-lg sm:text-2xl font-extrabold text-orange-600 truncate">
-              {totalCash.toLocaleString()} <span className="text-[11px] font-bold">PKR</span>
+            <p className="font-mono-code text-base sm:text-2xl font-extrabold text-orange-600 truncate">
+              {totalCash.toLocaleString()} <span className="text-[10px] font-bold">PKR</span>
             </p>
           </div>
 
-          <div className="rounded-2xl border border-emerald-200 bg-white p-3.5 shadow-xs space-y-1">
-            <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-              <Send className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-              <span>To Transfer</span>
+          <div className="rounded-2xl border border-emerald-200 bg-white p-3 shadow-xs space-y-1 min-w-0">
+            <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500 whitespace-nowrap">
+              <Send className="h-3 w-3 text-emerald-600 shrink-0" />
+              <span className="truncate">Cash Due</span>
             </div>
-            <p className="font-mono-code text-lg sm:text-2xl font-extrabold text-emerald-700 truncate">
-              {remainingBalance.toLocaleString()} <span className="text-[11px] font-bold">PKR</span>
+            <p className="font-mono-code text-base sm:text-2xl font-extrabold text-emerald-700 truncate">
+              {remainingBalance.toLocaleString()} <span className="text-[10px] font-bold">PKR</span>
             </p>
           </div>
-        </BlurReveal>
+        </div>
+
+        {/* Settlement & Approval Guidance Strip */}
+        {remainingBalance > 0 ? (
+          <div className="rounded-2xl border border-orange-200 bg-orange-50/90 px-4 py-3 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-orange-950">
+                {remainingBalance.toLocaleString()} PKR awaiting settlement
+              </p>
+              <p className="text-[11px] text-orange-800/90">
+                Students are approved once your payment is submitted &amp; verified by Admin.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("transfer");
+                setTrAmount(String(remainingBalance));
+              }}
+              className="min-h-[36px] shrink-0 rounded-xl bg-orange-600 px-3 text-xs font-bold text-white shadow-xs hover:bg-orange-700 active:scale-[0.97] transition-all cursor-pointer"
+            >
+              Settle Now
+            </button>
+          </div>
+        ) : pendingCount > 0 ? (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-2.5 flex items-center gap-2.5 text-xs text-amber-900">
+            <Clock className="h-4 w-4 text-amber-600 shrink-0" />
+            <span>
+              <strong>{pendingCount}</strong> student{pendingCount === 1 ? "" : "s"} awaiting Admin verification.
+            </span>
+          </div>
+        ) : null}
 
         {/* Tab Switcher */}
         <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#e7dfd4] bg-white p-1.5 shadow-xs">
@@ -569,7 +869,13 @@ function CashDeskInner({
               </div>
             )}
 
-            <div className="rounded-3xl border border-[#e7dfd4] bg-white p-5 sm:p-6 shadow-sm space-y-5">
+            <div
+              className={`rounded-3xl border border-[#e7dfd4] bg-white p-5 sm:p-6 shadow-sm space-y-5 transition-all ${
+                currentGuideTarget === "collect"
+                  ? "ring-2 ring-orange-500 ring-offset-2 ring-offset-[#faf8f5]"
+                  : ""
+              }`}
+            >
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h1 className="text-lg font-extrabold text-slate-900">
@@ -663,39 +969,103 @@ function CashDeskInner({
 
             {/* Recent Entries List */}
             <div className="rounded-3xl border border-[#e7dfd4] bg-white p-5 space-y-3 shadow-xs">
-              <h2 className="text-sm font-extrabold text-slate-900">
-                Your Recorded Students ({entries.length})
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-extrabold text-slate-900">
+                  Your Recorded Students ({entries.length})
+                </h2>
+                {entries.length > 0 && (
+                  <div className="flex items-center gap-1 rounded-xl border border-[#e7dfd4] bg-[#faf8f5] p-0.5 text-[11px] font-bold">
+                    {(["all", "pending", "approved"] as const).map((statusKey) => (
+                      <button
+                        key={statusKey}
+                        type="button"
+                        onClick={() => setStudentStatusFilter(statusKey)}
+                        className={`rounded-lg px-2.5 py-1 capitalize transition-colors cursor-pointer ${
+                          studentStatusFilter === statusKey
+                            ? "bg-orange-600 text-white shadow-2xs"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        {statusKey}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {entries.length > 0 && (
+                <div className="relative">
+                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={studentSearch}
+                    onChange={(e) => setStudentSearch(e.target.value)}
+                    placeholder="Search student name, Reg ID, phone or CNIC..."
+                    className="w-full min-h-[38px] rounded-xl border border-[#e7dfd4] bg-[#faf8f5] pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-orange-400"
+                  />
+                </div>
+              )}
+
               {entries.length === 0 ? (
                 <p className="text-xs text-slate-500">
                   No students recorded yet. Use the form above to submit your first entry.
                 </p>
+              ) : filteredEntries.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  No students match your current search or filter.
+                </p>
               ) : (
-                <div className="divide-y divide-[#f0e9de]">
-                  {entries.map((entry) => (
-                    <div
-                      key={entry.id}
-                      className="py-2.5 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-bold text-slate-900 truncate">
-                          {entry.fullName}{" "}
-                          <span className="font-mono-code text-[11px] text-orange-700">
-                            ({entry.regId})
-                          </span>
-                        </p>
-                        <p className="text-slate-500 font-mono-code">
-                          {entry.phone}
-                          {entry.cnic ? ` · ${entry.cnic}` : ""}
-                        </p>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <span className="inline-block rounded-full border border-[#e7dfd4] bg-[#faf8f5] px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase text-slate-700">
-                          {entry.payMethod} · {entry.status}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
+                <div className="space-y-3">
+                  <div className="divide-y divide-[#f0e9de]">
+                    {paginatedEntries.map((entry) => {
+                      const isApproved = entry.status === "approved";
+                      const isRejected = entry.status === "rejected";
+                      const badgeClasses = isApproved
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                        : isRejected
+                          ? "border-rose-200 bg-rose-50 text-rose-700"
+                          : "border-amber-200 bg-amber-50 text-amber-800";
+                      const statusLabel = isApproved
+                        ? "Approved"
+                        : isRejected
+                          ? "Rejected"
+                          : "Pending";
+                      return (
+                        <div
+                          key={entry.id}
+                          className="py-3 space-y-1 text-xs"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="font-bold text-slate-900 text-sm truncate">
+                              {entry.fullName}
+                            </p>
+                            <span
+                              className={`shrink-0 rounded-full border px-2.5 py-0.5 font-mono-code text-[10px] font-bold uppercase ${badgeClasses}`}
+                            >
+                              {statusLabel}
+                            </span>
+                          </div>
+                          <p className="font-mono-code text-[11px] font-bold text-orange-700">
+                            {entry.regId}
+                          </p>
+                          <p className="font-mono-code text-slate-600">
+                            {entry.phone}
+                            {entry.cnic ? ` · ${entry.cnic}` : ""}
+                          </p>
+                          <p className="text-[11px] text-slate-400">
+                            {formatPktDateTime(entry.createdAt)} PKT
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <LoadMoreControls
+                    totalItems={filteredEntries.length}
+                    visibleCount={entriesVisible}
+                    step={PAGE_STEP}
+                    onLoadMore={() => setEntriesVisible((v) => v + PAGE_STEP)}
+                    onShowAll={() => setEntriesVisible(filteredEntries.length)}
+                  />
                 </div>
               )}
             </div>
@@ -703,7 +1073,13 @@ function CashDeskInner({
         ) : activeTab === "transfer" ? (
           <>
             {/* Transfer to Admin Tab */}
-            <div className="rounded-3xl border border-[#e7dfd4] bg-white p-5 sm:p-6 shadow-sm space-y-4">
+            <div
+              className={`rounded-3xl border border-[#e7dfd4] bg-white p-5 sm:p-6 shadow-sm space-y-4 transition-all ${
+                currentGuideTarget === "transfer"
+                  ? "ring-2 ring-orange-500 ring-offset-2 ring-offset-[#faf8f5]"
+                  : ""
+              }`}
+            >
               <div>
                 <h1 className="text-lg font-extrabold text-slate-900">
                   Transfer Collected Funds to Admin
@@ -726,16 +1102,116 @@ function CashDeskInner({
                 </div>
               ) : (
                 <form onSubmit={handleSubmitTransfer} className="space-y-4">
+                  {/* Student Checklist for Settlement */}
+                  {selectablePendingEntries.length > 0 && (
+                    <div className="rounded-2xl border border-[#e7dfd4] bg-[#faf8f5] p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-extrabold text-slate-900">
+                          1. Checkmark Students to Settle ({selectedPendingEntries.length}/
+                          {selectablePendingEntries.length})
+                        </p>
+                        <button
+                          type="button"
+                          onClick={toggleSelectAllForTransfer}
+                          className="text-[11px] font-bold text-orange-700 hover:underline cursor-pointer"
+                        >
+                          {selectedPendingEntries.length ===
+                          selectablePendingEntries.length
+                            ? "Clear All"
+                            : "Select All"}
+                        </button>
+                      </div>
+                      <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+                        {selectablePendingEntries.map((student) => {
+                          const checked = selectedStudentIds.includes(student.id);
+                          return (
+                            <label
+                              key={student.id}
+                              className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-xs cursor-pointer transition-colors ${
+                                checked
+                                  ? "border-orange-400 bg-orange-50/70"
+                                  : "border-[#e7dfd4] bg-white hover:border-orange-200"
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleStudentForTransfer(student.id)}
+                                  className="h-4 w-4 rounded border-slate-300 text-orange-600 shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <p className="font-bold text-slate-900 truncate">
+                                    {student.fullName}
+                                  </p>
+                                  <p className="font-mono-code text-[10px] text-slate-500">
+                                    {student.regId} · {student.phone}
+                                  </p>
+                                </div>
+                              </div>
+                              <span className="font-mono-code font-bold text-orange-700 shrink-0">
+                                {student.amount.toLocaleString()} PKR
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                      <div className="flex items-center justify-between border-t border-[#e7dfd4] pt-2 text-xs">
+                        <span className="font-semibold text-slate-600">
+                          Calculated Settlement Total:
+                        </span>
+                        <span className="font-mono-code text-sm font-extrabold text-emerald-700">
+                          {selectedTotal.toLocaleString()} PKR
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Input
-                      label="Transfer Amount (PKR)"
-                      type="number"
-                      min={1}
-                      max={remainingBalance}
-                      value={trAmount}
-                      onChange={(e) => setTrAmount(e.target.value)}
-                      required
-                    />
+                    {selectablePendingEntries.length > 0 ? (
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-700">
+                          Settlement Amount (Auto-Calculated)
+                        </label>
+                        <div className="min-h-[44px] flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 text-sm font-mono-code font-extrabold text-emerald-800">
+                          <span>{selectedTotal.toLocaleString()} PKR</span>
+                          <span className="text-[10px] font-bold uppercase text-emerald-700">
+                            {selectedPendingEntries.length} Student
+                            {selectedPendingEntries.length === 1 ? "" : "s"}
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <Input
+                          label="Transfer Amount (PKR)"
+                          type="number"
+                          min={1}
+                          max={remainingBalance}
+                          value={trAmount}
+                          onChange={(e) => setTrAmount(e.target.value)}
+                          required
+                        />
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setTrAmount(String(remainingBalance))}
+                            className="rounded-lg border border-orange-200 bg-orange-50 px-2 py-1 text-[10px] font-bold text-orange-800 hover:bg-orange-100 cursor-pointer"
+                          >
+                            Full Due ({remainingBalance.toLocaleString()})
+                          </button>
+                          {remainingBalance > feeAmount && (
+                            <button
+                              type="button"
+                              onClick={() => setTrAmount(String(feeAmount))}
+                              className="rounded-lg border border-[#e7dfd4] bg-[#faf8f5] px-2 py-1 text-[10px] font-bold text-slate-700 hover:border-orange-300 cursor-pointer"
+                            >
+                              1 Student ({feeAmount.toLocaleString()})
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
                     <Select
                       label="Transfer Method"
                       value={trMethod}
@@ -744,86 +1220,161 @@ function CashDeskInner({
                       }
                     >
                       <option value="cash">Cash Handover to Admin</option>
-                      <option value="easypaisa">Easypaisa Transfer</option>
-                      <option value="bank">Bank Transfer</option>
+                      <option value="easypaisa">Online · Easypaisa Transfer</option>
+                      <option value="bank">Online · Bank Transfer</option>
                     </Select>
                   </div>
 
                   {trMethod === "cash" ? (
-                    <div className="rounded-2xl border border-orange-200 bg-[#faf8f5] p-4 space-y-2.5">
-                      <p className="text-xs text-slate-600">
-                        Hand over cash to Admin and upload the written/signed
-                        receipt provided by Admin below.
+                    <div className="rounded-2xl border border-orange-200 bg-[#faf8f5] p-4 space-y-1 text-xs text-slate-700">
+                      <p className="font-bold text-slate-900">
+                        Cash Handover Instructions
                       </p>
-                      <label className="min-h-[46px] inline-flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-orange-300 bg-white px-4 text-xs font-bold text-orange-800 cursor-pointer hover:bg-orange-50">
-                        {trUploadingReceipt ? (
-                          <>
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                            Uploading written receipt...
-                          </>
-                        ) : trReceiptPath ? (
-                          <>
-                            <FileCheck2 className="h-4 w-4 text-emerald-600" />
-                            Written receipt attached (tap to replace)
-                          </>
-                        ) : (
-                          <>
-                            <Upload className="h-4 w-4" />
-                            Upload Written Admin Receipt (Optional)
-                          </>
-                        )}
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="sr-only"
-                          disabled={trUploadingReceipt}
-                          onChange={(e) =>
-                            uploadReceiptFile(
-                              e.target.files?.[0],
-                              setTrReceiptPath,
-                              setTrUploadingReceipt,
-                              setTrError
-                            )
-                          }
-                        />
-                      </label>
+                      <p className="text-slate-600">
+                        Submit this cash settlement request first. After submitting,
+                        you can upload your written/signed Admin receipt{" "}
+                        <strong>one-time</strong> in <strong>Settlement History</strong>{" "}
+                        below.
+                      </p>
                     </div>
                   ) : (
-                    <div className="rounded-2xl border border-orange-200 bg-[#faf8f5] p-4 space-y-3">
-                      {paymentAccounts
-                        .filter((a) => a.method === trMethod)
-                        .map((acc) => (
-                          <div
-                            key={acc.id}
-                            className="rounded-xl border border-[#e7dfd4] bg-white p-3 text-xs flex items-start justify-between gap-2"
-                          >
-                            <div className="space-y-0.5 min-w-0">
-                              <p className="font-bold text-slate-900">{acc.label}</p>
-                              <p className="text-slate-600">
-                                {acc.account_title} ·{" "}
-                                <span className="font-mono-code font-bold text-slate-900">
-                                  {acc.account_number}
-                                </span>
-                              </p>
-                              {acc.iban && (
-                                <p className="font-mono-code text-[11px] text-slate-500 break-all">
-                                  IBAN: {acc.iban}
-                                </p>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const ok = await copyToClipboard(acc.account_number);
-                                if (ok) pushToast("Account number copied", "success");
-                              }}
-                              className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-[#faf8f5] px-2.5 text-[11px] font-semibold text-slate-700 hover:border-orange-300 shrink-0 cursor-pointer active:scale-[0.97]"
-                            >
-                              <Copy className="h-3 w-3" />
-                              Copy
-                            </button>
-                          </div>
-                        ))}
+                    <div className="rounded-2xl border border-orange-200 bg-[#faf8f5] p-3.5 sm:p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5 min-w-0">
+                          {trMethod === "easypaisa" ? (
+                            <Smartphone className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                          ) : (
+                            <Building2 className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                          )}
+                          <span className="truncate">
+                            Send to {trMethod === "easypaisa" ? "Easypaisa" : "Bank"}
+                          </span>
+                        </p>
+                        <span className="rounded-full bg-white border border-[#e7dfd4] px-2.5 py-0.5 text-[10px] font-bold text-slate-600 whitespace-nowrap shrink-0">
+                          Copy Details
+                        </span>
+                      </div>
+
+                      {paymentAccounts.filter((a) => a.method === trMethod).length === 0 ? (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                          No active {trMethod === "easypaisa" ? "Easypaisa" : "Bank"} account is configured yet. Please contact Admin or choose Cash Handover.
+                        </div>
+                      ) : (
+                        paymentAccounts
+                          .filter((a) => a.method === trMethod)
+                          .map((acc) => {
+                            const numKey = `num-${acc.id}`;
+                            const titleKey = `title-${acc.id}`;
+                            const ibanKey = `iban-${acc.id}`;
+                            return (
+                              <div
+                                key={acc.id}
+                                className="rounded-xl border border-[#e7dfd4] bg-white p-3.5 text-xs space-y-2.5 shadow-2xs"
+                              >
+                                <div className="flex items-center justify-between gap-2 border-b border-[#f0e9de] pb-2">
+                                  <p className="font-extrabold text-slate-900">
+                                    {acc.bank_name ? `${acc.bank_name} · ${acc.label}` : acc.label}
+                                  </p>
+                                  <span className="rounded-full bg-orange-50 border border-orange-200 px-2 py-0.5 text-[10px] font-bold uppercase text-orange-700">
+                                    {acc.method}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                                      Account Title
+                                    </p>
+                                    <p className="font-bold text-slate-900 truncate">
+                                      {acc.account_title}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleCopyField(titleKey, acc.account_title, "Account title")
+                                    }
+                                    className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-[#faf8f5] px-2.5 text-[11px] font-semibold text-slate-700 hover:border-orange-300 shrink-0 cursor-pointer active:scale-[0.97]"
+                                  >
+                                    {copiedKey === titleKey ? (
+                                      <>
+                                        <Check className="h-3 w-3 text-emerald-600" />
+                                        <span className="text-emerald-700">Copied</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="h-3 w-3" />
+                                        Copy
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 rounded-lg bg-[#faf8f5] border border-[#ede4d8] px-3 py-2">
+                                  <div className="min-w-0">
+                                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                                      Account Number
+                                    </p>
+                                    <p className="font-mono-code text-sm font-extrabold text-slate-900 truncate">
+                                      {acc.account_number}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleCopyField(numKey, acc.account_number, "Account number")
+                                    }
+                                    className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-orange-600 px-3 text-[11px] font-bold text-white hover:bg-orange-700 shrink-0 cursor-pointer active:scale-[0.97]"
+                                  >
+                                    {copiedKey === numKey ? (
+                                      <>
+                                        <Check className="h-3 w-3" />
+                                        Copied!
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="h-3 w-3" />
+                                        Copy Number
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+
+                                {acc.iban && (
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                                        IBAN
+                                      </p>
+                                      <p className="font-mono-code text-[11px] font-semibold text-slate-700 break-all">
+                                        {acc.iban}
+                                      </p>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleCopyField(ibanKey, acc.iban ?? "", "IBAN")
+                                      }
+                                      className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-[#faf8f5] px-2.5 text-[11px] font-semibold text-slate-700 hover:border-orange-300 shrink-0 cursor-pointer active:scale-[0.97]"
+                                    >
+                                      {copiedKey === ibanKey ? (
+                                        <>
+                                          <Check className="h-3 w-3 text-emerald-600" />
+                                          <span className="text-emerald-700">Copied</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Copy className="h-3 w-3" />
+                                          Copy
+                                        </>
+                                      )}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                      )}
 
                       <Input
                         label="Transaction / TRX ID"
@@ -911,28 +1462,47 @@ function CashDeskInner({
                 </p>
               ) : (
                 <div className="space-y-3">
-                  {transfers.map((t) => (
-                    <div
-                      key={t.id}
-                      className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3.5 space-y-2 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="font-extrabold text-slate-900">
-                          {t.amount.toLocaleString()} PKR ·{" "}
-                          <span className="uppercase">{t.transferMethod}</span>
+                  {paginatedTransfers.map((t) => {
+                    const isCash = t.transferMethod === "cash";
+                    const methodLabel = isCash
+                      ? "CASH PAYMENT"
+                      : t.transferMethod === "easypaisa"
+                        ? "ONLINE · EASYPAISA"
+                        : "ONLINE · BANK";
+                    const methodBadge = isCash
+                      ? "border-amber-200 bg-amber-50 text-amber-800"
+                      : "border-blue-200 bg-blue-50 text-blue-700";
+                    return (
+                      <div
+                        key={t.id}
+                        className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3.5 space-y-2 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-extrabold text-slate-900">
+                              {t.amount.toLocaleString()} PKR
+                            </p>
+                            <span
+                              className={`rounded-full border px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase ${methodBadge}`}
+                            >
+                              {methodLabel}
+                            </span>
+                          </div>
+                          <span
+                            className={`rounded-full border px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase ${
+                              t.status === "approved"
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                : t.status === "rejected"
+                                  ? "border-rose-200 bg-rose-50 text-rose-700"
+                                  : "border-amber-200 bg-amber-50 text-amber-800"
+                            }`}
+                          >
+                            {t.status}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          Submitted: {formatPktDateTime(t.createdAt)} PKT
                         </p>
-                        <span
-                          className={`rounded-full border px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase ${
-                            t.status === "approved"
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                              : t.status === "rejected"
-                                ? "border-rose-200 bg-rose-50 text-rose-700"
-                                : "border-amber-200 bg-amber-50 text-amber-800"
-                          }`}
-                        >
-                          {t.status}
-                        </span>
-                      </div>
 
                       {t.trxId && (
                         <p className="font-mono-code text-slate-600">
@@ -991,6 +1561,7 @@ function CashDeskInner({
                                     });
                                     const json = (await res.json().catch(() => null)) as {
                                       ok?: boolean;
+                                      receiptUrl?: string | null;
                                       error?: string;
                                     } | null;
                                     if (!res.ok || !json?.ok) {
@@ -999,6 +1570,15 @@ function CashDeskInner({
                                         "error"
                                       );
                                       return;
+                                    }
+                                    if (json.receiptUrl) {
+                                      setTransfers((prev) =>
+                                        prev.map((item) =>
+                                          item.id === t.id
+                                            ? { ...item, receiptUrl: json.receiptUrl ?? null }
+                                            : item
+                                        )
+                                      );
                                     }
                                     pushToast("Cash receipt uploaded!", "success");
                                     router.refresh();
@@ -1024,13 +1604,27 @@ function CashDeskInner({
                         )}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
+                  <LoadMoreControls
+                    totalItems={transfers.length}
+                    visibleCount={transfersVisible}
+                    step={PAGE_STEP}
+                    onLoadMore={() => setTransfersVisible((v) => v + PAGE_STEP)}
+                    onShowAll={() => setTransfersVisible(transfers.length)}
+                  />
                 </div>
               )}
             </div>
           </>
         ) : (
-          <div className="rounded-3xl border border-[#e7dfd4] bg-white p-5 sm:p-6 shadow-sm space-y-4">
+          <div
+            className={`rounded-3xl border border-[#e7dfd4] bg-white p-5 sm:p-6 shadow-sm space-y-4 transition-all ${
+              currentGuideTarget === "passes"
+                ? "ring-2 ring-orange-500 ring-offset-2 ring-offset-[#faf8f5]"
+                : ""
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
@@ -1071,41 +1665,77 @@ function CashDeskInner({
               </div>
             ) : approvedEntries.length === 0 ? (
               <p className="text-xs text-slate-500">
-                No approved students yet. Once Admin verifies your students,
+                No approved students yet. Once Admin verifies your payment &amp; students,
                 their passes will appear here.
               </p>
             ) : (
-              <div className="divide-y divide-[#f0e9de]">
-                {approvedEntries.map((entry) => (
-                  <div
-                    key={entry.id}
-                    className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-bold text-slate-900 text-sm truncate">
-                        {entry.fullName}
-                      </p>
-                      <p className="font-mono-code text-slate-500">
-                        {entry.phone}
-                        {entry.cnic ? ` · ${entry.cnic}` : ""}
-                        {entry.checkedIn ? " · CHECKED IN" : ""}
-                      </p>
+              <div className="space-y-3">
+                <div className="relative">
+                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={passSearch}
+                    onChange={(e) => setPassSearch(e.target.value)}
+                    placeholder="Search approved passes by name, Reg ID or phone..."
+                    className="w-full min-h-[38px] rounded-xl border border-[#e7dfd4] bg-[#faf8f5] pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-orange-400"
+                  />
+                </div>
+                {filteredApprovedEntries.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    No approved passes match your search.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="divide-y divide-[#f0e9de]">
+                      {paginatedApprovedEntries.map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="py-3.5 space-y-2 text-xs"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="font-bold text-slate-900 text-sm truncate">
+                              {entry.fullName}
+                            </p>
+                            <span className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono-code text-[10px] font-bold uppercase text-emerald-700">
+                              {entry.checkedIn ? "Checked In" : "Approved"}
+                            </span>
+                          </div>
+                          <p className="font-mono-code text-[11px] font-bold text-orange-700">
+                            {entry.regId}
+                          </p>
+                          <p className="font-mono-code text-slate-600">
+                            {entry.phone}
+                            {entry.cnic ? ` · ${entry.cnic}` : ""}
+                          </p>
+                          <div className="flex items-center justify-between gap-2 pt-0.5">
+                            <p className="text-[11px] text-slate-400">
+                              {formatPktDateTime(entry.createdAt)} PKT
+                            </p>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="primary"
+                              loading={downloadingId === entry.id}
+                              disabled={downloadingAll}
+                              onClick={() => handleDownloadPass(entry)}
+                              className="shrink-0"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              Download Pass
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="primary"
-                      loading={downloadingId === entry.id}
-                      disabled={downloadingAll}
-                      onClick={() => handleDownloadPass(entry)}
-                      className="shrink-0"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Download Pass
-                    </Button>
+                    <LoadMoreControls
+                      totalItems={filteredApprovedEntries.length}
+                      visibleCount={passesVisible}
+                      step={PAGE_STEP}
+                      onLoadMore={() => setPassesVisible((v) => v + PAGE_STEP)}
+                      onShowAll={() => setPassesVisible(filteredApprovedEntries.length)}
+                    />
                   </div>
-                ))}
+                )}
               </div>
             )}
           </div>

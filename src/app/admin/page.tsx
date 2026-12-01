@@ -8,6 +8,7 @@ import {
   QrCode,
   Users,
 } from "lucide-react";
+import { requireStaffPage } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { Card } from "@/components/ui";
 import { StaleCardsBanner } from "@/components/admin/StaleCardsBanner";
@@ -15,6 +16,8 @@ import { StaleCardsBanner } from "@/components/admin/StaleCardsBanner";
 export const dynamic = "force-dynamic";
 
 export default async function AdminDashboardPage() {
+  const profile = await requireStaffPage(["admin", "super_admin"]);
+  const isSuperAdmin = profile.role === "super_admin";
   const admin = createSupabaseAdminClient();
 
   const [
@@ -86,7 +89,7 @@ export default async function AdminDashboardPage() {
         </a>
       </div>
 
-      <StaleCardsBanner staleCount={staleCount} />
+      {isSuperAdmin && <StaleCardsBanner staleCount={staleCount} />}
 
       {/* Primary KPI Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">

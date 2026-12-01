@@ -1,8 +1,6 @@
 @import "tailwindcss";
 
-html {
-  scroll-behavior: smooth;
-}
+/* Base defaults */
 
 .no-scrollbar {
   -ms-overflow-style: none;
@@ -112,18 +110,17 @@ a[href]:active {
 }
 
 html {
+  overflow-x: clip;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
 }
 
 body {
-  min-height: 100dvh;
+  min-height: 100%;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
-  overflow-x: hidden;
   padding-bottom: env(safe-area-inset-bottom);
 }
 

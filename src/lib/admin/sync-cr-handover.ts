@@ -3,59 +3,71 @@ import { revalidatePath } from "next/cache";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 /**
- * Ensures cash_handovers reflects manual Admin approvals of CR students
- * so CR cards, Admin overview, and CR balance stay 100% synchronized.
+ * Enforces that a CR-submitted student cannot be approved until the CR's
+ * payment settlement has been approved by Admin (`cash_handovers >= approved + reg.amount`).
  */
-export async function syncCrHandoverAfterApproval(
-  registrationId: string,
-  adminUserId: string
-): Promise<void> {
+export async function assertCrPaymentSettledForApproval(
+  registrationId: string
+): Promise<string | null> {
   const admin = createSupabaseAdminClient();
   const { data: reg } = await admin
     .from("registrations")
-    .select("reg_id, collected_by_staff_id, pay_method")
+    .select("collected_by_staff_id, status, amount")
     .eq("id", registrationId)
     .maybeSingle();
 
-  if (!reg?.collected_by_staff_id || reg.pay_method !== "cash") {
-    revalidateAdminAndCrPaths(reg?.collected_by_staff_id ?? null);
-    return;
+  if (!reg) {
+    throw new Error("REGISTRATION_NOT_FOUND");
   }
 
   const crId = reg.collected_by_staff_id;
-  const [{ data: approvedRegs }, { data: handovers }] = await Promise.all([
+  if (!crId || reg.status === "approved") {
+    return crId ?? null;
+  }
+
+  const [{ data: approvedTransfers }, { data: approvedRegs }] = await Promise.all([
+    admin
+      .from("cr_transfers")
+      .select("amount")
+      .eq("cr_staff_id", crId)
+      .eq("status", "approved"),
     admin
       .from("registrations")
       .select("amount")
       .eq("collected_by_staff_id", crId)
       .eq("status", "approved"),
-    admin
-      .from("cash_handovers")
-      .select("amount")
-      .eq("cr_gr_staff_id", crId),
   ]);
 
-  const approvedTotal = (approvedRegs ?? []).reduce(
+  const totalSettled = (approvedTransfers ?? []).reduce(
+    (sum, t) => sum + (t.amount || 0),
+    0
+  );
+  const alreadyApprovedTotal = (approvedRegs ?? []).reduce(
     (sum, r) => sum + (r.amount || 0),
     0
   );
-  const handedOverTotal = (handovers ?? []).reduce(
-    (sum, h) => sum + (h.amount || 0),
-    0
-  );
+  const availableCredit = Math.max(0, totalSettled - alreadyApprovedTotal);
 
-  const delta = approvedTotal - handedOverTotal;
-  if (delta > 0) {
-    await admin.from("cash_handovers").insert({
-      cr_gr_staff_id: crId,
-      amount: delta,
-      received_by: adminUserId,
-      notes: `Auto-settled on Admin approval (${reg.reg_id})`,
-      handed_over_at: new Date().toISOString(),
-    });
+  if (reg.amount > availableCredit) {
+    throw new Error("PAYMENT_NOT_SETTLED");
   }
 
-  revalidateAdminAndCrPaths(crId);
+  return crId;
+}
+
+export async function syncCrHandoverAfterApproval(
+  registrationId: string,
+  _adminUserId: string
+): Promise<void> {
+  void _adminUserId;
+  const admin = createSupabaseAdminClient();
+  const { data: reg } = await admin
+    .from("registrations")
+    .select("collected_by_staff_id")
+    .eq("id", registrationId)
+    .maybeSingle();
+
+  revalidateAdminAndCrPaths(reg?.collected_by_staff_id ?? null);
 }
 
 export function revalidateAdminAndCrPaths(crId?: string | null) {

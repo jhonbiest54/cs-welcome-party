@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import jsQR from "jsqr";
 import {
   Camera,
   CheckCircle2,
   CloudOff,
+  Compass,
   Keyboard,
   Pause,
   RefreshCw,
@@ -16,7 +18,12 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button, Input } from "@/components/ui";
+import { safeRandomId } from "@/lib/client/safe-id";
 import { LogoutButton } from "@/components/auth/LogoutButton";
+import {
+  SCANNER_ONBOARDING_STEPS,
+  ScannerOnboardingGuide,
+} from "@/components/scanner/ScannerOnboardingGuide";
 import {
   getManifestCount,
   listPendingScans,
@@ -43,12 +50,16 @@ interface ScanVerdict {
   offline?: boolean;
 }
 
-interface RecentScanEntry {
+export interface RecentScanEntry {
   id: string;
+  clientScanId?: string;
   regId: string;
   name: string;
+  classLabel?: string;
   result: ScanVerdict["result"];
   at: string;
+  scannerName?: string;
+  synced?: boolean;
 }
 
 function playFeedback(kind: "success" | "warn" | "error") {
@@ -82,15 +93,21 @@ export function GateScannerClient({
   staffName,
   eventTitle,
   scannerEnabled,
-  strictQrOnly,
+  strictQrOnly: _strictQrOnly,
+  initialShowOnboarding = false,
   initialStats,
+  initialScans = [],
 }: {
   staffName: string;
   eventTitle: string;
   scannerEnabled: boolean;
   strictQrOnly: boolean;
+  initialShowOnboarding?: boolean;
   initialStats: { valid: number; duplicate: number; rejected: number };
+  initialScans?: RecentScanEntry[];
 }) {
+  void _strictQrOnly;
+  const router = useRouter();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastCodeRef = useRef<{ value: string; at: number }>({
@@ -98,6 +115,8 @@ export function GateScannerClient({
     at: 0,
   });
 
+  const [showOnboarding, setShowOnboarding] = useState(initialShowOnboarding);
+  const [onboardingStep, setOnboardingStep] = useState(0);
   const [mode, setMode] = useState<"CHECKIN" | "INSPECT">("CHECKIN");
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -112,8 +131,31 @@ export function GateScannerClient({
   const [manifestCount, setManifestCount] = useState(0);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
-  const [recentScans, setRecentScans] = useState<RecentScanEntry[]>([]);
+  const [refreshingCache, setRefreshingCache] = useState(false);
+  const [lastManifestAt, setLastManifestAt] = useState<string | null>(null);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [recentScans, setRecentScans] = useState<RecentScanEntry[]>(initialScans);
+  const [scansVisible, setScansVisible] = useState(8);
   const [stats, setStats] = useState(initialStats);
+
+  useEffect(() => {
+    setStats(initialStats);
+  }, [initialStats]);
+
+  useEffect(() => {
+    if (initialScans.length > 0) {
+      setRecentScans((prev) => {
+        const seenIds = new Set(prev.map((p) => p.clientScanId ?? p.id));
+        const merged = [...prev];
+        for (const item of initialScans) {
+          if (!seenIds.has(item.clientScanId ?? item.id)) {
+            merged.push(item);
+          }
+        }
+        return merged;
+      });
+    }
+  }, [initialScans]);
 
   const syncOfflineQueue = useCallback(async () => {
     try {
@@ -122,6 +164,19 @@ export function GateScannerClient({
       if (pending.length === 0 || !navigator.onLine) return;
 
       setSyncing(true);
+      let totalSynced = 0;
+      const syncedDetailMap = new Map<
+        string,
+        {
+          result: string;
+          name?: string;
+          reg_id?: string;
+          program?: string;
+          semester?: number;
+          section?: string;
+          at?: string;
+        }
+      >();
       let cursor = pending;
       while (cursor.length > 0 && navigator.onLine) {
         const batch = cursor.slice(0, 50);
@@ -132,24 +187,71 @@ export function GateScannerClient({
         });
         if (!res.ok) break;
         const json = (await res.json().catch(() => null)) as {
-          results?: Array<{ clientScanId: string; result: string }>;
+          results?: Array<{
+            clientScanId: string;
+            result: string;
+            name?: string;
+            reg_id?: string;
+            program?: string;
+            semester?: number;
+            section?: string;
+            at?: string;
+          }>;
         } | null;
-        const syncedIds = (json?.results ?? [])
-          .filter((r) => r.result !== "ERROR")
-          .map((r) => r.clientScanId);
+        const validResults = (json?.results ?? []).filter(
+          (r) => r.result !== "ERROR"
+        );
+        const syncedIds = validResults.map((r) => r.clientScanId);
         if (syncedIds.length === 0) break;
+        for (const r of validResults) {
+          syncedDetailMap.set(r.clientScanId, r);
+        }
+        totalSynced += syncedIds.length;
         await removePendingScans(syncedIds);
         cursor = await listPendingScans();
         setPendingSyncCount(cursor.length);
+      }
+      if (totalSynced > 0) {
+        setRecentScans((prev) =>
+          prev.map((entry) => {
+            if (!entry.clientScanId) return entry;
+            const synced = syncedDetailMap.get(entry.clientScanId);
+            if (!synced) return entry;
+            const resolvedResult: ScanVerdict["result"] =
+              synced.result === "VALID" ||
+              synced.result === "DUPLICATE" ||
+              synced.result === "INVALID" ||
+              synced.result === "NOT_ALLOWED" ||
+              synced.result === "INSPECT"
+                ? synced.result
+                : entry.result;
+            return {
+              ...entry,
+              name: synced.name ?? entry.name,
+              regId: synced.reg_id ?? entry.regId,
+              classLabel: synced.program
+                ? `${synced.program.toUpperCase()} · Sem ${synced.semester ?? ""} (${synced.section ?? ""})`
+                : entry.classLabel,
+              result: resolvedResult,
+              synced: true,
+            };
+          })
+        );
+        setSyncNotice(
+          `Synced ${totalSynced} offline scan${totalSynced === 1 ? "" : "s"} to Admin`
+        );
+        setTimeout(() => setSyncNotice(null), 4000);
+        router.refresh();
       }
     } catch {
       // Retry on next online event or interval
     } finally {
       setSyncing(false);
     }
-  }, []);
+  }, [router]);
 
   const refreshManifest = useCallback(async () => {
+    setRefreshingCache(true);
     try {
       const res = await fetch("/api/scanner/manifest", { cache: "no-store" });
       if (!res.ok) return;
@@ -160,9 +262,17 @@ export function GateScannerClient({
       if (json.ok && Array.isArray(json.items)) {
         await saveManifest(json.items);
         setManifestCount(json.items.length);
+        setLastManifestAt(
+          new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        );
       }
     } catch {
       // Offline; keep existing IndexedDB manifest
+    } finally {
+      setRefreshingCache(false);
     }
   }, []);
 
@@ -211,39 +321,69 @@ export function GateScannerClient({
     };
   }, [refreshManifest, syncOfflineQueue]);
 
-  const applyVerdict = useCallback((v: ScanVerdict) => {
-    setVerdict(v);
-    if (v.result === "VALID") {
-      setStats((s) => ({ ...s, valid: s.valid + 1 }));
-    } else if (v.result === "DUPLICATE") {
-      setStats((s) => ({ ...s, duplicate: s.duplicate + 1 }));
-    } else if (v.result === "INVALID" || v.result === "NOT_ALLOWED") {
-      setStats((s) => ({ ...s, rejected: s.rejected + 1 }));
-    }
-    playFeedback(
-      v.result === "VALID" || v.result === "INSPECT"
-        ? "success"
-        : v.result === "DUPLICATE"
-          ? "error"
-          : "warn"
+  const applyVerdict = useCallback(
+    (v: ScanVerdict, clientScanId?: string) => {
+      setVerdict(v);
+      if (v.result === "VALID") {
+        setStats((s) => ({ ...s, valid: s.valid + 1 }));
+      } else if (v.result === "DUPLICATE") {
+        setStats((s) => ({ ...s, duplicate: s.duplicate + 1 }));
+      } else if (v.result === "INVALID" || v.result === "NOT_ALLOWED") {
+        setStats((s) => ({ ...s, rejected: s.rejected + 1 }));
+      }
+      playFeedback(
+        v.result === "VALID" || v.result === "INSPECT"
+          ? "success"
+          : v.result === "DUPLICATE"
+            ? "error"
+            : "warn"
+      );
+      setRecentScans((prev) => [
+        {
+          id: safeRandomId(),
+          clientScanId,
+          regId: v.reg_id ?? "UNKNOWN",
+          name: v.name ?? v.result,
+          classLabel: v.program
+            ? `${v.program.toUpperCase()} · Sem ${v.semester ?? ""} (${v.section ?? ""})`
+            : undefined,
+          result: v.result,
+          at: new Date().toLocaleTimeString("en-PK", {
+            timeZone: "Asia/Karachi",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: true,
+          }),
+          scannerName: staffName,
+          synced: !v.offline,
+        },
+        ...prev,
+      ]);
+    },
+    [staffName]
+  );
+
+  function finishScannerOnboarding() {
+    setShowOnboarding(false);
+    fetch("/api/cr/onboarding-seen", { method: "POST" }).catch(() => undefined);
+  }
+
+  function goToScannerStep(nextStep: number) {
+    const clamped = Math.max(
+      0,
+      Math.min(SCANNER_ONBOARDING_STEPS.length - 1, nextStep)
     );
-    setRecentScans((prev) => [
-      {
-        id: crypto.randomUUID(),
-        regId: v.reg_id ?? "UNKNOWN",
-        name: v.name ?? v.result,
-        result: v.result,
-        at: new Date().toLocaleTimeString(),
-      },
-      ...prev.slice(0, 14),
-    ]);
-  }, []);
+    setOnboardingStep(clamped);
+    if (SCANNER_ONBOARDING_STEPS[clamped]?.pointsTo === "manual") {
+      setManualOpen(true);
+    }
+  }
 
   const verifyPassPayload = useCallback(
     async (payload: { passHash?: string; regId?: string }) => {
       if (processing) return;
       setProcessing(true);
-      const clientScanId = crypto.randomUUID();
+      const clientScanId = safeRandomId();
       const scannedAt = new Date().toISOString();
 
       try {
@@ -290,11 +430,11 @@ export function GateScannerClient({
               }
             }
           }
-          applyVerdict(json.verdict);
+          applyVerdict(json.verdict, clientScanId);
           return;
         }
       } catch {
-        // Offline or > 1.5s latency -> fall back to IndexedDB manifest
+        // Offline or > 2.5s latency -> fall back to IndexedDB manifest
       } finally {
         setProcessing(false);
       }
@@ -308,17 +448,20 @@ export function GateScannerClient({
 
       if (item) {
         if (mode === "INSPECT") {
-          applyVerdict({
-            result: "INSPECT",
-            name: item.name,
-            reg_id: item.regId,
-            program: item.program,
-            semester: item.semester,
-            section: item.section,
-            inside: item.checkedIn,
-            at: item.checkedInAt ?? undefined,
-            offline: true,
-          });
+          applyVerdict(
+            {
+              result: "INSPECT",
+              name: item.name,
+              reg_id: item.regId,
+              program: item.program,
+              semester: item.semester,
+              section: item.section,
+              inside: item.checkedIn,
+              at: item.checkedInAt ?? undefined,
+              offline: true,
+            },
+            clientScanId
+          );
           return;
         }
         if (item.checkedIn) {
@@ -332,13 +475,19 @@ export function GateScannerClient({
             const pending = await listPendingScans();
             setPendingSyncCount(pending.length);
           }
-          applyVerdict({
-            result: "DUPLICATE",
-            name: item.name,
-            reg_id: item.regId,
-            at: item.checkedInAt ?? undefined,
-            offline: true,
-          });
+          applyVerdict(
+            {
+              result: "DUPLICATE",
+              name: item.name,
+              reg_id: item.regId,
+              program: item.program,
+              semester: item.semester,
+              section: item.section,
+              at: item.checkedInAt ?? undefined,
+              offline: true,
+            },
+            clientScanId
+          );
           return;
         }
         await markManifestCheckedIn(item.tokenSha256, scannedAt);
@@ -352,15 +501,18 @@ export function GateScannerClient({
           const pending = await listPendingScans();
           setPendingSyncCount(pending.length);
         }
-        applyVerdict({
-          result: "VALID",
-          name: item.name,
-          reg_id: item.regId,
-          program: item.program,
-          semester: item.semester,
-          section: item.section,
-          offline: true,
-        });
+        applyVerdict(
+          {
+            result: "VALID",
+            name: item.name,
+            reg_id: item.regId,
+            program: item.program,
+            semester: item.semester,
+            section: item.section,
+            offline: true,
+          },
+          clientScanId
+        );
       } else {
         if (payload.passHash && mode === "CHECKIN") {
           await queuePendingScan({
@@ -372,7 +524,7 @@ export function GateScannerClient({
           const pending = await listPendingScans();
           setPendingSyncCount(pending.length);
         }
-        applyVerdict({ result: "INVALID", offline: true });
+        applyVerdict({ result: "INVALID", offline: true }, clientScanId);
       }
     },
     [applyVerdict, mode, processing]
@@ -386,21 +538,76 @@ export function GateScannerClient({
     let stream: MediaStream | null = null;
     let timerId: ReturnType<typeof setTimeout> | null = null;
 
-    async function startCamera() {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
+    async function openCameraStream(): Promise<MediaStream> {
+      if (
+        typeof navigator === "undefined" ||
+        !navigator.mediaDevices ||
+        typeof navigator.mediaDevices.getUserMedia !== "function"
+      ) {
+        const isInsecureOrigin =
+          typeof window !== "undefined" && window.isSecureContext === false;
+        throw new Error(
+          isInsecureOrigin ? "INSECURE_CONTEXT" : "NO_MEDIA_DEVICES"
+        );
+      }
+
+      const attempts: MediaStreamConstraints[] = [
+        {
           video: {
-            facingMode: "environment",
-            width: { ideal: 640 },
-            height: { ideal: 640 },
-            frameRate: { ideal: 10, max: 12 },
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
           },
           audio: false,
-        });
-        if (stopped || !videoRef.current) return;
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+        },
+        {
+          video: { facingMode: "environment" },
+          audio: false,
+        },
+        {
+          video: true,
+          audio: false,
+        },
+      ];
+
+      let lastErr: unknown;
+      for (const constraints of attempts) {
+        try {
+          return await navigator.mediaDevices.getUserMedia(constraints);
+        } catch (err) {
+          lastErr = err;
+          const errName =
+            err && typeof err === "object" && "name" in err
+              ? String((err as { name?: unknown }).name)
+              : "";
+          if (
+            errName === "NotAllowedError" ||
+            errName === "PermissionDeniedError" ||
+            errName === "NotFoundError"
+          ) {
+            throw err;
+          }
+        }
+      }
+      throw lastErr;
+    }
+
+    async function startCamera() {
+      try {
         setCameraError(null);
+        stream = await openCameraStream();
+        if (stopped) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        const video = videoRef.current;
+        if (!video) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        video.srcObject = stream;
+        video.setAttribute("playsinline", "true");
+        await video.play();
 
         const hasNative = "BarcodeDetector" in window;
         const detector = hasNative
@@ -467,10 +674,38 @@ export function GateScannerClient({
         };
 
         timerId = setTimeout(tick, 100);
-      } catch {
-        setCameraError(
-          "Camera permission denied or unavailable. Use manual Reg ID or allow camera access."
-        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        const errName =
+          err && typeof err === "object" && "name" in err
+            ? String((err as { name?: unknown }).name)
+            : "";
+
+        if (msg === "INSECURE_CONTEXT") {
+          setCameraError(
+            "Phone browsers block camera on http:// LAN IPs. Open via HTTPS (Vercel) or use Manual Verification below."
+          );
+        } else if (
+          errName === "NotAllowedError" ||
+          errName === "PermissionDeniedError"
+        ) {
+          setCameraError(
+            "Camera permission denied. Allow camera access in browser site settings or use Manual Verification below."
+          );
+        } else if (errName === "NotFoundError") {
+          setCameraError(
+            "No camera detected on this device. Use Manual Verification (Reg ID or CNIC) below."
+          );
+        } else if (errName === "NotReadableError") {
+          setCameraError(
+            "Camera is already in use by another app or browser tab. Close it and tap Start Camera again."
+          );
+        } else {
+          setCameraError(
+            "Could not start camera on this browser. Allow camera permission or use Manual Verification below."
+          );
+        }
+        setManualOpen(true);
         setCameraActive(false);
       }
     }
@@ -510,61 +745,125 @@ export function GateScannerClient({
     );
   }
 
+  const activeGuideTarget = showOnboarding
+    ? SCANNER_ONBOARDING_STEPS[onboardingStep]?.pointsTo
+    : null;
+
   return (
-    <main className="min-h-[100dvh] bg-[#0a0f1c] text-white flex flex-col lg:grid lg:grid-cols-12">
+    <main className="min-h-[100dvh] overflow-x-clip bg-[#0a0f1c] text-white flex flex-col lg:grid lg:grid-cols-12 pb-8 lg:pb-0">
       {/* Left / Mobile Main Camera Column */}
-      <section className="lg:col-span-7 flex flex-col min-h-[100dvh] lg:min-h-0 p-4 sm:p-6 justify-between gap-4">
-        {/* Top Status Bar */}
-        <header className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-orange-400">
-              {eventTitle}
-            </p>
-            <p className="text-sm font-bold truncate">Gate: {staffName}</p>
+      <section className="relative z-10 isolate bg-[#0a0f1c] lg:col-span-7 flex flex-col p-4 sm:p-6 gap-4">
+        {/* Top Status Bar — full Gate Scanner name visible on mobile */}
+        <header className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-orange-400 truncate">
+                {eventTitle}
+              </p>
+              <p className="text-sm sm:text-base font-extrabold text-white truncate">
+                Gate: {staffName}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowOnboarding(true);
+                  goToScannerStep(0);
+                }}
+                aria-label="Open scanner guide"
+                className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-orange-500/40 bg-orange-500/15 px-2.5 text-xs font-bold text-orange-300 hover:bg-orange-500/25 cursor-pointer"
+              >
+                <Compass className="h-3.5 w-3.5 shrink-0" />
+                <span>Guide</span>
+              </button>
+
+              <LogoutButton
+                redirectTo="/login"
+                label="Sign out"
+                iconOnly
+                className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-300"
+              />
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div
+            className={`flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/90 px-3 py-2 text-xs ${
+              activeGuideTarget === "cache"
+                ? "ring-2 ring-orange-500"
+                : ""
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {online ? (
+                <Wifi className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+              ) : (
+                <CloudOff className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+              )}
+              <span className="font-semibold text-slate-200 truncate">
+                {online ? "Online" : "Offline"} · {manifestCount} cached
+                {lastManifestAt ? ` (${lastManifestAt})` : ""}
+              </span>
+            </div>
             <button
               type="button"
               onClick={() => {
                 refreshManifest();
                 syncOfflineQueue();
               }}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-semibold text-slate-200"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:border-orange-400 px-2.5 py-1 text-[11px] font-bold text-white shrink-0 cursor-pointer"
             >
-              {online ? (
-                <Wifi className="h-3.5 w-3.5 text-emerald-400" />
-              ) : (
-                <CloudOff className="h-3.5 w-3.5 text-amber-400" />
-              )}
-              <span>{manifestCount} cached</span>
               {pendingSyncCount > 0 && (
                 <span className="rounded-full bg-orange-600 px-1.5 py-0.5 text-[10px]">
                   {pendingSyncCount}
                 </span>
               )}
               <RefreshCw
-                className={`h-3 w-3 ${syncing ? "animate-spin" : ""}`}
+                className={`h-3 w-3 ${syncing || refreshingCache ? "animate-spin text-orange-400" : ""}`}
               />
+              <span>{syncing ? "Syncing..." : "Sync Now"}</span>
             </button>
-
-            <LogoutButton
-              redirectTo="/login"
-              label="Sign out"
-              iconOnly
-              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-300"
-            />
           </div>
         </header>
 
+        {showOnboarding && (
+          <ScannerOnboardingGuide
+            step={onboardingStep}
+            onSelectStep={goToScannerStep}
+            onBack={() => goToScannerStep(onboardingStep - 1)}
+            onNext={() => goToScannerStep(onboardingStep + 1)}
+            onFinish={finishScannerOnboarding}
+          />
+        )}
+
+        {syncNotice && (
+          <div
+            role="status"
+            className="rounded-xl border border-emerald-500/40 bg-emerald-950/60 px-3 py-2 text-xs font-semibold text-emerald-200 flex items-center gap-2"
+          >
+            <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+            <span>{syncNotice}</span>
+          </div>
+        )}
+
         {/* Compact Square Camera Viewfinder */}
         <div className="flex items-center justify-center py-1">
-          <div className="relative w-full max-w-[330px] aspect-square rounded-3xl border-2 border-slate-700/80 bg-slate-950 overflow-hidden flex items-center justify-center shadow-2xl">
+          <div
+            className={`relative isolate transform-gpu w-full max-w-[330px] aspect-square rounded-3xl border-2 border-slate-700/80 bg-slate-950 overflow-hidden flex items-center justify-center shadow-2xl ${
+              activeGuideTarget === "camera"
+                ? "ring-2 ring-orange-500 ring-offset-2 ring-offset-[#0a0f1c]"
+                : ""
+            }`}
+          >
             <video
               ref={videoRef}
+              autoPlay
               playsInline
               muted
-              className="h-full w-full object-cover"
+              className={
+                cameraActive ? "block h-full w-full object-cover" : "hidden"
+              }
             />
             <canvas ref={canvasRef} className="hidden" />
 
@@ -577,14 +876,14 @@ export function GateScannerClient({
                   <span className="absolute bottom-0 left-0 h-7 w-7 border-b-4 border-l-4 border-orange-400 rounded-bl-xl" />
                   <span className="absolute bottom-0 right-0 h-7 w-7 border-b-4 border-r-4 border-orange-400 rounded-br-xl" />
                 </div>
-                <span className="pointer-events-none absolute top-3 left-3 z-10 inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/30 bg-slate-950/80 backdrop-blur-md px-2.5 py-1 font-mono-code text-[10px] font-bold text-emerald-300">
+                <span className="pointer-events-none absolute top-3 left-3 z-10 inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-slate-950/90 px-2.5 py-1 font-mono-code text-[10px] font-bold text-emerald-300">
                   <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  LIVE · 10 FPS
+                  LIVE · SCANNING
                 </span>
                 <button
                   type="button"
                   onClick={() => setCameraActive(false)}
-                  className="absolute top-3 right-3 z-10 min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-slate-950/80 backdrop-blur-md px-3 text-xs font-bold text-white cursor-pointer active:scale-[0.97] transition-all"
+                  className="absolute top-3 right-3 z-10 min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-slate-950/90 px-3 text-xs font-bold text-white cursor-pointer active:scale-[0.97] transition-all"
                 >
                   <Pause className="h-3.5 w-3.5 text-orange-400" />
                   Pause
@@ -593,7 +892,7 @@ export function GateScannerClient({
             )}
 
             {!cameraActive && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center space-y-3.5 bg-slate-950/92">
+              <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center space-y-3.5 bg-slate-950">
                 <Camera className="h-10 w-10 text-orange-400" />
                 <div className="space-y-1">
                   <p className="font-bold text-sm sm:text-base">
@@ -665,95 +964,135 @@ export function GateScannerClient({
             ))}
           </div>
 
-          {!strictQrOnly && (
-            <div>
-              {!manualOpen ? (
+          <div
+            className={`rounded-xl ${
+              activeGuideTarget === "manual"
+                ? "ring-2 ring-orange-500 ring-offset-2 ring-offset-[#0a0f1c]"
+                : ""
+            }`}
+          >
+            {!manualOpen ? (
+              <button
+                type="button"
+                onClick={() => setManualOpen(true)}
+                className="min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-900 hover:border-orange-500/60 text-xs font-bold text-slate-100 inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Keyboard className="h-4 w-4 text-orange-400" />
+                Manual Verification (Reg ID or CNIC)
+              </button>
+            ) : (
+              <form onSubmit={handleManualSubmit} className="flex items-center gap-2">
+                <div className="flex-1">
+                  <Input
+                    placeholder="Reg ID (1234) or 13-digit CNIC"
+                    value={manualRegId}
+                    onChange={(e) =>
+                      setManualRegId(e.target.value.toUpperCase())
+                    }
+                    aria-label="Manual Registration ID or CNIC"
+                    className="bg-slate-900 border-slate-700 text-white placeholder:text-slate-400"
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="md"
+                  loading={processing}
+                  disabled={!manualRegId.trim()}
+                >
+                  Verify
+                </Button>
                 <button
                   type="button"
-                  onClick={() => setManualOpen(true)}
-                  className="min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-900 text-xs font-semibold text-slate-200 inline-flex items-center justify-center gap-2"
+                  aria-label="Close manual entry"
+                  onClick={() => setManualOpen(false)}
+                  className="min-h-[48px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-300 cursor-pointer"
                 >
-                  <Keyboard className="h-4 w-4 text-orange-400" />
-                  Manual Reg ID Entry
+                  <X className="h-4 w-4" />
                 </button>
-              ) : (
-                <form onSubmit={handleManualSubmit} className="flex items-center gap-2">
-                  <div className="flex-1">
-                    <Input
-                      placeholder="AWKUM-CS-2026-1234 or 1234"
-                      value={manualRegId}
-                      onChange={(e) =>
-                        setManualRegId(e.target.value.toUpperCase())
-                      }
-                      aria-label="Manual Registration ID"
-                    />
-                  </div>
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="md"
-                    loading={processing}
-                    disabled={!manualRegId.trim()}
-                  >
-                    Verify
-                  </Button>
-                  <button
-                    type="button"
-                    aria-label="Close manual entry"
-                    onClick={() => setManualOpen(false)}
-                    className="min-h-[48px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-300"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </form>
-              )}
-            </div>
-          )}
+              </form>
+            )}
+          </div>
         </div>
       </section>
 
-      {/* Desktop Right Column: Live Recent Scans */}
-      <aside className="hidden lg:flex lg:col-span-5 flex-col border-l border-slate-800 bg-slate-950/60 p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-extrabold flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-orange-400" />
+      {/* Mobile & Desktop Live Recent Gate Verifications */}
+      <aside className="relative z-10 isolate flex flex-col lg:col-span-5 border-t lg:border-t-0 lg:border-l border-slate-800 bg-[#0d1424] p-4 sm:p-6 space-y-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm sm:text-base font-extrabold flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-orange-400 shrink-0" />
             Recent Gate Verifications
           </h2>
-          <span className="font-mono-code text-xs text-slate-400">
-            {recentScans.length} this session
+          <span className="font-mono-code text-xs text-slate-400 shrink-0">
+            {recentScans.length} total
           </span>
         </div>
 
-        <div className="flex-1 overflow-y-auto space-y-2.5">
+        <div className="space-y-2.5 lg:flex-1 lg:overflow-y-auto">
           {recentScans.length === 0 ? (
             <p className="text-xs text-slate-500">
-              Scanned passes will appear here in real time.
+              Scanned passes &amp; synced records will appear here with student and scanner details.
             </p>
           ) : (
-            recentScans.map((s) => (
-              <div
-                key={s.id}
-                className="rounded-2xl border border-slate-800 bg-slate-900/90 p-3.5 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <p className="font-bold text-sm truncate">{s.name}</p>
-                  <p className="font-mono-code text-xs text-slate-400">
-                    {s.regId} · {s.at}
-                  </p>
-                </div>
-                <span
-                  className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono-code text-[11px] font-bold ${
-                    s.result === "VALID"
-                      ? "bg-emerald-500/20 text-emerald-300"
-                      : s.result === "DUPLICATE"
-                        ? "bg-rose-500/20 text-rose-300"
-                        : "bg-amber-500/20 text-amber-300"
-                  }`}
+            <>
+              {recentScans.slice(0, scansVisible).map((s) => (
+                <div
+                  key={s.id}
+                  className="rounded-2xl border border-slate-800 bg-slate-900/95 p-3.5 space-y-1.5 text-xs"
                 >
-                  {s.result}
-                </span>
-              </div>
-            ))
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-bold text-sm text-white truncate">
+                      {s.name}
+                    </p>
+                    <span
+                      className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono-code text-[10px] font-bold ${
+                        s.result === "VALID"
+                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                          : s.result === "DUPLICATE"
+                            ? "bg-rose-500/20 text-rose-300 border border-rose-500/30"
+                            : s.result === "INSPECT"
+                              ? "bg-slate-700 text-slate-200 border border-slate-600"
+                              : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                      }`}
+                    >
+                      {s.result}
+                    </span>
+                  </div>
+                  <p className="font-mono-code text-[11px] text-orange-300">
+                    {s.regId}
+                    {s.classLabel ? ` · ${s.classLabel}` : ""}
+                  </p>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                    <span className="truncate">
+                      Gate: <strong className="text-slate-200">{s.scannerName ?? staffName}</strong>
+                    </span>
+                    <span className="shrink-0 font-mono-code">
+                      {s.at} · {s.synced === false ? "Pending sync" : "Synced"}
+                    </span>
+                  </div>
+                </div>
+              ))}
+              {recentScans.length > scansVisible && (
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setScansVisible((v) => v + 8)}
+                    className="min-h-[38px] flex-1 rounded-xl bg-orange-600 hover:bg-orange-500 px-3 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Load {Math.min(8, recentScans.length - scansVisible)} More
+                  </button>
+                  {recentScans.length - scansVisible > 8 && (
+                    <button
+                      type="button"
+                      onClick={() => setScansVisible(recentScans.length)}
+                      className="min-h-[38px] rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-semibold text-slate-200 cursor-pointer"
+                    >
+                      All ({recentScans.length})
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
           )}
         </div>
       </aside>
@@ -808,8 +1147,12 @@ export function GateScannerClient({
                   {verdict.reg_id}
                   {verdict.program ? ` · ${verdict.program.toUpperCase()}` : ""}
                   {verdict.semester ? ` Sem ${verdict.semester}` : ""}
+                  {verdict.section ? ` (${verdict.section})` : ""}
                 </p>
               )}
+              <p className="text-xs font-semibold text-white/85">
+                Verified by Gate: {staffName}
+              </p>
               {verdict.result === "DUPLICATE" && verdict.at && (
                 <p className="text-sm font-semibold text-white/90 pt-1">
                   Already checked in at{" "}

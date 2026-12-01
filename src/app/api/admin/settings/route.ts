@@ -54,7 +54,7 @@ const payloadSchema = z.discriminatedUnion("action", [
 ]);
 
 export async function POST(request: NextRequest) {
-  const auth = await requireAdminApi();
+  const auth = await requireAdminApi({ superAdminOnly: true });
   if (!auth.ok) return auth.response;
 
   const body = await request.json().catch(() => null);

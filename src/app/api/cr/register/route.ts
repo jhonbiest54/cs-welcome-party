@@ -177,7 +177,7 @@ export async function POST(request: NextRequest) {
     const { data: settings, error: settingsErr } = await admin
       .from("event_settings")
       .select(
-        "fee_amount, cash_submissions_open, registration_deadline, max_seats, id_prefix"
+        "fee_amount, registration_open, cash_submissions_open, registration_deadline, max_seats, id_prefix"
       )
       .eq("id", 1)
       .single();
@@ -186,6 +186,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Event configuration unavailable." },
         { status: 500 }
+      );
+    }
+
+    if (!settings.registration_open) {
+      return NextResponse.json(
+        { error: "New registrations are closed during the event." },
+        { status: 403 }
       );
     }
 
@@ -272,6 +279,7 @@ export async function POST(request: NextRequest) {
     const ipHash = hashClientIp(request.headers.get("x-forwarded-for"));
     const prefix = settings.id_prefix || "AWKUM-CS-2026";
 
+    let createdId: string | null = null;
     let createdRegId: string | null = null;
     for (let attempt = 0; attempt < 10; attempt++) {
       const candidateId = generateRegId(prefix, attempt >= 6);
@@ -313,10 +321,11 @@ export async function POST(request: NextRequest) {
           ip_hash: ipHash,
           status: "pending",
         })
-        .select("reg_id")
+        .select("id, reg_id")
         .single();
 
       if (!insertErr && inserted) {
+        createdId = inserted.id;
         createdRegId = inserted.reg_id;
         break;
       }
@@ -361,6 +370,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         ok: true,
+        id: createdId,
         regId: createdRegId,
         stats,
       },

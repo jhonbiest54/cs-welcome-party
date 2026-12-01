@@ -1,15 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   CheckSquare,
+  Download,
   Search,
   Square,
 } from "lucide-react";
-import { Button, Card, useToast } from "@/components/ui";
+import { Button, Card, LoadMoreControls, useToast } from "@/components/ui";
 import type { PayMethod, ProgramType, RegStatus } from "@/types/database";
 
 export interface RegistrationListItem {
@@ -28,6 +29,7 @@ export interface RegistrationListItem {
   status: RegStatus;
   collected_by_staff_id: string | null;
   collector_name: string | null;
+  payment_verified: boolean;
   created_at: string;
 }
 
@@ -55,6 +57,7 @@ export function RegistrationsManager({
   const [crFilter, setCrFilter] = useState<string>("all");
   const [dupOnly, setDupOnly] = useState(false);
   const [query, setQuery] = useState("");
+  const [visibleCount, setVisibleCount] = useState(8);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [batchProgress, setBatchProgress] = useState<{
     done: number;
@@ -82,10 +85,20 @@ export function RegistrationsManager({
   const approvableIds = useMemo(
     () =>
       filtered
-        .filter((r) => r.status !== "approved")
+        .filter((r) => r.status !== "approved" && r.payment_verified)
         .map((r) => r.id),
     [filtered]
   );
+
+  const PAGE_STEP = 8;
+  const paginated = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount]
+  );
+
+  useEffect(() => {
+    setVisibleCount(PAGE_STEP);
+  }, [statusFilter, methodFilter, crFilter, dupOnly, query]);
 
   function toggleOne(id: string) {
     setSelectedIds((prev) =>
@@ -151,19 +164,29 @@ export function RegistrationsManager({
           </p>
         </div>
 
-        {selectedIds.length > 0 && (
-          <Button
-            type="button"
-            variant="primary"
-            size="md"
-            loading={batchProgress !== null}
-            onClick={handleBatchApprove}
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href="/api/admin/passes/zip"
+            className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-orange-300 bg-orange-50 hover:bg-orange-100 px-3.5 text-xs sm:text-sm font-bold text-orange-800 transition-all active:scale-[0.97]"
           >
-            {batchProgress
-              ? `Approving ${batchProgress.done}/${batchProgress.total}...`
-              : `Batch Approve (${selectedIds.length})`}
-          </Button>
-        )}
+            <Download className="h-4 w-4" />
+            Download Approved (ZIP)
+          </a>
+
+          {selectedIds.length > 0 && (
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              loading={batchProgress !== null}
+              onClick={handleBatchApprove}
+            >
+              {batchProgress
+                ? `Approving ${batchProgress.done}/${batchProgress.total}...`
+                : `Batch Approve (${selectedIds.length})`}
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Progress Bar */}
@@ -272,8 +295,8 @@ export function RegistrationsManager({
 
       {/* Mobile Stacked Cards */}
       <div className="md:hidden space-y-3">
-        {filtered.map((r) => {
-          const canSelect = r.status !== "approved" && Boolean(r.photo_path);
+        {paginated.map((r) => {
+          const canSelect = r.status !== "approved" && r.payment_verified;
           const isChecked = selectedIds.includes(r.id);
           return (
             <Card key={r.id} className="p-4 space-y-3">
@@ -317,6 +340,11 @@ export function RegistrationsManager({
                     CR: {r.collector_name}
                   </span>
                 )}
+                {!r.payment_verified && r.status !== "approved" && (
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-rose-100 border border-rose-200 px-2 py-1 font-bold text-rose-800">
+                    Payment Not Verified
+                  </span>
+                )}
                 {r.duplicate_warning && (
                   <span className="inline-flex items-center gap-1 rounded-lg bg-rose-100 px-2 py-1 font-semibold text-rose-800">
                     <AlertTriangle className="h-3 w-3" /> Duplicate
@@ -351,8 +379,8 @@ export function RegistrationsManager({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#ede4d8]">
-              {filtered.map((r) => {
-                const canSelect = r.status !== "approved";
+              {paginated.map((r) => {
+                const canSelect = r.status !== "approved" && r.payment_verified;
                 const isChecked = selectedIds.includes(r.id);
                 return (
                   <tr key={r.id} className="hover:bg-[#faf8f5]/70">
@@ -388,6 +416,11 @@ export function RegistrationsManager({
                     </td>
                     <td className="py-3 px-4">
                       <div className="flex flex-wrap gap-1.5">
+                        {!r.payment_verified && r.status !== "approved" && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 border border-rose-200 px-2 py-0.5 text-[11px] font-bold text-rose-800">
+                            Payment Not Verified
+                          </span>
+                        )}
                         {r.duplicate_warning && (
                           <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-800">
                             <AlertTriangle className="h-3 w-3" /> Duplicate
@@ -417,6 +450,14 @@ export function RegistrationsManager({
           </table>
         </div>
       </Card>
+
+      <LoadMoreControls
+        totalItems={filtered.length}
+        visibleCount={visibleCount}
+        step={PAGE_STEP}
+        onLoadMore={() => setVisibleCount((v) => v + PAGE_STEP)}
+        onShowAll={() => setVisibleCount(filtered.length)}
+      />
     </div>
   );
 }

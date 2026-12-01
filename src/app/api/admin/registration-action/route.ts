@@ -80,6 +80,13 @@ export async function POST(request: NextRequest) {
   }
 
   if (data.action === "override_fee") {
+    if (auth.profile.role !== "super_admin") {
+      return NextResponse.json(
+        { error: "Only Super Admin can override registration fees." },
+        { status: 403 }
+      );
+    }
+
     const { data: current } = await admin
       .from("registrations")
       .select("amount")

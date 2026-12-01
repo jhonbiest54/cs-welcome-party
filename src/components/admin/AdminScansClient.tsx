@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Download, QrCode, RefreshCw, Users } from "lucide-react";
-import { Button, Card } from "@/components/ui";
+import { Button, Card, LoadMoreControls } from "@/components/ui";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export interface ScanLogViewItem {
@@ -43,6 +43,9 @@ export function AdminScansClient({
   const router = useRouter();
   const [liveConnected, setLiveConnected] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(8);
+  const PAGE_STEP = 8;
+  const paginatedScans = initialScans.slice(0, visibleCount);
 
   function handleRefresh() {
     setRefreshing(true);
@@ -166,7 +169,7 @@ export function AdminScansClient({
 
       <Card className="overflow-hidden">
         <div className="divide-y divide-[#ede4d8]">
-          {initialScans.map((s) => (
+          {paginatedScans.map((s) => (
             <div
               key={s.id}
               className="p-4 flex flex-wrap items-center justify-between gap-3 text-sm"
@@ -205,6 +208,17 @@ export function AdminScansClient({
             </div>
           )}
         </div>
+        {initialScans.length > PAGE_STEP && (
+          <div className="px-4 pb-4">
+            <LoadMoreControls
+              totalItems={initialScans.length}
+              visibleCount={visibleCount}
+              step={PAGE_STEP}
+              onLoadMore={() => setVisibleCount((v) => v + PAGE_STEP)}
+              onShowAll={() => setVisibleCount(initialScans.length)}
+            />
+          </div>
+        )}
       </Card>
     </div>
   );

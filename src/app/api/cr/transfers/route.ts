@@ -18,6 +18,7 @@ const createTransferSchema = z
         message: "Invalid receipt upload reference",
       }),
     notes: z.string().trim().max(300).optional().nullable(),
+    selectedRegistrationIds: z.array(z.string().uuid()).optional(),
   })
   .superRefine((val, ctx) => {
     if (val.transferMethod !== "cash") {
@@ -92,7 +93,32 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (parsed.data.amount > remaining) {
+  let effectiveAmount = parsed.data.amount;
+  let finalNotes = parsed.data.notes?.trim() || "";
+
+  if (parsed.data.selectedRegistrationIds && parsed.data.selectedRegistrationIds.length > 0) {
+    const uniqueIds = Array.from(new Set(parsed.data.selectedRegistrationIds));
+    const { data: selectedRegs } = await admin
+      .from("registrations")
+      .select("id, reg_id, amount, status")
+      .eq("collected_by_staff_id", session.userId)
+      .in("id", uniqueIds);
+
+    const validPending = (selectedRegs ?? []).filter((r) => r.status === "pending");
+    if (validPending.length !== uniqueIds.length) {
+      return NextResponse.json(
+        { error: "One or more selected students are no longer pending." },
+        { status: 400 }
+      );
+    }
+
+    effectiveAmount = validPending.reduce((sum, r) => sum + (r.amount || 0), 0);
+    const regCodes = validPending.map((r) => r.reg_id).join(", ");
+    const tag = `[Students: ${regCodes}]`;
+    finalNotes = finalNotes ? `${finalNotes} ${tag}` : tag;
+  }
+
+  if (effectiveAmount <= 0 || effectiveAmount > remaining) {
     return NextResponse.json(
       {
         error: `Amount exceeds remaining balance (${remaining.toLocaleString()} PKR).`,
@@ -110,11 +136,11 @@ export async function POST(request: NextRequest) {
     .from("cr_transfers")
     .insert({
       cr_staff_id: session.userId,
-      amount: parsed.data.amount,
+      amount: effectiveAmount,
       transfer_method: parsed.data.transferMethod,
       trx_id: cleanTrx,
       receipt_path: parsed.data.receiptPath ?? null,
-      notes: parsed.data.notes?.trim() || null,
+      notes: finalNotes || null,
       status: "pending",
     })
     .select("*")
@@ -127,7 +153,15 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  return NextResponse.json({ ok: true, transfer: inserted }, { status: 201 });
+  let receiptUrl: string | null = null;
+  if (inserted.receipt_path) {
+    const { data: signed } = await admin.storage
+      .from("receipts")
+      .createSignedUrl(inserted.receipt_path, 300);
+    receiptUrl = signed?.signedUrl ?? null;
+  }
+
+  return NextResponse.json({ ok: true, transfer: inserted, receiptUrl }, { status: 201 });
 }
 
 const patchCashReceiptSchema = z.object({
@@ -200,5 +234,12 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
-  return NextResponse.json({ ok: true });
+  const { data: signed } = await admin.storage
+    .from("receipts")
+    .createSignedUrl(parsed.data.receiptPath, 300);
+
+  return NextResponse.json({
+    ok: true,
+    receiptUrl: signed?.signedUrl ?? null,
+  });
 }

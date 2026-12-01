@@ -4,7 +4,7 @@ import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
 import { issueOrRegeneratePassForRegistration } from "@/lib/pass/renderer";
 
 export async function POST() {
-  const auth = await requireAdminApi();
+  const auth = await requireAdminApi({ superAdminOnly: true });
   if (!auth.ok) return auth.response;
 
   const admin = createSupabaseAdminClient();

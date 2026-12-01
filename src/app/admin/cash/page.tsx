@@ -1,3 +1,4 @@
+import { requireStaffPage } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
   CashHandoverClient,
@@ -8,6 +9,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function AdminCashPage() {
+  const profile = await requireStaffPage(["admin", "super_admin"]);
   const admin = createSupabaseAdminClient();
 
   const [
@@ -57,15 +59,22 @@ export default async function AdminCashPage() {
     const approvedTotal = entries
       .filter((r) => r.status === "approved")
       .reduce((acc, r) => acc + r.amount, 0);
-    const handedOver = Math.max(
-      (handovers ?? [])
-        .filter((h) => h.cr_gr_staff_id === cr.user_id)
-        .reduce((acc, h) => acc + h.amount, 0),
-      approvedTotal
-    );
+    const handedOver = (crTransfers ?? [])
+      .filter((t) => t.cr_staff_id === cr.user_id && t.status === "approved")
+      .reduce((acc, t) => acc + t.amount, 0);
+    const availableCredit = Math.max(0, handedOver - approvedTotal);
     const photoReadyPendingIds = entries
       .filter((r) => r.status === "pending")
       .map((r) => r.id);
+
+    const pendingTransfers = (crTransfers ?? [])
+      .filter((t) => t.cr_staff_id === cr.user_id && t.status === "pending")
+      .map((t) => ({
+        id: t.id,
+        amount: t.amount,
+        transferMethod: t.transfer_method,
+        trxId: t.trx_id,
+      }));
 
     return {
       userId: cr.user_id,
@@ -76,7 +85,9 @@ export default async function AdminCashPage() {
       photoReadyPendingIds,
       collected,
       handedOver,
+      availableCredit,
       outstanding: Math.max(0, collected - handedOver),
+      pendingTransfers,
     };
   });
 
@@ -134,6 +145,7 @@ export default async function AdminCashPage() {
       recentHandovers={recentHandovers}
       transfers={transfers}
       initialCrPassesEnabled={settings?.cr_passes_enabled ?? false}
+      isSuperAdmin={profile.role === "super_admin"}
     />
   );
 }

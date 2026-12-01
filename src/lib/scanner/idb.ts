@@ -2,6 +2,7 @@ export interface ManifestItem {
   tokenSha256: string;
   regId: string;
   name: string;
+  cnic?: string | null;
   program: string;
   semester: number;
   section: string;
@@ -85,6 +86,7 @@ export async function lookupManifestByRegId(
   regId: string
 ): Promise<ManifestItem | null> {
   const clean = regId.trim().toUpperCase();
+  const digitsOnly = regId.replace(/\D/g, "");
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction("manifest", "readonly");
@@ -92,11 +94,18 @@ export async function lookupManifestByRegId(
     req.onsuccess = () => {
       const items = (req.result as ManifestItem[]) ?? [];
       resolve(
-        items.find(
-          (it) =>
+        items.find((it) => {
+          if (
             it.regId.toUpperCase() === clean ||
             (/^\d{4,6}$/.test(clean) && it.regId.toUpperCase().endsWith(`-${clean}`))
-        ) ?? null
+          ) {
+            return true;
+          }
+          if (digitsOnly.length === 13 && it.cnic) {
+            return it.cnic.replace(/\D/g, "") === digitsOnly;
+          }
+          return false;
+        }) ?? null
       );
     };
     req.onerror = () => reject(req.error);

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
 import { revalidateAdminAndCrPaths } from "@/lib/admin/sync-cr-handover";
+import { issueOrRegeneratePassForRegistration } from "@/lib/pass/renderer";
 
 const reviewTransferSchema = z.object({
   transferId: z.string().uuid(),
@@ -106,7 +107,7 @@ export async function POST(request: NextRequest) {
           .eq("status", "approved"),
         admin
           .from("registrations")
-          .select("id, amount")
+          .select("id, reg_id, amount")
           .eq("collected_by_staff_id", existing.cr_staff_id)
           .eq("status", "pending")
           .order("created_at", { ascending: true }),
@@ -122,24 +123,48 @@ export async function POST(request: NextRequest) {
     );
     let availableCredit = Math.max(0, totalHandedOver - alreadyApprovedTotal);
 
+    // Prioritize specific students tagged in [Students: REG-01, REG-02] if present
+    const taggedMatch = existing.notes?.match(/\[Students:\s*([^\]]+)\]/i);
+    const taggedRegIds = new Set(
+      (taggedMatch?.[1] ?? "")
+        .split(",")
+        .map((s: string) => s.trim())
+        .filter(Boolean)
+    );
+
+    const orderedPending = [...(pendingRegs ?? [])].sort((a, b) => {
+      const aTagged = taggedRegIds.has(a.reg_id) ? 0 : 1;
+      const bTagged = taggedRegIds.has(b.reg_id) ? 0 : 1;
+      return aTagged - bTagged;
+    });
+
     const idsToApprove: string[] = [];
-    for (const r of pendingRegs ?? []) {
+    for (const r of orderedPending) {
       if (r.amount <= availableCredit) {
         idsToApprove.push(r.id);
         availableCredit -= r.amount;
       }
     }
 
-    if (idsToApprove.length > 0) {
-      await admin
-        .from("registrations")
-        .update({
-          status: "approved",
-          verified_by: auth.userId,
-          verified_at: now,
-        })
-        .in("id", idsToApprove);
-      approvedStudentsCount = idsToApprove.length;
+    for (const id of idsToApprove) {
+      try {
+        await issueOrRegeneratePassForRegistration({
+          registrationId: id,
+          adminUserId: auth.userId,
+        });
+        approvedStudentsCount += 1;
+      } catch {
+        // Fallback: approve row even if card render hit transient storage error
+        await admin
+          .from("registrations")
+          .update({
+            status: "approved",
+            verified_by: auth.userId,
+            verified_at: now,
+          })
+          .eq("id", id);
+        approvedStudentsCount += 1;
+      }
     }
   }
 

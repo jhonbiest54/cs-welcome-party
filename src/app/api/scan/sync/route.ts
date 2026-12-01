@@ -31,7 +31,16 @@ export async function POST(request: NextRequest) {
   }
 
   const admin = createSupabaseAdminClient();
-  const results: Array<{ clientScanId: string; result: string }> = [];
+  const results: Array<{
+    clientScanId: string;
+    result: string;
+    name?: string;
+    reg_id?: string;
+    program?: string;
+    semester?: number;
+    section?: string;
+    at?: string;
+  }> = [];
 
   for (const item of parsed.data.scans) {
     const { data: verdictRaw, error } = await admin.rpc("verify_pass", {
@@ -45,10 +54,25 @@ export async function POST(request: NextRequest) {
     if (error || !verdictRaw) {
       results.push({ clientScanId: item.clientScanId, result: "ERROR" });
     } else {
-      const r = String(
-        (verdictRaw as { result?: string }).result ?? "UNKNOWN"
-      );
-      results.push({ clientScanId: item.clientScanId, result: r });
+      const v = verdictRaw as {
+        result?: string;
+        name?: string;
+        reg_id?: string;
+        program?: string;
+        semester?: number;
+        section?: string;
+        at?: string;
+      };
+      results.push({
+        clientScanId: item.clientScanId,
+        result: String(v.result ?? "UNKNOWN"),
+        name: v.name,
+        reg_id: v.reg_id,
+        program: v.program,
+        semester: v.semester,
+        section: v.section,
+        at: v.at ?? item.scannedAt,
+      });
     }
   }
 

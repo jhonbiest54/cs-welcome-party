@@ -2,9 +2,18 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { m } from "framer-motion";
-import { CheckCircle2, KeyRound, UserCheck, UserPlus, XCircle } from "lucide-react";
-import { Button, Card, Input, Modal, Select, useToast } from "@/components/ui";
+import {
+  CheckCircle2,
+  Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
+  UserCheck,
+  UserPlus,
+  XCircle,
+} from "lucide-react";
+import { Button, Card, Input, LoadMoreControls, Modal, Select, useToast } from "@/components/ui";
+import { copyToClipboard } from "@/components/ui/motion-kit";
 import type { Database } from "@/types/database";
 
 type StaffProfileRow = Database["public"]["Tables"]["staff_profiles"]["Row"];
@@ -13,11 +22,13 @@ type AllowlistRow = Database["public"]["Tables"]["staff_allowlist"]["Row"];
 export function StaffManagerClient({
   staffList,
   allowlist,
+  crPasswords = {},
   currentUserId,
   isSuperAdmin,
 }: {
   staffList: StaffProfileRow[];
   allowlist: AllowlistRow[];
+  crPasswords?: Record<string, string>;
   currentUserId: string;
   isSuperAdmin: boolean;
 }) {
@@ -33,7 +44,8 @@ export function StaffManagerClient({
 
   // Allowlist form
   const [alEmail, setAlEmail] = useState("");
-  const [alPassword, setAlPassword] = useState("AwkumCS@2026");
+  const [alPhone, setAlPhone] = useState("");
+  const [alPassword, setAlPassword] = useState("Awkum123");
   const [alName, setAlName] = useState("");
   const alRole = "cr" as const;
   const [alProgram, setAlProgram] = useState<"bscs" | "bsai" | "bsse" | "bscys">("bscs");
@@ -42,12 +54,22 @@ export function StaffManagerClient({
   const [addingAllow, setAddingAllow] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  // Super-Admin-only password reset modal
+  // Super-Admin-only password reveal & reset modal
   const [pwTarget, setPwTarget] = useState<StaffProfileRow | null>(null);
   const [pwValue, setPwValue] = useState("");
   const [savingPw, setSavingPw] = useState(false);
+  const [revealedPwMap, setRevealedPwMap] = useState<Record<string, boolean>>({});
+  const [localPasswords, setLocalPasswords] = useState<Record<string, string>>({});
+
+  const mergedPasswords: Record<string, string> = {
+    ...crPasswords,
+    ...localPasswords,
+  };
 
   const [activeTab, setActiveTab] = useState<"cr" | "allowlist" | "staff">("cr");
+  const [crVisible, setCrVisible] = useState(8);
+  const [allowVisible, setAllowVisible] = useState(8);
+  const PAGE_STEP = 8;
 
   const crApplicants = staffList.filter(
     (s) => s.role === "cr" || s.role === "gr"
@@ -60,7 +82,7 @@ export function StaffManagerClient({
     payload: Record<string, unknown>,
     successMsg: string,
     key?: string
-  ) {
+  ): Promise<{ ok: boolean; userId?: string }> {
     if (key) setBusyKey(key);
     try {
       const res = await fetch("/api/admin/staff", {
@@ -69,15 +91,15 @@ export function StaffManagerClient({
         body: JSON.stringify(payload),
       });
       const json = (await res.json().catch(() => null)) as
-        | { ok?: boolean; error?: string }
+        | { ok?: boolean; userId?: string; error?: string }
         | null;
       if (!res.ok || !json?.ok) {
         pushToast(json?.error ?? "Staff operation failed.", "error");
-        return false;
+        return { ok: false };
       }
       pushToast(successMsg, "success");
       router.refresh();
-      return true;
+      return { ok: true, userId: json.userId };
     } finally {
       if (key) setBusyKey(null);
     }
@@ -87,7 +109,7 @@ export function StaffManagerClient({
     e.preventDefault();
     setCreating(true);
     try {
-      const ok = await postStaff(
+      const res = await postStaff(
         {
           action: "create_staff",
           email: newEmail,
@@ -97,7 +119,10 @@ export function StaffManagerClient({
         },
         `${newRole.toUpperCase()} account created for ${newEmail}.`
       );
-      if (ok) {
+      if (res.ok) {
+        if (res.userId) {
+          setLocalPasswords((prev) => ({ ...prev, [res.userId!]: newPassword }));
+        }
         setNewEmail("");
         setNewName("");
         setNewPassword("");
@@ -111,10 +136,11 @@ export function StaffManagerClient({
     e.preventDefault();
     setAddingAllow(true);
     try {
-      const ok = await postStaff(
+      const res = await postStaff(
         {
           action: "add_allowlist",
           email: alEmail,
+          phone: alPhone,
           password: alPassword,
           fullName: alName,
           role: alRole,
@@ -124,10 +150,14 @@ export function StaffManagerClient({
         },
         `CR account created & allowlisted for ${alEmail}.`
       );
-      if (ok) {
+      if (res.ok) {
+        if (res.userId) {
+          setLocalPasswords((prev) => ({ ...prev, [res.userId!]: alPassword }));
+        }
         setAlEmail("");
+        setAlPhone("");
         setAlName("");
-        setAlPassword("AwkumCS@2026");
+        setAlPassword("Awkum123");
       }
     } finally {
       setAddingAllow(false);
@@ -150,9 +180,21 @@ export function StaffManagerClient({
         <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#e7dfd4] bg-white p-1.5 shadow-xs">
           {(
             [
-              { id: "cr", label: `CR Accounts (${crApplicants.length})` },
-              { id: "allowlist", label: `CR Allowlist (${allowlist.length})` },
-              { id: "staff", label: `Staff & Scanners (${coreStaff.length})` },
+              {
+                id: "cr",
+                shortLabel: `CRs (${crApplicants.length})`,
+                label: `CR Accounts (${crApplicants.length})`,
+              },
+              {
+                id: "allowlist",
+                shortLabel: `Allow (${allowlist.length})`,
+                label: `CR Allowlist (${allowlist.length})`,
+              },
+              {
+                id: "staff",
+                shortLabel: `Staff (${coreStaff.length})`,
+                label: `Staff & Scanners (${coreStaff.length})`,
+              },
             ] as const
           ).map((t) => {
             const active = activeTab === t.id;
@@ -161,20 +203,14 @@ export function StaffManagerClient({
                 key={t.id}
                 type="button"
                 onClick={() => setActiveTab(t.id)}
-                className={`relative min-h-[44px] rounded-xl text-[11px] sm:text-sm font-bold transition-colors active:scale-[0.97] cursor-pointer ${
-                  active ? "text-white" : "text-slate-600 hover:bg-slate-50"
+                className={`min-h-[42px] rounded-xl px-2 text-xs sm:text-sm font-bold transition-colors active:scale-[0.97] cursor-pointer ${
+                  active
+                    ? "bg-orange-600 text-white shadow-sm"
+                    : "text-slate-600 hover:bg-slate-50"
                 }`}
               >
-                {active && (
-                  <m.span
-                    layoutId="staff-tab-pill"
-                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-xl bg-orange-600 shadow-sm"
-                  />
-                )}
-                <span className="relative z-10 px-2 truncate block">
-                  {t.label}
-                </span>
+                <span className="sm:hidden truncate block">{t.shortLabel}</span>
+                <span className="hidden sm:block truncate">{t.label}</span>
               </button>
             );
           })}
@@ -188,11 +224,11 @@ export function StaffManagerClient({
           <UserCheck className="h-4 w-4 text-orange-600" />
           CR Onboarding &amp; Accounts ({crApplicants.length})
         </h2>
-        <div className="space-y-3">
-          {crApplicants.map((cr) => (
+        <div className="space-y-3 isolate">
+          {crApplicants.slice(0, crVisible).map((cr) => (
             <div
               key={cr.user_id}
-              className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              className="relative rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
               <div className="min-w-0">
                 <p className="font-bold text-slate-900">
@@ -211,6 +247,65 @@ export function StaffManagerClient({
                   Active: {cr.active ? "YES" : "NO"}
                   {cr.own_registration_id ? ` · Own Reg: ${cr.own_registration_id}` : ""}
                 </p>
+                {isSuperAdmin && (
+                  <div className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-[#e7dfd4] bg-white px-2.5 py-1 text-[11px]">
+                    <span className="font-semibold text-slate-500">Pass:</span>
+                    {mergedPasswords[cr.user_id] ? (
+                      <>
+                        <span className="font-mono-code font-bold text-slate-900">
+                          {revealedPwMap[cr.user_id]
+                            ? mergedPasswords[cr.user_id]
+                            : "••••••••"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRevealedPwMap((prev) => ({
+                              ...prev,
+                              [cr.user_id]: !prev[cr.user_id],
+                            }))
+                          }
+                          aria-label={
+                            revealedPwMap[cr.user_id]
+                              ? "Hide password"
+                              : "Show password"
+                          }
+                          className="p-0.5 text-slate-500 hover:text-orange-700 cursor-pointer"
+                        >
+                          {revealedPwMap[cr.user_id] ? (
+                            <EyeOff className="h-3.5 w-3.5" />
+                          ) : (
+                            <Eye className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ok = await copyToClipboard(
+                              mergedPasswords[cr.user_id]
+                            );
+                            if (ok) pushToast("CR password copied", "success");
+                          }}
+                          aria-label="Copy CR password"
+                          className="p-0.5 text-slate-500 hover:text-orange-700 cursor-pointer"
+                        >
+                          <Copy className="h-3 w-3" />
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPwTarget(cr);
+                          setPwValue("");
+                        }}
+                        className="font-semibold text-orange-700 hover:underline cursor-pointer"
+                      >
+                        Not synced · Set now
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-wrap gap-2 shrink-0">
@@ -352,6 +447,13 @@ export function StaffManagerClient({
           {crApplicants.length === 0 && (
             <p className="text-xs text-slate-500">No CR accounts yet.</p>
           )}
+          <LoadMoreControls
+            totalItems={crApplicants.length}
+            visibleCount={crVisible}
+            step={PAGE_STEP}
+            onLoadMore={() => setCrVisible((v) => v + PAGE_STEP)}
+            onShowAll={() => setCrVisible(crApplicants.length)}
+          />
         </div>
       </Card>
       )}
@@ -378,7 +480,7 @@ export function StaffManagerClient({
               onChange={(e) => setNewEmail(e.target.value)}
               required
             />
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input
                 label="Password"
                 type="password"
@@ -406,20 +508,75 @@ export function StaffManagerClient({
             </Button>
           </form>
 
-          <div className="pt-3 border-t border-[#ede4d8] space-y-2">
+          <div className="pt-3 border-t border-[#ede4d8] space-y-2.5">
             {coreStaff.map((s) => (
               <div
                 key={s.user_id}
-                className="flex items-center justify-between gap-2 text-xs py-1.5"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3 text-xs"
               >
-                <div>
-                  <p className="font-bold text-slate-900">
+                <div className="min-w-0 space-y-1">
+                  <p className="font-bold text-slate-900 truncate">
                     {s.full_name} ({s.role.toUpperCase()})
                   </p>
-                  <p className="text-slate-500">{s.email}</p>
+                  <p className="text-slate-500 truncate">{s.email}</p>
+                  {isSuperAdmin && s.user_id !== currentUserId && (
+                    <div className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-[#e7dfd4] bg-white px-2 py-0.5 text-[11px]">
+                      <span className="font-semibold text-slate-500">Pass:</span>
+                      {mergedPasswords[s.user_id] ? (
+                        <>
+                          <span className="font-mono-code font-bold text-slate-900">
+                            {revealedPwMap[`st-${s.user_id}`]
+                              ? mergedPasswords[s.user_id]
+                              : "••••••••"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRevealedPwMap((prev) => ({
+                                ...prev,
+                                [`st-${s.user_id}`]: !prev[`st-${s.user_id}`],
+                              }))
+                            }
+                            aria-label="Toggle password visibility"
+                            className="p-0.5 text-slate-500 hover:text-orange-700 cursor-pointer"
+                          >
+                            {revealedPwMap[`st-${s.user_id}`] ? (
+                              <EyeOff className="h-3 w-3" />
+                            ) : (
+                              <Eye className="h-3 w-3" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const ok = await copyToClipboard(
+                                mergedPasswords[s.user_id]
+                              );
+                              if (ok) pushToast("Staff password copied", "success");
+                            }}
+                            aria-label="Copy password"
+                            className="p-0.5 text-slate-500 hover:text-orange-700 cursor-pointer"
+                          >
+                            <Copy className="h-3 w-3" />
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPwTarget(s);
+                            setPwValue("");
+                          }}
+                          className="font-semibold text-orange-700 hover:underline cursor-pointer"
+                        >
+                          Not synced · Set now
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
                 {s.user_id !== currentUserId && (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     <Button
                       type="button"
                       size="sm"
@@ -466,12 +623,23 @@ export function StaffManagerClient({
             CR Email Allowlist
           </h2>
           <form onSubmit={handleAddAllowlist} className="space-y-3">
-            <Input
-              label="Full Name"
-              value={alName}
-              onChange={(e) => setAlName(e.target.value)}
-              required
-            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Full Name"
+                value={alName}
+                onChange={(e) => setAlName(e.target.value)}
+                required
+              />
+              <Input
+                label="Mobile Number"
+                type="tel"
+                inputMode="tel"
+                placeholder="03001234567"
+                value={alPhone}
+                onChange={(e) => setAlPhone(e.target.value)}
+                required
+              />
+            </div>
             <Input
               label="Email"
               type="email"
@@ -480,12 +648,12 @@ export function StaffManagerClient({
               required
             />
             <Input
-              label="Initial Password (Min 8 chars)"
+              label="Initial Password (Default: Awkum123)"
               type="text"
               minLength={8}
               value={alPassword}
               onChange={(e) => setAlPassword(e.target.value)}
-              placeholder="e.g. AwkumCS@2026"
+              placeholder="Awkum123"
               required
             />
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -534,40 +702,126 @@ export function StaffManagerClient({
             </Button>
           </form>
 
-          <div className="pt-3 border-t border-[#ede4d8] space-y-2">
-            {allowlist.map((a) => (
-              <div
-                key={a.id}
-                className="flex items-center justify-between gap-2 text-xs py-1.5"
-              >
-                <div>
-                  <p className="font-bold text-slate-900">
-                    {a.full_name} ({a.role.toUpperCase()})
-                  </p>
-                  <p className="text-slate-500">
-                    {a.email} · {a.assigned_program.toUpperCase()} Sem{" "}
-                    {a.assigned_semester} ({a.assigned_section})
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() =>
-                    postStaff(
-                      {
-                        action: "toggle_allowlist",
-                        id: a.id,
-                        active: !a.active,
-                      },
-                      `Allowlist updated for ${a.email}.`
-                    )
-                  }
+          <div className="pt-3 border-t border-[#ede4d8] space-y-2.5 isolate">
+            {allowlist.slice(0, allowVisible).map((a) => {
+              const linkedProfile = staffList.find(
+                (s) => s.email.toLowerCase() === a.email.toLowerCase()
+              );
+              const knownPw = linkedProfile
+                ? mergedPasswords[linkedProfile.user_id]
+                : undefined;
+              return (
+                <div
+                  key={a.id}
+                  className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
                 >
-                  {a.active ? "Disable" : "Enable"}
-                </Button>
-              </div>
-            ))}
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-bold text-slate-900 truncate">
+                      {a.full_name} ({a.role.toUpperCase()})
+                    </p>
+                    <p className="text-slate-600 break-all">
+                      {a.email}
+                      {linkedProfile?.phone ? ` · ${linkedProfile.phone}` : ""}
+                    </p>
+                    <p className="font-mono-code text-[11px] text-slate-500">
+                      {a.assigned_program.toUpperCase()} Sem{" "}
+                      {a.assigned_semester} ({a.assigned_section})
+                    </p>
+                    <div className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-[#e7dfd4] bg-white px-2 py-0.5 text-[11px]">
+                      <span className="font-semibold text-slate-500">Pass:</span>
+                      {knownPw ? (
+                        <>
+                          <span className="font-mono-code font-bold text-slate-900">
+                            {revealedPwMap[`al-${a.id}`] ? knownPw : "••••••••"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRevealedPwMap((prev) => ({
+                                ...prev,
+                                [`al-${a.id}`]: !prev[`al-${a.id}`],
+                              }))
+                            }
+                            aria-label="Toggle password visibility"
+                            className="p-0.5 text-slate-500 hover:text-orange-700 cursor-pointer"
+                          >
+                            {revealedPwMap[`al-${a.id}`] ? (
+                              <EyeOff className="h-3 w-3" />
+                            ) : (
+                              <Eye className="h-3 w-3" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const ok = await copyToClipboard(knownPw);
+                              if (ok) pushToast("CR password copied", "success");
+                            }}
+                            aria-label="Copy password"
+                            className="p-0.5 text-slate-500 hover:text-orange-700 cursor-pointer"
+                          >
+                            <Copy className="h-3 w-3" />
+                          </button>
+                        </>
+                      ) : linkedProfile ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPwTarget(linkedProfile);
+                            setPwValue("");
+                          }}
+                          className="font-semibold text-orange-700 hover:underline cursor-pointer"
+                        >
+                          Not synced · Set now
+                        </button>
+                      ) : (
+                        <span className="text-slate-400">Default: Awkum123</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {linkedProfile && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setPwTarget(linkedProfile);
+                          setPwValue("");
+                        }}
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        Set Password
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        postStaff(
+                          {
+                            action: "toggle_allowlist",
+                            id: a.id,
+                            active: !a.active,
+                          },
+                          `Allowlist updated for ${a.email}.`
+                        )
+                      }
+                    >
+                      {a.active ? "Disable" : "Enable"}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+            <LoadMoreControls
+              totalItems={allowlist.length}
+              visibleCount={allowVisible}
+              step={PAGE_STEP}
+              onLoadMore={() => setAllowVisible((v) => v + PAGE_STEP)}
+              onShowAll={() => setAllowVisible(allowlist.length)}
+            />
           </div>
         </Card>
       </div>
@@ -585,7 +839,7 @@ export function StaffManagerClient({
               if (!pwTarget || pwValue.length < 8) return;
               setSavingPw(true);
               try {
-                const ok = await postStaff(
+                const res = await postStaff(
                   {
                     action: "reset_password",
                     userId: pwTarget.user_id,
@@ -593,7 +847,11 @@ export function StaffManagerClient({
                   },
                   `Password updated for ${pwTarget.email}.`
                 );
-                if (ok) {
+                if (res.ok) {
+                  setLocalPasswords((prev) => ({
+                    ...prev,
+                    [pwTarget.user_id]: pwValue,
+                  }));
                   setPwTarget(null);
                   setPwValue("");
                 }

@@ -89,6 +89,19 @@ export async function POST(request: NextRequest) {
     const normalizedEmail = parsed.data.email.toLowerCase();
     const admin = createSupabaseAdminClient();
 
+    const { data: settings } = await admin
+      .from("event_settings")
+      .select("registration_open")
+      .eq("id", 1)
+      .maybeSingle();
+
+    if (settings && !settings.registration_open) {
+      return NextResponse.json(
+        { error: "Registrations and new CR/GR intake are closed during the event." },
+        { status: 403 }
+      );
+    }
+
     // Check existing profile by email or phone before creating auth user
     const { data: existingEmail } = await admin
       .from("staff_profiles")

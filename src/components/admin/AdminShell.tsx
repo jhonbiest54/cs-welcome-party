@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { m } from "framer-motion";
 import {
   Banknote,
@@ -10,6 +10,7 @@ import {
   Download,
   LayoutDashboard,
   QrCode,
+  RefreshCw,
   Settings,
   ShieldCheck,
   Users,
@@ -17,17 +18,28 @@ import {
 import { MotionProvider } from "@/components/motion/MotionProvider";
 import { ToastProvider } from "@/components/ui";
 import { LogoutButton } from "@/components/auth/LogoutButton";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { StaffProfile } from "@/lib/auth/staff";
 
 export function AdminShell({
   profile,
+  pendingTransferCount = 0,
   children,
 }: {
   profile: StaffProfile;
+  pendingTransferCount?: number;
   children: ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const isSuperAdmin = profile.role === "super_admin";
+  const [refreshing, setRefreshing] = useState(false);
+
+  function handleAdminRefresh() {
+    setRefreshing(true);
+    router.refresh();
+    setTimeout(() => setRefreshing(false), 600);
+  }
 
   useEffect(() => {
     document.documentElement.classList.add("no-scrollbar");
@@ -37,6 +49,51 @@ export function AdminShell({
       document.body.classList.remove("no-scrollbar");
     };
   }, []);
+
+  // Instant Supabase Realtime sync for new CR payment requests & student registrations
+  useEffect(() => {
+    const supabase = createSupabaseBrowserClient();
+
+    async function safeRefresh() {
+      const { data } = await supabase.auth.getSession();
+      const activeUserId = data.session?.user?.id;
+      if (activeUserId && activeUserId !== profile.user_id) {
+        // Another tab switched accounts (e.g. CR/Scanner test tab);
+        // route cleanly to /login instead of triggering a forbidden bounce.
+        window.location.assign("/login");
+        return;
+      }
+      router.refresh();
+    }
+
+    const channel = supabase
+      .channel("admin-live-updates")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "cr_transfers" },
+        () => {
+          void safeRefresh();
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "registrations" },
+        () => {
+          void safeRefresh();
+        }
+      )
+      .subscribe();
+
+    const onFocus = () => {
+      void safeRefresh();
+    };
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      supabase.removeChannel(channel);
+    };
+  }, [router, profile.user_id]);
 
   const navItems = [
     {
@@ -57,6 +114,7 @@ export function AdminShell({
       label: "Cash",
       fullLabel: "Cash Ledger",
       icon: Banknote,
+      badge: pendingTransferCount > 0 ? pendingTransferCount : undefined,
     },
     {
       href: "/admin/scans",
@@ -70,7 +128,9 @@ export function AdminShell({
       fullLabel: isSuperAdmin ? "Staff & CRs" : "CR Accounts",
       icon: Users,
     },
-    { href: "/admin/settings", label: "Settings", icon: Settings },
+    ...(isSuperAdmin
+      ? [{ href: "/admin/settings", label: "Settings", icon: Settings }]
+      : []),
   ];
 
   const isActive = (href: string, exact?: boolean) =>
@@ -79,9 +139,9 @@ export function AdminShell({
   return (
     <MotionProvider>
       <ToastProvider>
-        <div className="min-h-[100dvh] bg-[#faf8f5] bg-pass-grid text-slate-900">
+        <div className="min-h-screen w-full bg-[#faf8f5] text-slate-900">
           {/* Mobile Top Header */}
-          <header className="lg:hidden sticky top-0 z-30 border-b border-[#e7dfd4] bg-white/95 backdrop-blur-md px-4 py-3 flex items-center justify-between gap-3">
+          <header className="lg:hidden sticky top-0 z-30 transform-gpu border-b border-[#e7dfd4] bg-white px-4 py-3 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <span className="inline-flex items-center gap-1.5 font-mono-code text-[10px] font-bold uppercase text-orange-700">
                 <ShieldCheck className="h-3.5 w-3.5" />
@@ -91,7 +151,16 @@ export function AdminShell({
                 {profile.full_name}
               </p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleAdminRefresh}
+                aria-label="Refresh Admin Data"
+                title="Refresh Admin Data"
+                className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-[#dfd7cb] bg-white text-slate-700 hover:border-orange-300 transition-transform active:scale-[0.97] cursor-pointer"
+              >
+                <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin text-orange-600" : ""}`} />
+              </button>
               <a
                 href="/api/admin/export"
                 className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50 px-3 text-xs font-semibold text-orange-800 transition-transform active:scale-[0.97]"
@@ -112,10 +181,21 @@ export function AdminShell({
             {/* Desktop Left Sidebar */}
             <aside className="hidden lg:flex lg:flex-col lg:sticky lg:top-6 lg:h-[calc(100dvh-3rem)] rounded-3xl border border-[#e7dfd4] bg-white p-5 shadow-sm">
               <div className="space-y-1 pb-5 border-b border-[#ede4d8]">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-1 font-mono-code text-[10px] font-bold text-orange-700">
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  {profile.role.toUpperCase()}
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-1 font-mono-code text-[10px] font-bold text-orange-700">
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    {profile.role.toUpperCase()}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleAdminRefresh}
+                    aria-label="Refresh Admin Data"
+                    title="Refresh live data"
+                    className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#dfd7cb] bg-white text-slate-600 hover:border-orange-300 hover:text-orange-700 cursor-pointer"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-orange-600" : ""}`} />
+                  </button>
+                </div>
                 <h2 className="text-base font-extrabold text-slate-900 pt-1">
                   AWKUM CS Admin
                 </h2>
@@ -148,11 +228,24 @@ export function AdminShell({
                           className="absolute inset-0 rounded-xl bg-orange-600 shadow-sm"
                         />
                       )}
-                      <span className="relative z-10 flex items-center gap-3 min-w-0">
-                        <Icon className="h-4 w-4 shrink-0" />
-                        {"fullLabel" in item && item.fullLabel
-                          ? item.fullLabel
-                          : item.label}
+                      <span className="relative z-10 flex items-center justify-between gap-2 w-full min-w-0">
+                        <span className="flex items-center gap-3 min-w-0">
+                          <Icon className="h-4 w-4 shrink-0" />
+                          {"fullLabel" in item && item.fullLabel
+                            ? item.fullLabel
+                            : item.label}
+                        </span>
+                        {"badge" in item && item.badge ? (
+                          <span
+                            className={`rounded-full px-2 py-0.5 font-mono-code text-[10px] font-extrabold shrink-0 ${
+                              active
+                                ? "bg-white text-orange-700"
+                                : "bg-orange-600 text-white"
+                            }`}
+                          >
+                            {item.badge}
+                          </span>
+                        ) : null}
                       </span>
                     </Link>
                   );
@@ -176,23 +269,16 @@ export function AdminShell({
               </div>
             </aside>
 
-            {/* Main Content with smooth route transition */}
-            <main className="px-4 sm:px-6 lg:px-0 pt-5 lg:pt-0 pb-24 lg:pb-8 min-w-0">
-              <m.div
-                key={pathname}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.16, ease: "easeOut" }}
-              >
-                {children}
-              </m.div>
+            {/* Main Content */}
+            <main className="relative z-10 isolate px-4 sm:px-6 lg:px-0 pt-5 lg:pt-0 pb-28 lg:pb-8 min-w-0">
+              {children}
             </main>
           </div>
 
           {/* Mobile Bottom Tab Bar */}
           <nav
             aria-label="Mobile admin navigation"
-            className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[#e7dfd4] bg-white/95 backdrop-blur-md px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))]"
+            className="lg:hidden fixed bottom-0 left-0 right-0 z-30 transform-gpu border-t border-[#e7dfd4] bg-white px-1.5 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))]"
           >
             <div className="grid grid-flow-col auto-cols-fr gap-1">
               {navItems.map((item) => {
@@ -203,23 +289,21 @@ export function AdminShell({
                     key={item.href}
                     href={item.href}
                     prefetch={true}
-                    className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[11px] font-semibold transition-colors active:scale-[0.96] ${
-                      active ? "text-orange-700" : "text-slate-600"
+                    className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[11px] font-semibold transition-transform active:scale-[0.95] ${
+                      active
+                        ? "bg-orange-50 border border-orange-200/70 text-orange-700"
+                        : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
-                    {active && (
-                      <m.span
-                        layoutId="admin-mobile-active-pill"
-                        transition={{
-                          type: "spring",
-                          stiffness: 420,
-                          damping: 32,
-                        }}
-                        className="absolute inset-0 rounded-xl bg-orange-50 border border-orange-200/70"
-                      />
-                    )}
                     <span className="relative z-10 flex flex-col items-center justify-center gap-0.5 max-w-full">
-                      <Icon className="h-4 w-4" />
+                      <span className="relative">
+                        <Icon className="h-4 w-4" />
+                        {"badge" in item && item.badge ? (
+                          <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 rounded-full bg-orange-600 text-white font-mono-code text-[9px] font-extrabold flex items-center justify-center px-1">
+                            {item.badge}
+                          </span>
+                        ) : null}
+                      </span>
                       <span className="truncate max-w-full">{item.label}</span>
                     </span>
                   </Link>

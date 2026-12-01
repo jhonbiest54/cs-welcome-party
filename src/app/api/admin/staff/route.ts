@@ -1,13 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
+import { normalizePakPhone } from "@/lib/validation/upload";
+import { recordStaffPasswordSnapshot } from "@/lib/security/staff-credential-vault";
 
 const staffActionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("add_allowlist"),
     email: z.string().trim().email().toLowerCase(),
-    password: z.string().min(8).max(128),
+    phone: z.string().trim().min(10, "Enter a valid mobile number").max(20),
+    password: z.string().min(8).max(128).default("Awkum123"),
     fullName: z.string().trim().min(2).max(80),
     role: z.enum(["cr", "gr"]).default("cr"),
     assignedProgram: z.enum(["bscs", "bsai", "bsse", "bscys"]),
@@ -70,6 +74,14 @@ export async function POST(request: NextRequest) {
   }
 
   if (data.action === "add_allowlist") {
+    const cleanPhone = normalizePakPhone(data.phone);
+    if (!cleanPhone) {
+      return NextResponse.json(
+        { error: "Enter a valid Pakistani mobile number (e.g. 03001234567)." },
+        { status: 400 }
+      );
+    }
+
     const { data: row, error } = await admin
       .from("staff_allowlist")
       .upsert(
@@ -108,6 +120,10 @@ export async function POST(request: NextRequest) {
       await admin.auth.admin.updateUserById(targetUserId, {
         password: data.password,
         email_confirm: true,
+        user_metadata: {
+          must_change_password: true,
+          onboarding_seen: false,
+        },
       });
     } else {
       const { data: created, error: createErr } =
@@ -115,6 +131,10 @@ export async function POST(request: NextRequest) {
           email: data.email,
           password: data.password,
           email_confirm: true,
+          user_metadata: {
+            must_change_password: true,
+            onboarding_seen: false,
+          },
         });
       if (createErr || !created.user) {
         return NextResponse.json(
@@ -129,6 +149,7 @@ export async function POST(request: NextRequest) {
       {
         user_id: targetUserId,
         email: data.email,
+        phone: cleanPhone,
         full_name: data.fullName,
         role: data.role,
         assigned_program: data.assignedProgram,
@@ -147,13 +168,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    await recordStaffPasswordSnapshot(targetUserId, data.password, auth.userId);
+
     await writeAuditLog({
       staffId: auth.userId,
       action: "ALLOWLIST_UPSERT",
       targetId: row.id,
       meta: { email: data.email, role: data.role, userId: targetUserId },
     });
-    return NextResponse.json({ ok: true, allowlist: row });
+    revalidatePath("/admin/staff");
+    return NextResponse.json({ ok: true, allowlist: row, userId: targetUserId });
   }
 
   if (data.action === "toggle_allowlist") {
@@ -237,6 +261,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    await recordStaffPasswordSnapshot(
+      created.user.id,
+      data.password,
+      auth.userId
+    );
+
     await writeAuditLog({
       staffId: auth.userId,
       action: "CREATE_STAFF_ACCOUNT",
@@ -247,9 +277,20 @@ export async function POST(request: NextRequest) {
   }
 
   if (data.action === "reset_password") {
+    const { data: userLookup } = await admin.auth.admin.getUserById(data.userId);
+    const existingMeta =
+      (userLookup.user?.user_metadata as Record<string, unknown> | undefined) ??
+      {};
+
     const { error: pwErr } = await admin.auth.admin.updateUserById(
       data.userId,
-      { password: data.newPassword }
+      {
+        password: data.newPassword,
+        user_metadata: {
+          ...existingMeta,
+          must_change_password: false,
+        },
+      }
     );
     if (pwErr) {
       return NextResponse.json(
@@ -258,12 +299,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    await recordStaffPasswordSnapshot(
+      data.userId,
+      data.newPassword,
+      auth.userId
+    );
+
     await writeAuditLog({
       staffId: auth.userId,
       action: "STAFF_PASSWORD_RESET",
       targetId: data.userId,
       meta: { bySuperAdmin: true },
     });
+    revalidatePath("/admin/staff");
     return NextResponse.json({ ok: true });
   }
 

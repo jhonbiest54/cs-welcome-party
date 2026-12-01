@@ -159,7 +159,11 @@ export async function middleware(request: NextRequest) {
         new URL("/unauthorized?reason=inactive", request.url)
       );
     }
-    if (profile.role !== "scanner") {
+    if (
+      profile.role !== "scanner" &&
+      profile.role !== "admin" &&
+      profile.role !== "super_admin"
+    ) {
       return NextResponse.redirect(
         new URL("/unauthorized?reason=forbidden", request.url)
       );

@@ -31,41 +31,59 @@ export async function POST(request: NextRequest) {
   const admin = createSupabaseAdminClient();
 
   if (!targetHash && parsed.data.regId) {
-    if (auth.strictQrOnly) {
-      return NextResponse.json(
-        { error: "Manual Reg ID entry is disabled (Strict QR Only mode)." },
-        { status: 403 }
-      );
-    }
+    const rawQuery = parsed.data.regId.trim();
+    const digitsOnly = rawQuery.replace(/\D/g, "");
+    let regIdLookup: string | null = null;
 
-    let cleanRegId = parsed.data.regId.trim().toUpperCase();
-    if (/^\d{4,6}$/.test(cleanRegId)) {
-      const { data: cfg } = await admin
-        .from("event_settings")
-        .select("id_prefix")
-        .eq("id", 1)
+    if (digitsOnly.length === 13) {
+      const formattedCnic = `${digitsOnly.slice(0, 5)}-${digitsOnly.slice(5, 12)}-${digitsOnly.slice(12)}`;
+      const { data: regByCnic } = await admin
+        .from("registrations")
+        .select("id")
+        .or(`cnic.eq.${formattedCnic},cnic.eq.${digitsOnly}`)
+        .neq("status", "rejected")
+        .order("created_at", { ascending: false })
+        .limit(1)
         .maybeSingle();
-      const prefix = cfg?.id_prefix || "AWKUM-CS-2026";
-      cleanRegId = `${prefix}-${cleanRegId}`;
-    }
 
-    const { data: reg } = await admin
-      .from("registrations")
-      .select("id")
-      .eq("reg_id", cleanRegId)
-      .maybeSingle();
+      if (!regByCnic) {
+        return NextResponse.json({
+          ok: true,
+          verdict: { result: "INVALID" },
+        });
+      }
+      regIdLookup = regByCnic.id;
+    } else {
+      let cleanRegId = rawQuery.toUpperCase();
+      if (/^\d{4,6}$/.test(cleanRegId)) {
+        const { data: cfg } = await admin
+          .from("event_settings")
+          .select("id_prefix")
+          .eq("id", 1)
+          .maybeSingle();
+        const prefix = cfg?.id_prefix || "AWKUM-CS-2026";
+        cleanRegId = `${prefix}-${cleanRegId}`;
+      }
 
-    if (!reg) {
-      return NextResponse.json({
-        ok: true,
-        verdict: { result: "INVALID" },
-      });
+      const { data: reg } = await admin
+        .from("registrations")
+        .select("id")
+        .eq("reg_id", cleanRegId)
+        .maybeSingle();
+
+      if (!reg) {
+        return NextResponse.json({
+          ok: true,
+          verdict: { result: "INVALID" },
+        });
+      }
+      regIdLookup = reg.id;
     }
 
     const { data: passRow } = await admin
       .from("passes")
       .select("pass_hash")
-      .eq("registration_id", reg.id)
+      .eq("registration_id", regIdLookup)
       .maybeSingle();
 
     if (!passRow) {

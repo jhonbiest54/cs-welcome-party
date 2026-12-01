@@ -30,9 +30,10 @@ export default async function AdminCrDetailPage({
         .eq("collected_by_staff_id", crId)
         .order("created_at", { ascending: false }),
       admin
-        .from("cash_handovers")
+        .from("cr_transfers")
         .select("amount")
-        .eq("cr_gr_staff_id", crId),
+        .eq("cr_staff_id", crId)
+        .eq("status", "approved"),
     ]);
 
   if (!crProfile) {
@@ -45,10 +46,11 @@ export default async function AdminCrDetailPage({
   const totalApproved = (students ?? [])
     .filter((s) => s.status === "approved")
     .reduce((sum, s) => sum + s.amount, 0);
-  const totalHandedOver = Math.max(
-    (handovers ?? []).reduce((sum, h) => sum + h.amount, 0),
-    totalApproved
+  const totalHandedOver = (handovers ?? []).reduce(
+    (sum, h) => sum + h.amount,
+    0
   );
+  const availableCredit = Math.max(0, totalHandedOver - totalApproved);
 
   return (
     <CrDetailAdminClient
@@ -62,6 +64,7 @@ export default async function AdminCrDetailPage({
         totalCollected,
         totalHandedOver,
         outstanding: Math.max(0, totalCollected - totalHandedOver),
+        availableCredit,
       }}
       students={(students ?? []).map((s) => ({
         id: s.id,

@@ -172,6 +172,11 @@ export function LandingPage({
                       <Ticket className="h-3.5 w-3.5 text-orange-600" />
                       Fee: {eventInfo.feeAmount} PKR
                     </span>
+                    {!eventInfo.registrationOpen && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 font-mono-code text-[11px] font-bold uppercase text-rose-700">
+                        Registration Closed
+                      </span>
+                    )}
                   </div>
                 </BlurReveal>
 

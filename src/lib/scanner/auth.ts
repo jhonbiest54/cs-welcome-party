@@ -25,7 +25,7 @@ export async function requireScannerApi(ipHeader: string | null): Promise<
   }
 
   const session = await checkStaffSession({
-    allowedRoles: ["scanner"],
+    allowedRoles: ["scanner", "admin", "super_admin"],
     requireAdminAal2: false,
   });
 

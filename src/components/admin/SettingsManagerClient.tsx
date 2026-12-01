@@ -172,9 +172,18 @@ export function SettingsManagerClient({
         <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2 mb-4">
           <Settings className="h-4 w-4 text-orange-600" />
           Event Configuration (Card Version v{settings.card_version})
+          {!isSuperAdmin && (
+            <span className="ml-auto rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[11px] font-bold text-slate-600">
+              View Only · Super Admin Only
+            </span>
+          )}
         </h2>
 
         <form onSubmit={handleSaveEvent} className="space-y-4">
+          <fieldset
+            disabled={!isSuperAdmin}
+            className="space-y-4 disabled:opacity-80"
+          >
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Input
               label="Event Title"
@@ -231,7 +240,7 @@ export function SettingsManagerClient({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
             {[
               {
-                label: "Online Registration Open",
+                label: "New Registrations Open",
                 checked: registrationOpen,
                 set: setRegistrationOpen,
               },
@@ -270,16 +279,19 @@ export function SettingsManagerClient({
               </label>
             ))}
           </div>
+          </fieldset>
 
-          <Button
-            type="submit"
-            variant="primary"
-            size="lg"
-            loading={savingEvent}
-          >
-            <Save className="h-4 w-4" />
-            Save Event Settings
-          </Button>
+          {isSuperAdmin && (
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              loading={savingEvent}
+            >
+              <Save className="h-4 w-4" />
+              Save Event Settings
+            </Button>
+          )}
         </form>
       </Card>
 

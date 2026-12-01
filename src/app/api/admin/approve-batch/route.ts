@@ -1,7 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
-import { syncCrHandoverAfterApproval } from "@/lib/admin/sync-cr-handover";
+import {
+  assertCrPaymentSettledForApproval,
+  syncCrHandoverAfterApproval,
+} from "@/lib/admin/sync-cr-handover";
 import { issueOrRegeneratePassForRegistration } from "@/lib/pass/renderer";
 
 const schema = z.object({
@@ -27,6 +30,7 @@ export async function POST(request: NextRequest) {
 
   for (const id of parsed.data.ids) {
     try {
+      await assertCrPaymentSettledForApproval(id);
       await issueOrRegeneratePassForRegistration({
         registrationId: id,
         adminUserId: auth.userId,

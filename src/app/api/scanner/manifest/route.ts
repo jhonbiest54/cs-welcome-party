@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
   const { data: rows, error } = await admin
     .from("passes")
     .select(
-      "pass_hash, checked_in, checked_in_at, revoked, registrations!inner(reg_id, full_name, program, semester, section, status, photo_path)"
+      "pass_hash, checked_in, checked_in_at, revoked, registrations!inner(reg_id, full_name, cnic, program, semester, section, status, photo_path)"
     )
     .eq("revoked", false)
     .eq("registrations.status", "approved");
@@ -36,6 +36,7 @@ export async function GET(request: NextRequest) {
       tokenSha256,
       regId: reg?.reg_id ?? "",
       name: reg?.full_name ?? "",
+      cnic: reg?.cnic ?? null,
       program: reg?.program ?? "",
       semester: reg?.semester ?? 1,
       section: reg?.section ?? "A",

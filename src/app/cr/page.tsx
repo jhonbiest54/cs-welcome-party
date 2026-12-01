@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { requireStaffPage } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCrStats } from "@/lib/cr/stats";
 import { CrCashDesk } from "@/components/cr/CrCashDesk";
 
@@ -13,17 +14,20 @@ export const dynamic = "force-dynamic";
 export default async function CrCashPortalPage() {
   const profile = await requireStaffPage(["cr", "gr"]);
 
+  const supabase = await createSupabaseServerClient();
   const admin = createSupabaseAdminClient();
   const [
+    { data: authUserRes },
     { data: settings },
     stats,
     { data: paymentAccounts },
     { data: recentEntries },
     { data: transfers },
   ] = await Promise.all([
+    supabase.auth.getUser(),
     admin
       .from("event_settings")
-      .select("fee_amount, cash_submissions_open, cr_passes_enabled")
+      .select("fee_amount, registration_open, cash_submissions_open, cr_passes_enabled")
       .eq("id", 1)
       .maybeSingle(),
     getCrStats(profile.user_id),
@@ -31,19 +35,18 @@ export default async function CrCashPortalPage() {
       .from("payment_accounts")
       .select("id, method, label, account_title, account_number, bank_name, iban")
       .eq("active", true)
-      .order("display_order", { ascending: true }),
+      .order("sort_order", { ascending: true }),
     admin
       .from("registrations")
       .select("id, reg_id, full_name, phone, cnic, pay_method, amount, status, created_at")
       .eq("collected_by_staff_id", profile.user_id)
-      .order("created_at", { ascending: false })
-      .limit(100),
+      .order("created_at", { ascending: false }),
     admin
       .from("cr_transfers")
       .select("*")
       .eq("cr_staff_id", profile.user_id)
       .order("created_at", { ascending: false })
-      .limit(30),
+      .limit(100),
   ]);
 
   const approvedIds = (recentEntries ?? [])
@@ -105,6 +108,12 @@ export default async function CrCashPortalPage() {
     })
   );
 
+  const userMeta =
+    (authUserRes?.user?.user_metadata as Record<string, unknown> | undefined) ??
+    {};
+  const mustChangePassword = Boolean(userMeta.must_change_password);
+  const onboardingSeen = Boolean(userMeta.onboarding_seen);
+
   return (
     <CrCashDesk
       staffName={profile.full_name}
@@ -113,8 +122,10 @@ export default async function CrCashPortalPage() {
       assignedSemester={profile.assigned_semester ?? 1}
       assignedSection={profile.assigned_section ?? "A"}
       feeAmount={settings?.fee_amount ?? 2000}
-      cashOpen={settings?.cash_submissions_open ?? true}
+      cashOpen={(settings?.registration_open ?? true) && (settings?.cash_submissions_open ?? true)}
       crPassesEnabled={settings?.cr_passes_enabled ?? false}
+      mustChangePassword={mustChangePassword}
+      initialShowOnboarding={!mustChangePassword && !onboardingSeen}
       initialCount={stats.count}
       initialTotalCash={stats.totalCash}
       paymentAccounts={paymentAccounts ?? []}

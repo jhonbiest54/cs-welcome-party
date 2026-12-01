@@ -1,15 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowUpRight,
   CheckCircle2,
+  Download,
   XCircle,
 } from "lucide-react";
-import { Button, Card, Input, Modal, useToast } from "@/components/ui";
+import { Button, Card, Input, LoadMoreControls, Modal, useToast } from "@/components/ui";
 import type { RegStatus } from "@/types/database";
 
 interface CrStudentRow {
@@ -46,6 +47,7 @@ export function CrDetailAdminClient({
     totalCollected: number;
     totalHandedOver: number;
     outstanding: number;
+    availableCredit: number;
   };
   students: CrStudentRow[];
 }) {
@@ -53,7 +55,9 @@ export function CrDetailAdminClient({
   const { pushToast } = useToast();
 
   const [rows, setRows] = useState<CrStudentRow[]>(students);
+  const [availableCredit, setAvailableCredit] = useState(cr.availableCredit);
   const [filter, setFilter] = useState<"all" | RegStatus>("all");
+  const [visibleCount, setVisibleCount] = useState(8);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [batchApproving, setBatchApproving] = useState(false);
 
@@ -65,11 +69,25 @@ export function CrDetailAdminClient({
     () => rows.filter((r) => r.status === "pending").map((r) => r.id),
     [rows]
   );
+  const approvedCount = useMemo(
+    () => rows.filter((r) => r.status === "approved").length,
+    [rows]
+  );
 
   const filtered = useMemo(
     () => (filter === "all" ? rows : rows.filter((r) => r.status === filter)),
     [rows, filter]
   );
+
+  const PAGE_STEP = 8;
+  const paginated = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount]
+  );
+
+  useEffect(() => {
+    setVisibleCount(PAGE_STEP);
+  }, [filter]);
 
   async function handleApproveOne(row: CrStudentRow) {
     setBusyId(row.id);
@@ -92,6 +110,7 @@ export function CrDetailAdminClient({
       setRows((prev) =>
         prev.map((r) => (r.id === row.id ? { ...r, status: "approved" } : r))
       );
+      setAvailableCredit((c) => Math.max(0, c - row.amount));
       pushToast(`Approved & generated pass for ${row.fullName}.`, "success");
       router.refresh();
     } finally {
@@ -185,18 +204,29 @@ export function CrDetailAdminClient({
           Back to CR Cards
         </Link>
 
-        {pendingIds.length > 0 && (
-          <Button
-            type="button"
-            variant="primary"
-            size="md"
-            loading={batchApproving}
-            onClick={handleBatchApproveAll}
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            Approve All Pending ({pendingIds.length})
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {approvedCount > 0 && (
+            <a
+              href={`/api/admin/passes/zip?crId=${cr.userId}`}
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-orange-300 bg-orange-50 hover:bg-orange-100 px-3.5 text-sm font-bold text-orange-800 transition-all active:scale-[0.97]"
+            >
+              <Download className="h-4 w-4" />
+              Download ZIP ({approvedCount})
+            </a>
+          )}
+          {pendingIds.length > 0 && availableCredit > 0 && (
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              loading={batchApproving}
+              onClick={handleBatchApproveAll}
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              Approve Covered ({pendingIds.length})
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* CR Header Summary Card */}
@@ -263,7 +293,7 @@ export function CrDetailAdminClient({
 
       {/* Student Verification List */}
       <div className="space-y-3">
-        {filtered.map((s) => (
+        {paginated.map((s) => (
           <Card
             key={s.id}
             className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
@@ -299,13 +329,15 @@ export function CrDetailAdminClient({
                 <Button
                   type="button"
                   size="sm"
-                  variant="primary"
+                  variant={availableCredit >= s.amount ? "primary" : "secondary"}
                   loading={busyId === s.id}
-                  disabled={busyId !== null}
+                  disabled={busyId !== null || availableCredit < s.amount}
                   onClick={() => handleApproveOne(s)}
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  Approve &amp; Issue Pass
+                  {availableCredit >= s.amount
+                    ? "Approve & Issue Pass"
+                    : "Payment Pending"}
                 </Button>
               )}
               {s.status !== "rejected" && s.status !== "approved" && (
@@ -323,6 +355,15 @@ export function CrDetailAdminClient({
                   Reject
                 </Button>
               )}
+              {s.status === "approved" && (
+                <a
+                  href={`/api/admin/passes/zip?registrationId=${s.id}`}
+                  className="min-h-[40px] inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3 text-xs font-bold text-emerald-800 transition-all active:scale-[0.97]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Pass
+                </a>
+              )}
               <Link
                 href={`/admin/registrations/${s.id}`}
                 className="min-h-[40px] inline-flex items-center gap-1 rounded-xl border border-[#dfd7cb] bg-white px-3 text-xs font-semibold text-slate-700 hover:border-orange-300 transition-all active:scale-[0.97]"
@@ -339,6 +380,14 @@ export function CrDetailAdminClient({
             No students found in this filter for {cr.fullName}.
           </Card>
         )}
+
+        <LoadMoreControls
+          totalItems={filtered.length}
+          visibleCount={visibleCount}
+          step={PAGE_STEP}
+          onLoadMore={() => setVisibleCount((v) => v + PAGE_STEP)}
+          onShowAll={() => setVisibleCount(filtered.length)}
+        />
       </div>
 
       <Modal

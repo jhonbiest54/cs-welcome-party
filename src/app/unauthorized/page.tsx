@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { ShieldX, ArrowLeft } from "lucide-react";
 import { LogoutButton } from "@/components/auth/LogoutButton";
+import { checkStaffSession } from "@/lib/auth/staff";
+
+export const dynamic = "force-dynamic";
 
 const REASON_COPY: Record<string, { title: string; detail: string }> = {
   not_allowlisted: {
@@ -40,7 +43,13 @@ export default async function UnauthorizedPage({
 }: {
   searchParams: Promise<{ reason?: string }>;
 }) {
-  const { reason } = await searchParams;
+  const [{ reason }, session] = await Promise.all([
+    searchParams,
+    checkStaffSession({
+      requireAdminAal2: false,
+      allowCrWaitlistStatus: true,
+    }).catch(() => null),
+  ]);
   const info = REASON_COPY[reason ?? ""] ?? {
     title: "Access Denied",
     detail:
@@ -61,15 +70,33 @@ export default async function UnauthorizedPage({
             {info.title}
           </h1>
           <p className="text-sm text-slate-600 leading-relaxed">{info.detail}</p>
+          {session && session.ok && (
+            <div className="mt-2 rounded-xl border border-[#e7dfd4] bg-[#faf8f5] px-3 py-2 text-xs text-slate-700">
+              Signed in as{" "}
+              <strong className="text-slate-900">
+                {session.profile.full_name}
+              </strong>{" "}
+              ({session.email}) · Role:{" "}
+              <span className="font-mono-code font-bold uppercase text-orange-700">
+                {session.profile.role}
+              </span>
+            </div>
+          )}
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-3 pt-2">
+        <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
           <Link
-            href="/"
+            href="/login"
             className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 hover:bg-orange-500 px-4 py-2.5 text-sm font-semibold text-white transition-colors"
           >
+            My Portal
+          </Link>
+          <Link
+            href="/"
+            className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-2 rounded-xl border border-[#dfd7cb] hover:border-slate-400 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:text-slate-900 transition-colors"
+          >
             <ArrowLeft className="h-4 w-4" />
-            Return Home
+            Home
           </Link>
           <div className="flex-1">
             <LogoutButton
