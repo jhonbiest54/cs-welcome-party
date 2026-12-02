@@ -143,7 +143,13 @@ export function NotificationBell({
       )
       .subscribe();
 
+    const onManualSync = () => {
+      void fetchFeed(true);
+    };
+    window.addEventListener("awkum-sync-notifications", onManualSync);
+
     return () => {
+      window.removeEventListener("awkum-sync-notifications", onManualSync);
       clearInterval(interval);
       supabase.removeChannel(channel);
     };

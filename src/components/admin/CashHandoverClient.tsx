@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Button, Card, Input, LoadMoreControls, Modal, useToast } from "@/components/ui";
 import { compressImageClient } from "@/lib/client/compress-image";
+import { parseTransferNotes } from "@/lib/format/transfer-notes";
 
 export interface CrCashSummaryItem {
   userId: string;
@@ -382,7 +383,33 @@ export function CashHandoverClient({
                   {t.trxId && (
                     <p className="font-mono-code text-slate-600">TRX: {t.trxId}</p>
                   )}
-                  {t.notes && <p className="text-slate-600">CR Note: {t.notes}</p>}
+                  {(() => {
+                    const parsed = parseTransferNotes(t.notes);
+                    return (
+                      <>
+                        {parsed.cleanNote && (
+                          <p className="text-slate-600 break-words">
+                            {parsed.cleanNote}
+                          </p>
+                        )}
+                        {parsed.studentCodes.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                            <span className="text-[11px] font-semibold text-slate-500">
+                              Reg ID:
+                            </span>
+                            {parsed.studentCodes.map((code) => (
+                              <span
+                                key={code}
+                                className="rounded-md border border-[#e2d8ca] bg-white px-1.5 py-0.5 font-mono-code text-[10px] font-bold text-slate-700"
+                              >
+                                {code}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                   {t.adminNotes && (
                     <p className="text-slate-700">
                       <strong>Admin Note:</strong> {t.adminNotes}
@@ -455,7 +482,21 @@ export function CashHandoverClient({
               >
                 <div>
                   <p className="font-semibold text-slate-900">{h.crName}</p>
-                  {h.notes && <p className="text-xs text-slate-500">{h.notes}</p>}
+                  {(() => {
+                    const parsed = parseTransferNotes(h.notes);
+                    return (
+                      <>
+                        {parsed.cleanNote && (
+                          <p className="text-xs text-slate-500">{parsed.cleanNote}</p>
+                        )}
+                        {parsed.studentCodes.length > 0 && (
+                          <p className="font-mono-code text-[11px] text-slate-500">
+                            Students: {parsed.studentCodes.join(", ")}
+                          </p>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
                 <div className="text-right">
                   <p className="font-extrabold text-emerald-700">
@@ -672,9 +713,21 @@ export function CashHandoverClient({
                   TRX: {reviewTransfer.trxId}
                 </p>
               )}
-              {reviewTransfer?.notes && (
-                <p className="text-slate-600 break-words">{reviewTransfer.notes}</p>
-              )}
+              {reviewTransfer?.notes && (() => {
+                const parsed = parseTransferNotes(reviewTransfer.notes);
+                return (
+                  <div className="space-y-1">
+                    {parsed.cleanNote && (
+                      <p className="text-slate-600 break-words">{parsed.cleanNote}</p>
+                    )}
+                    {parsed.studentCodes.length > 0 && (
+                      <p className="font-mono-code text-[11px] text-slate-600">
+                        Students: {parsed.studentCodes.join(", ")}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {reviewTransfer?.receiptUrl ? (

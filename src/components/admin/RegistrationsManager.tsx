@@ -154,39 +154,40 @@ export function RegistrationsManager({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-slate-900">
-            Registrations Queue
-          </h1>
-          <p className="text-sm text-slate-600">
-            Showing {filtered.length} of {items.length} registrations.
-          </p>
-        </div>
+      <div className="space-y-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+              Registrations Queue
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-600">
+              Showing {filtered.length} of {items.length} entries
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
           <a
             href="/api/admin/passes/zip"
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-orange-300 bg-orange-50 hover:bg-orange-100 px-3.5 text-xs sm:text-sm font-bold text-orange-800 transition-all active:scale-[0.97]"
+            className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-[#dfd7cb] bg-white hover:border-orange-300 px-3 text-xs font-semibold text-slate-700 hover:text-orange-700 shrink-0 whitespace-nowrap"
           >
-            <Download className="h-4 w-4" />
-            Download Approved (ZIP)
+            <Download className="h-3.5 w-3.5 text-slate-600 shrink-0" />
+            <span>Passes ZIP</span>
           </a>
-
-          {selectedIds.length > 0 && (
-            <Button
-              type="button"
-              variant="primary"
-              size="md"
-              loading={batchProgress !== null}
-              onClick={handleBatchApprove}
-            >
-              {batchProgress
-                ? `Approving ${batchProgress.done}/${batchProgress.total}...`
-                : `Batch Approve (${selectedIds.length})`}
-            </Button>
-          )}
         </div>
+
+        {selectedIds.length > 0 && (
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            loading={batchProgress !== null}
+            onClick={handleBatchApprove}
+            className="w-full sm:w-auto"
+          >
+            {batchProgress
+              ? `Approving ${batchProgress.done}/${batchProgress.total}...`
+              : `Batch Approve (${selectedIds.length})`}
+          </Button>
+        )}
       </div>
 
       {/* Progress Bar */}
@@ -211,83 +212,85 @@ export function RegistrationsManager({
         </div>
       )}
 
-      {/* Filters */}
-      <Card className="p-4 space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="relative">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+      {/* Compact Filters */}
+      <Card className="p-3 sm:p-4 space-y-2">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2">
+          <div className="lg:col-span-5 relative">
+            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search name, Reg ID, phone, TRX..."
-              className="w-full min-h-[44px] rounded-xl border border-[#dfd7cb] bg-white pl-10 pr-3 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-orange-500"
+              placeholder="Search name, Reg ID, phone..."
+              className="w-full min-h-[38px] rounded-xl border border-[#dfd7cb] bg-white pl-9 pr-3 text-xs sm:text-sm text-slate-900 focus:outline-none focus:border-orange-500"
             />
           </div>
 
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            aria-label="Filter by status"
-            className="min-h-[44px] rounded-xl border border-[#dfd7cb] bg-white px-3 text-base sm:text-sm text-slate-900"
-          >
-            <option value="all">All Statuses</option>
-            <option value="pending">Pending</option>
-            <option value="approved">Approved</option>
-            <option value="resubmit">Resubmit</option>
-            <option value="rejected">Rejected</option>
-          </select>
+          <div className="lg:col-span-7 grid grid-cols-3 gap-1.5">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter by status"
+              className="min-h-[38px] rounded-xl border border-[#dfd7cb] bg-white px-2 text-[11px] sm:text-xs font-medium text-slate-900 truncate"
+            >
+              <option value="all">All Status</option>
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="resubmit">Resubmit</option>
+              <option value="rejected">Rejected</option>
+            </select>
 
-          <select
-            value={methodFilter}
-            onChange={(e) => setMethodFilter(e.target.value)}
-            aria-label="Filter by payment method"
-            className="min-h-[44px] rounded-xl border border-[#dfd7cb] bg-white px-3 text-base sm:text-sm text-slate-900"
-          >
-            <option value="all">All Payment Methods</option>
-            <option value="easypaisa">Easypaisa</option>
-            <option value="bank">Bank Transfer</option>
-            <option value="cash">CR Cash</option>
-          </select>
+            <select
+              value={methodFilter}
+              onChange={(e) => setMethodFilter(e.target.value)}
+              aria-label="Filter by payment method"
+              className="min-h-[38px] rounded-xl border border-[#dfd7cb] bg-white px-2 text-[11px] sm:text-xs font-medium text-slate-900 truncate"
+            >
+              <option value="all">All Pay</option>
+              <option value="easypaisa">Easypaisa</option>
+              <option value="bank">Bank</option>
+              <option value="cash">CR Cash</option>
+            </select>
 
-          <select
-            value={crFilter}
-            onChange={(e) => setCrFilter(e.target.value)}
-            aria-label="Filter by CR"
-            className="min-h-[44px] rounded-xl border border-[#dfd7cb] bg-white px-3 text-base sm:text-sm text-slate-900"
-          >
-            <option value="all">All CRs</option>
-            {crCollectors.map((c) => (
-              <option key={c.user_id} value={c.user_id}>
-                CR: {c.full_name}
-              </option>
-            ))}
-          </select>
+            <select
+              value={crFilter}
+              onChange={(e) => setCrFilter(e.target.value)}
+              aria-label="Filter by CR"
+              className="min-h-[38px] rounded-xl border border-[#dfd7cb] bg-white px-2 text-[11px] sm:text-xs font-medium text-slate-900 truncate"
+            >
+              <option value="all">All CRs</option>
+              {crCollectors.map((c) => (
+                <option key={c.user_id} value={c.user_id}>
+                  {c.full_name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer">
             <input
               type="checkbox"
               checked={dupOnly}
               onChange={(e) => setDupOnly(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-orange-600"
+              className="h-3.5 w-3.5 rounded border-slate-300 text-orange-600"
             />
-            Show Duplicate Warnings Only
+            Duplicates Only
           </label>
 
           {approvableIds.length > 0 && (
             <button
               type="button"
               onClick={toggleSelectAllApprovable}
-              className="min-h-[36px] inline-flex items-center gap-1.5 text-xs font-bold text-orange-700 hover:text-orange-600"
+              className="min-h-[30px] inline-flex items-center gap-1 text-[11px] font-bold text-orange-700 hover:text-orange-600 cursor-pointer"
             >
               {selectedIds.length === approvableIds.length ? (
-                <CheckSquare className="h-4 w-4" />
+                <CheckSquare className="h-3.5 w-3.5" />
               ) : (
-                <Square className="h-4 w-4" />
+                <Square className="h-3.5 w-3.5" />
               )}
-              Select All Photo-Ready ({approvableIds.length})
+              Select Ready ({approvableIds.length})
             </button>
           )}
         </div>

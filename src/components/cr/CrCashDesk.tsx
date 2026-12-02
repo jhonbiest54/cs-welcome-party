@@ -50,6 +50,7 @@ import {
   sendBrowserNotification,
 } from "@/lib/client/browser-notify";
 import { safeRandomId } from "@/lib/client/safe-id";
+import { parseTransferNotes } from "@/lib/format/transfer-notes";
 import { normalizePakPhone } from "@/lib/validation/upload";
 import type { AnnouncementItem } from "@/lib/notifications/service";
 
@@ -164,6 +165,8 @@ function CashDeskInner({
   const [activeTab, setActiveTab] = useState<"collect" | "transfer" | "passes">("collect");
   const [count, setCount] = useState(initialCount);
   const [totalCash, setTotalCash] = useState(initialTotalCash);
+  const [liveCashOpen, setLiveCashOpen] = useState(cashOpen);
+  const [liveCrPassesEnabled, setLiveCrPassesEnabled] = useState(crPassesEnabled);
   const [entries, setEntries] = useState<CrStudentEntry[]>(initialEntries);
   const [transfers, setTransfers] = useState<CrTransferItem[]>(initialTransfers);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -265,6 +268,14 @@ function CashDeskInner({
   useEffect(() => {
     setOwnRegId(initialOwnRegistrationId);
   }, [initialOwnRegistrationId]);
+
+  useEffect(() => {
+    setLiveCashOpen(cashOpen);
+  }, [cashOpen]);
+
+  useEffect(() => {
+    setLiveCrPassesEnabled(crPassesEnabled);
+  }, [crPassesEnabled]);
 
   // Show CR Own Fee popup when due, after password gate, and outside 18h snooze window
   useEffect(() => {
@@ -469,10 +480,46 @@ function CashDeskInner({
     }
   }
 
-  function handleRefreshData() {
+  async function handleRefreshData() {
+    if (refreshing) return;
     setRefreshing(true);
-    router.refresh();
-    setTimeout(() => setRefreshing(false), 650);
+    window.dispatchEvent(new CustomEvent("awkum-sync-notifications"));
+    try {
+      const res = await fetch("/api/cr/refresh", { cache: "no-store" });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        count?: number;
+        totalCash?: number;
+        cashOpen?: boolean;
+        crPassesEnabled?: boolean;
+        ownFeeStatus?: "due" | "pending_verification" | "verified";
+        ownRegistrationId?: string | null;
+        entries?: CrStudentEntry[];
+        transfers?: CrTransferItem[];
+      } | null;
+
+      if (res.ok && json?.ok) {
+        if (typeof json.count === "number") setCount(json.count);
+        if (typeof json.totalCash === "number") setTotalCash(json.totalCash);
+        if (typeof json.cashOpen === "boolean") setLiveCashOpen(json.cashOpen);
+        if (typeof json.crPassesEnabled === "boolean") {
+          setLiveCrPassesEnabled(json.crPassesEnabled);
+        }
+        if (json.ownFeeStatus) setOwnFeeStatus(json.ownFeeStatus);
+        if (json.ownRegistrationId !== undefined) {
+          setOwnRegId(json.ownRegistrationId);
+        }
+        if (Array.isArray(json.entries)) setEntries(json.entries);
+        if (Array.isArray(json.transfers)) setTransfers(json.transfers);
+        pushToast("Synced latest status.", "success");
+      }
+      router.refresh();
+    } catch {
+      router.refresh();
+      pushToast("Could not reach server. Try again.", "error");
+    } finally {
+      setRefreshing(false);
+    }
   }
 
   function goToOnboardingStep(nextStep: number) {
@@ -1089,7 +1136,7 @@ function CashDeskInner({
                     <strong>{feeAmount.toLocaleString()} PKR</strong>
                   </p>
                 </div>
-                {!cashOpen && (
+                {!liveCashOpen && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 border border-rose-200 px-2.5 py-1 text-[11px] font-bold text-rose-700">
                     <Lock className="h-3 w-3" />
                     Closed
@@ -1097,7 +1144,7 @@ function CashDeskInner({
                 )}
               </div>
 
-              {!cashOpen ? (
+              {!liveCashOpen ? (
                 <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
                   Student intake is currently paused by Admin.
                 </div>
@@ -1743,7 +1790,21 @@ function CashDeskInner({
                           TRX: {t.trxId}
                         </p>
                       )}
-                      {t.notes && <p className="text-slate-600">{t.notes}</p>}
+                      {t.notes && (() => {
+                        const parsed = parseTransferNotes(t.notes);
+                        return (
+                          <div className="space-y-1">
+                            {parsed.cleanNote && (
+                              <p className="text-slate-600">{parsed.cleanNote}</p>
+                            )}
+                            {parsed.studentCodes.length > 0 && (
+                              <p className="font-mono-code text-[11px] text-slate-600">
+                                Students: {parsed.studentCodes.join(", ")}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
                       {t.adminNotes && (
                         <p className="rounded-lg bg-white border border-[#e7dfd4] px-2.5 py-1.5 text-slate-700">
                           <strong>Admin Note:</strong> {t.adminNotes}
@@ -1870,7 +1931,7 @@ function CashDeskInner({
                 </p>
               </div>
 
-              {crPassesEnabled && approvedEntries.length > 1 && (
+              {liveCrPassesEnabled && approvedEntries.length > 1 && (
                 <Button
                   type="button"
                   size="sm"
@@ -1884,7 +1945,7 @@ function CashDeskInner({
               )}
             </div>
 
-            {!crPassesEnabled ? (
+            {!liveCrPassesEnabled ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 flex items-start gap-3">
                 <Lock className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
                 <div>

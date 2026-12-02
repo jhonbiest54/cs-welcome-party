@@ -24,8 +24,8 @@ export function ActivityLogClient({
 }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string>("all");
-  const [visibleCount, setVisibleCount] = useState(10);
-  const PAGE_STEP = 10;
+  const [visibleCount, setVisibleCount] = useState(8);
+  const PAGE_STEP = 8;
 
   const filtered = rows.filter((r) => {
     if (category !== "all" && r.category !== category) return false;
@@ -63,8 +63,8 @@ export function ActivityLogClient({
         </a>
       </div>
 
-      <Card className="p-4 sm:p-5 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <Card className="p-3.5 sm:p-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <div className="sm:col-span-2 relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
             <Input
@@ -92,55 +92,55 @@ export function ActivityLogClient({
             <option value="settings">Event Settings</option>
           </Select>
         </div>
+      </Card>
 
-        {filtered.length === 0 ? (
-          <p className="text-xs text-slate-500 py-6 text-center">
-            No matching activity records found.
-          </p>
-        ) : (
-          <div className="space-y-2.5">
-            {visibleRows.map((r) => (
-              <div
-                key={r.id}
-                className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3.5 space-y-1.5 text-xs"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                    <Activity className="h-3.5 w-3.5 text-orange-600 shrink-0" />
-                    <span className="rounded-md border border-orange-200 bg-orange-50 px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase text-orange-800">
-                      {r.category}
-                    </span>
-                    <span className="font-mono-code text-[10px] text-slate-500">
-                      {r.action}
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-slate-400 shrink-0">
-                    {formatPktDateTime(r.at)} PKT
+      {filtered.length === 0 ? (
+        <Card className="p-6 text-center text-xs text-slate-500">
+          No matching activity records found.
+        </Card>
+      ) : (
+        <div className="space-y-2.5">
+          {visibleRows.map((r) => (
+            <div
+              key={r.id}
+              className="rounded-2xl border border-[#e7dfd4] bg-white p-3.5 shadow-2xs space-y-1.5 text-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <Activity className="h-3.5 w-3.5 text-orange-600 shrink-0" />
+                  <span className="rounded-md border border-orange-200 bg-orange-50 px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase text-orange-800">
+                    {r.category}
+                  </span>
+                  <span className="font-mono-code text-[10px] text-slate-500 truncate max-w-[160px] sm:max-w-none">
+                    {r.action}
                   </span>
                 </div>
-
-                <p className="text-sm font-bold text-slate-900">{r.summary}</p>
-                <p className="text-[11px] text-slate-600">
-                  By <strong>{r.actorName}</strong> ({r.actorRole})
-                </p>
-                {r.details && (
-                  <p className="font-mono-code text-[11px] text-slate-500 break-all">
-                    {r.details}
-                  </p>
-                )}
+                <span className="text-[11px] text-slate-400 shrink-0">
+                  {formatPktDateTime(r.at)} PKT
+                </span>
               </div>
-            ))}
 
-            <LoadMoreControls
-              totalItems={filtered.length}
-              visibleCount={visibleCount}
-              step={PAGE_STEP}
-              onLoadMore={() => setVisibleCount((v) => v + PAGE_STEP)}
-              onShowAll={() => setVisibleCount(filtered.length)}
-            />
-          </div>
-        )}
-      </Card>
+              <p className="text-sm font-bold text-slate-900">{r.summary}</p>
+              <p className="text-[11px] text-slate-600">
+                By <strong>{r.actorName}</strong> ({r.actorRole})
+              </p>
+              {r.details && (
+                <p className="font-mono-code text-[11px] text-slate-500 break-all">
+                  {r.details}
+                </p>
+              )}
+            </div>
+          ))}
+
+          <LoadMoreControls
+            totalItems={filtered.length}
+            visibleCount={visibleCount}
+            step={PAGE_STEP}
+            onLoadMore={() => setVisibleCount((v) => v + PAGE_STEP)}
+            onShowAll={() => setVisibleCount(filtered.length)}
+          />
+        </div>
+      )}
     </div>
   );
 }

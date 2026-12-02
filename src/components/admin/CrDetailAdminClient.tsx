@@ -195,35 +195,36 @@ export function CrDetailAdminClient({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-2">
         <Link
           href="/admin/cash"
-          className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-[#dfd7cb] bg-white px-3.5 text-sm font-semibold text-slate-700 hover:border-orange-300 transition-all active:scale-[0.97]"
+          className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#dfd7cb] bg-white px-3 text-xs sm:text-sm font-semibold text-slate-700 hover:border-orange-300 transition-all active:scale-[0.97] whitespace-nowrap shrink-0"
         >
-          <ArrowLeft className="h-4 w-4" />
-          Back to CR Cards
+          <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+          Back
         </Link>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {approvedCount > 0 && (
             <a
               href={`/api/admin/passes/zip?crId=${cr.userId}`}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-orange-300 bg-orange-50 hover:bg-orange-100 px-3.5 text-sm font-bold text-orange-800 transition-all active:scale-[0.97]"
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-orange-300 bg-orange-50 hover:bg-orange-100 px-3 text-xs sm:text-sm font-bold text-orange-800 transition-all active:scale-[0.97] whitespace-nowrap"
             >
-              <Download className="h-4 w-4" />
-              Download ZIP ({approvedCount})
+              <Download className="h-3.5 w-3.5 shrink-0" />
+              ZIP ({approvedCount})
             </a>
           )}
           {pendingIds.length > 0 && availableCredit > 0 && (
             <Button
               type="button"
               variant="primary"
-              size="md"
+              size="sm"
               loading={batchApproving}
               onClick={handleBatchApproveAll}
+              className="min-h-[40px] px-3 text-xs sm:text-sm whitespace-nowrap"
             >
-              <CheckCircle2 className="h-4 w-4" />
-              Approve Covered ({pendingIds.length})
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              Approve ({pendingIds.length})
             </Button>
           )}
         </div>
@@ -274,13 +275,13 @@ export function CrDetailAdminClient({
       </Card>
 
       {/* Filter Pills */}
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-4 gap-1.5">
         {(["all", "pending", "approved", "rejected"] as const).map((tab) => (
           <button
             key={tab}
             type="button"
             onClick={() => setFilter(tab)}
-            className={`min-h-[40px] rounded-xl border px-3.5 text-xs font-bold uppercase transition-all active:scale-[0.97] cursor-pointer ${
+            className={`min-h-[38px] rounded-xl border px-2 text-[11px] sm:text-xs font-bold uppercase transition-all active:scale-[0.97] cursor-pointer truncate ${
               filter === tab
                 ? "border-orange-500 bg-orange-600 text-white"
                 : "border-[#dfd7cb] bg-white text-slate-700 hover:border-orange-300"

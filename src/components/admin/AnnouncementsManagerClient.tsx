@@ -2,8 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Megaphone, Send, Trash2 } from "lucide-react";
-import { Button, Card, Input, LoadMoreControls, Select, useToast } from "@/components/ui";
+import { Eye, Megaphone, Send, Trash2 } from "lucide-react";
+import { Button, Card, Input, LoadMoreControls, Modal, Select, useToast } from "@/components/ui";
 import type { AnnouncementItem } from "@/lib/notifications/service";
 
 function formatPktDateTime(iso: string): string {
@@ -20,10 +20,8 @@ function formatPktDateTime(iso: string): string {
 
 export function AnnouncementsManagerClient({
   initialAnnouncements,
-  totalCrCount,
 }: {
   initialAnnouncements: AnnouncementItem[];
-  totalCrCount: number;
 }) {
   const router = useRouter();
   const { pushToast } = useToast();
@@ -37,6 +35,7 @@ export function AnnouncementsManagerClient({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(8);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [viewTarget, setViewTarget] = useState<AnnouncementItem | null>(null);
 
   async function handlePublish(e: FormEvent) {
     e.preventDefault();
@@ -188,9 +187,16 @@ export function AnnouncementsManagerClient({
                         >
                           {a.priority}
                         </span>
-                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono-code text-[10px] font-bold text-emerald-700">
-                          OK&apos;d: {a.ackCount ?? 0} / {totalCrCount} CRs
-                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setViewTarget(a)}
+                          aria-label="View CRs who saw this announcement"
+                          title="View CRs who read this notice"
+                          className="inline-flex items-center gap-1 rounded-full border border-[#dfd7cb] bg-white hover:border-orange-300 px-2.5 py-0.5 font-mono-code text-[11px] font-bold text-slate-700 hover:text-orange-700 cursor-pointer"
+                        >
+                          <Eye className="h-3.5 w-3.5 text-slate-500" />
+                          <span>{a.ackCount ?? 0}</span>
+                        </button>
                       </div>
                       <p className="text-sm font-extrabold text-slate-900">
                         {a.title}
@@ -242,6 +248,44 @@ export function AnnouncementsManagerClient({
           )}
         </Card>
       </div>
+
+      <Modal
+        open={viewTarget !== null}
+        onClose={() => setViewTarget(null)}
+        title={`Viewed By (${viewTarget?.ackCount ?? 0})`}
+        size="md"
+      >
+        <div className="space-y-2 max-w-full">
+          {!viewTarget?.views || viewTarget.views.length === 0 ? (
+            <p className="py-4 text-center text-xs text-slate-500">
+              No CR has opened/acknowledged this notice yet.
+            </p>
+          ) : (
+            <div className="divide-y divide-[#ede4d8] rounded-2xl border border-[#ede4d8] bg-[#faf8f5]">
+              {viewTarget.views.map((v) => (
+                <div
+                  key={v.staffId}
+                  className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-bold text-slate-900 truncate">
+                      {v.fullName}
+                    </p>
+                    {v.classLabel && (
+                      <p className="font-mono-code text-[11px] text-slate-500">
+                        {v.classLabel}
+                      </p>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-slate-500 whitespace-nowrap shrink-0">
+                    {formatPktDateTime(v.seenAt)} PKT
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -89,23 +89,24 @@ export function AdminScansClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <a
             href="/api/admin/export"
-            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 hover:bg-orange-500 px-4 text-sm font-semibold text-white shadow-sm whitespace-nowrap"
+            className="min-h-[40px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl bg-orange-600 hover:bg-orange-500 px-3.5 text-xs sm:text-sm font-semibold text-white shadow-xs whitespace-nowrap"
           >
-            <Download className="h-4 w-4" />
-            Export Excel (.xlsx)
+            <Download className="h-3.5 w-3.5 shrink-0" />
+            Export Excel
           </a>
           <Button
             type="button"
             variant="secondary"
-            size="md"
+            size="sm"
             loading={refreshing}
             onClick={handleRefresh}
+            className="min-h-[40px] flex-1 sm:flex-initial px-3.5 text-xs sm:text-sm whitespace-nowrap"
           >
-            <RefreshCw className="h-4 w-4" />
-            Refresh Feed
+            <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+            Refresh
           </Button>
         </div>
       </div>

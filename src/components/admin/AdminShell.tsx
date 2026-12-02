@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { m } from "framer-motion";
@@ -37,12 +37,13 @@ export function AdminShell({
   const pathname = usePathname();
   const router = useRouter();
   const isSuperAdmin = profile.role === "super_admin";
-  const [refreshing, setRefreshing] = useState(false);
+  const [refreshing, startRefreshTransition] = useTransition();
 
   function handleAdminRefresh() {
-    setRefreshing(true);
-    router.refresh();
-    setTimeout(() => setRefreshing(false), 600);
+    window.dispatchEvent(new CustomEvent("awkum-sync-notifications"));
+    startRefreshTransition(() => {
+      router.refresh();
+    });
   }
 
   useEffect(() => {
@@ -159,7 +160,7 @@ export function AdminShell({
       <ToastProvider>
         <div className="min-h-screen w-full bg-[#faf8f5] text-slate-900">
           {/* Mobile Top Header */}
-          <header className="lg:hidden sticky top-0 z-30 transform-gpu border-b border-[#e7dfd4] bg-white px-4 py-3 flex items-center justify-between gap-3">
+          <header className="lg:hidden sticky top-0 z-30 border-b border-[#e7dfd4] bg-white px-4 py-3 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <span className="inline-flex items-center gap-1.5 font-mono-code text-[10px] font-bold uppercase text-orange-700">
                 <ShieldCheck className="h-3.5 w-3.5" />
@@ -180,13 +181,6 @@ export function AdminShell({
               >
                 <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin text-orange-600" : ""}`} />
               </button>
-              <a
-                href="/api/admin/export"
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50 px-3 text-xs font-semibold text-orange-800 transition-transform active:scale-[0.97]"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Excel
-              </a>
               <LogoutButton
                 redirectTo="/login"
                 label="Sign out"
@@ -292,17 +286,22 @@ export function AdminShell({
             </aside>
 
             {/* Main Content */}
-            <main className="relative z-10 isolate px-4 sm:px-6 lg:px-0 pt-5 lg:pt-0 pb-28 lg:pb-8 min-w-0">
+            <main className="relative z-10 overflow-x-clip px-4 sm:px-6 lg:px-0 pt-5 lg:pt-0 pb-28 lg:pb-8 min-w-0">
               {children}
             </main>
           </div>
 
-          {/* Mobile Bottom Tab Bar */}
+          {/* Mobile Bottom Tab Bar — fitted cleanly on screen, never slides horizontally */}
           <nav
             aria-label="Mobile admin navigation"
-            className="lg:hidden fixed bottom-0 left-0 right-0 z-30 transform-gpu border-t border-[#e7dfd4] bg-white px-1.5 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))]"
+            className="lg:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-[#e7dfd4] bg-white px-1 pt-1 pb-[calc(0.35rem+env(safe-area-inset-bottom))] overflow-hidden"
           >
-            <div className="flex items-center justify-between gap-0.5 overflow-x-auto no-scrollbar">
+            <div
+              className="grid w-full gap-0 overflow-hidden"
+              style={{
+                gridTemplateColumns: `repeat(${navItems.length}, minmax(0, 1fr))`,
+              }}
+            >
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = isActive(item.href, item.exact);
@@ -311,9 +310,9 @@ export function AdminShell({
                     key={item.href}
                     href={item.href}
                     prefetch={true}
-                    className={`relative min-h-[46px] min-w-[43px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1 text-[9.5px] font-semibold transition-transform active:scale-[0.95] shrink-0 ${
+                    className={`relative min-h-[46px] flex flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 py-1 text-[9.5px] leading-tight font-semibold tracking-tight overflow-hidden ${
                       active
-                        ? "bg-orange-50 border border-orange-200/70 text-orange-700"
+                        ? "bg-orange-50 border border-orange-200/80 text-orange-700"
                         : "text-slate-600 hover:text-slate-900"
                     }`}
                   >

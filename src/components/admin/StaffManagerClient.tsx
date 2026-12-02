@@ -225,18 +225,20 @@ export function StaffManagerClient({
         </div>
       )}
 
-      {/* 1. CR Onboarding & Active Accounts */}
+      {/* 1. CR Onboarding & Active Accounts — flat standalone cards prevent mobile Chrome scroll mix-up */}
       {(!isSuperAdmin || activeTab === "cr") && (
-      <Card className="p-5 space-y-4">
-        <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-          <UserCheck className="h-4 w-4 text-orange-600" />
-          CR Onboarding &amp; Accounts ({crApplicants.length})
-        </h2>
-        <div className="space-y-3 isolate">
+      <div className="space-y-3">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+            <UserCheck className="h-4 w-4 text-orange-600" />
+            CR Onboarding &amp; Accounts ({crApplicants.length})
+          </h2>
+        </div>
+        <div className="space-y-2.5">
           {crApplicants.slice(0, crVisible).map((cr) => (
             <div
               key={cr.user_id}
-              className="relative rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              className="rounded-2xl border border-[#e7dfd4] bg-white p-3.5 sm:p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
               <div className="min-w-0">
                 <p className="font-bold text-slate-900">
@@ -337,7 +339,7 @@ export function StaffManagerClient({
                 )}
               </div>
 
-              <div className="flex flex-wrap gap-2 shrink-0">
+              <div className="w-full sm:w-auto flex flex-wrap sm:flex-nowrap items-center gap-1.5 shrink-0">
                 {cr.onboarding_status === "pending_approval" && (
                   <>
                     <Button
@@ -357,9 +359,10 @@ export function StaffManagerClient({
                           `act-${cr.user_id}`
                         )
                       }
+                      className="min-h-[36px] px-2.5 text-xs whitespace-nowrap"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      Activate /cr
+                      Activate
                     </Button>
                     <Button
                       type="button"
@@ -378,8 +381,9 @@ export function StaffManagerClient({
                           `fee-${cr.user_id}`
                         )
                       }
+                      className="min-h-[36px] px-2.5 text-xs whitespace-nowrap"
                     >
-                      Approve for Fee
+                      Fee Gate
                     </Button>
                   </>
                 )}
@@ -403,9 +407,10 @@ export function StaffManagerClient({
                         `act-${cr.user_id}`
                       )
                     }
+                    className="min-h-[36px] px-2.5 text-xs whitespace-nowrap"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    Activate /cr
+                    Activate
                   </Button>
                 )}
 
@@ -419,9 +424,10 @@ export function StaffManagerClient({
                         setPwTarget(cr);
                         setPwValue("");
                       }}
+                      className="min-h-[36px] flex-1 sm:flex-initial px-2.5 text-xs whitespace-nowrap"
                     >
-                      <KeyRound className="h-3.5 w-3.5" />
-                      Set Password
+                      <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                      Pass
                     </Button>
                     <Button
                       type="button"
@@ -440,23 +446,11 @@ export function StaffManagerClient({
                           `tog-${cr.user_id}`
                         )
                       }
+                      className="min-h-[36px] flex-1 sm:flex-initial px-2.5 text-xs whitespace-nowrap"
                     >
-                      {cr.active ? "Deactivate" : "Reactivate"}
+                      {cr.active ? "Disable" : "Enable"}
                     </Button>
                   </>
-                )}
-
-                {isSuperAdmin && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setDeleteTarget(cr)}
-                    className="border-rose-200 text-rose-700 hover:bg-rose-50 hover:border-rose-300"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Remove
-                  </Button>
                 )}
 
                 {cr.onboarding_status !== "rejected" &&
@@ -478,11 +472,25 @@ export function StaffManagerClient({
                           `dec-${cr.user_id}`
                         )
                       }
+                      className="min-h-[36px] px-2.5 text-xs whitespace-nowrap"
                     >
                       <XCircle className="h-3.5 w-3.5 text-rose-600" />
                       Decline
                     </Button>
                   )}
+
+                {isSuperAdmin && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setDeleteTarget(cr)}
+                    className="min-h-[36px] flex-1 sm:flex-initial px-2.5 text-xs border-rose-200 text-rose-700 hover:bg-rose-50 hover:border-rose-300 whitespace-nowrap"
+                  >
+                    <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                    Remove
+                  </Button>
+                )}
               </div>
             </div>
           ))}
@@ -497,7 +505,7 @@ export function StaffManagerClient({
             onShowAll={() => setCrVisible(crApplicants.length)}
           />
         </div>
-      </Card>
+      </div>
       )}
 
       {/* 2. Core Admin & Scanner Staff (Super Admin Only) */}
@@ -618,7 +626,7 @@ export function StaffManagerClient({
                   )}
                 </div>
                 {s.user_id !== currentUserId && (
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <div className="w-full sm:w-auto flex items-center gap-1.5 shrink-0">
                     <Button
                       type="button"
                       size="sm"
@@ -627,9 +635,10 @@ export function StaffManagerClient({
                         setPwTarget(s);
                         setPwValue("");
                       }}
+                      className="min-h-[36px] flex-1 sm:flex-initial px-2.5 text-xs whitespace-nowrap"
                     >
-                      <KeyRound className="h-3.5 w-3.5" />
-                      Password
+                      <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                      Pass
                     </Button>
                     <Button
                       type="button"
@@ -645,8 +654,9 @@ export function StaffManagerClient({
                           `${s.full_name} active=${!s.active}.`
                         )
                       }
+                      className="min-h-[36px] flex-1 sm:flex-initial px-2.5 text-xs whitespace-nowrap"
                     >
-                      {s.active ? "Deactivate" : "Reactivate"}
+                      {s.active ? "Disable" : "Enable"}
                     </Button>
                     {s.role !== "super_admin" && (
                       <Button
@@ -654,9 +664,9 @@ export function StaffManagerClient({
                         size="sm"
                         variant="secondary"
                         onClick={() => setDeleteTarget(s)}
-                        className="border-rose-200 text-rose-700 hover:bg-rose-50 hover:border-rose-300"
+                        className="min-h-[36px] flex-1 sm:flex-initial px-2.5 text-xs border-rose-200 text-rose-700 hover:bg-rose-50 hover:border-rose-300 whitespace-nowrap"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-3.5 w-3.5 shrink-0" />
                         Remove
                       </Button>
                     )}
@@ -756,7 +766,7 @@ export function StaffManagerClient({
             </Button>
           </form>
 
-          <div className="pt-3 border-t border-[#ede4d8] space-y-2.5 isolate">
+          <div className="pt-3 border-t border-[#ede4d8] space-y-2.5">
             {allowlist.slice(0, allowVisible).map((a) => {
               const linkedProfile = staffList.find(
                 (s) => s.email.toLowerCase() === a.email.toLowerCase()
@@ -833,7 +843,7 @@ export function StaffManagerClient({
                       )}
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <div className="w-full sm:w-auto flex items-center gap-1.5 shrink-0">
                     {linkedProfile && (
                       <Button
                         type="button"
@@ -843,9 +853,10 @@ export function StaffManagerClient({
                           setPwTarget(linkedProfile);
                           setPwValue("");
                         }}
+                        className="min-h-[36px] flex-1 sm:flex-initial px-2.5 text-xs whitespace-nowrap"
                       >
-                        <KeyRound className="h-3.5 w-3.5" />
-                        Set Password
+                        <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                        Pass
                       </Button>
                     )}
                     <Button
@@ -862,6 +873,7 @@ export function StaffManagerClient({
                           `Allowlist updated for ${a.email}.`
                         )
                       }
+                      className="min-h-[36px] flex-1 sm:flex-initial px-2.5 text-xs whitespace-nowrap"
                     >
                       {a.active ? "Disable" : "Enable"}
                     </Button>

@@ -2,6 +2,13 @@ import "server-only";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { StaffRole } from "@/types/database";
 
+export interface AnnouncementViewItem {
+  staffId: string;
+  fullName: string;
+  classLabel: string;
+  seenAt: string;
+}
+
 export interface AnnouncementItem {
   id: string;
   title: string;
@@ -11,6 +18,7 @@ export interface AnnouncementItem {
   createdByName: string;
   acknowledged?: boolean;
   ackCount?: number;
+  views?: AnnouncementViewItem[];
 }
 
 export interface AppNotificationItem {
@@ -47,8 +55,9 @@ export async function listActiveAnnouncements(
         .limit(200),
       admin
         .from("audit_log")
-        .select("target_id, staff_id")
+        .select("target_id, staff_id, at")
         .eq("action", ANNOUNCEMENT_ACK)
+        .order("at", { ascending: false })
         .limit(1000),
     ]);
 
@@ -58,15 +67,42 @@ export async function listActiveAnnouncements(
       .filter((id): id is string => Boolean(id))
   );
 
-  const ackMap = new Map<string, Set<string>>();
+  const ackStaffIds = Array.from(
+    new Set(
+      (ackRows ?? [])
+        .map((r) => r.staff_id)
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+
+  const staffMetaMap = new Map<string, { fullName: string; classLabel: string }>();
+  if (ackStaffIds.length > 0) {
+    const { data: staffRows } = await admin
+      .from("staff_profiles")
+      .select("user_id, full_name, assigned_program, assigned_semester, assigned_section")
+      .in("user_id", ackStaffIds);
+    for (const s of staffRows ?? []) {
+      const prog = (s.assigned_program ?? "").toUpperCase();
+      const sem = s.assigned_semester ?? "";
+      const sec = s.assigned_section ?? "";
+      staffMetaMap.set(s.user_id, {
+        fullName: s.full_name,
+        classLabel: prog ? `${prog} · Sem ${sem} (${sec})` : "Staff",
+      });
+    }
+  }
+
+  const ackMap = new Map<string, Map<string, string>>();
   for (const row of ackRows ?? []) {
     if (!row.target_id || !row.staff_id) continue;
-    let set = ackMap.get(row.target_id);
-    if (!set) {
-      set = new Set<string>();
-      ackMap.set(row.target_id, set);
+    let map = ackMap.get(row.target_id);
+    if (!map) {
+      map = new Map<string, string>();
+      ackMap.set(row.target_id, map);
     }
-    set.add(row.staff_id);
+    if (!map.has(row.staff_id)) {
+      map.set(row.staff_id, row.at);
+    }
   }
 
   const items: AnnouncementItem[] = [];
@@ -80,7 +116,19 @@ export async function listActiveAnnouncements(
       typeof meta.createdByName === "string"
         ? meta.createdByName
         : "Administration";
-    const ackSet = ackMap.get(row.target_id);
+    const ackUsers = ackMap.get(row.target_id);
+    const views: AnnouncementViewItem[] = ackUsers
+      ? Array.from(ackUsers.entries()).map(([sid, seenAt]) => {
+          const info = staffMetaMap.get(sid);
+          return {
+            staffId: sid,
+            fullName: info?.fullName ?? "CR Member",
+            classLabel: info?.classLabel ?? "",
+            seenAt,
+          };
+        })
+      : [];
+
     items.push({
       id: row.target_id,
       title,
@@ -88,8 +136,9 @@ export async function listActiveAnnouncements(
       priority,
       createdAt: row.at,
       createdByName,
-      acknowledged: viewerUserId ? Boolean(ackSet?.has(viewerUserId)) : undefined,
-      ackCount: ackSet?.size ?? 0,
+      acknowledged: viewerUserId ? Boolean(ackUsers?.has(viewerUserId)) : undefined,
+      ackCount: views.length,
+      views,
     });
   }
 
