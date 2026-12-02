@@ -23,8 +23,10 @@ import { BlobSelect, BlurReveal } from "@/components/ui/motion-kit";
 
 export function CrLoginCard({
   adminContactPhone,
+  crApplicationsOpen = false,
 }: {
   adminContactPhone: string;
+  crApplicationsOpen?: boolean;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<"signin" | "apply">("signin");
@@ -229,7 +231,7 @@ export function CrLoginCard({
                   )}
                 </button>
               </form>
-            ) : (
+            ) : crApplicationsOpen ? (
               <div className="space-y-4 rounded-2xl border border-orange-200 bg-orange-50/60 p-5">
                 <h2 className="text-base font-bold text-slate-900">
                   Apply as Class Representative (CR)
@@ -247,6 +249,24 @@ export function CrLoginCard({
                   Open CR Application Form
                   <ArrowRight className="h-4 w-4" />
                 </Link>
+              </div>
+            ) : (
+              <div className="space-y-4 rounded-2xl border border-amber-200 bg-amber-50/70 p-5">
+                <h2 className="text-base font-bold text-slate-900">
+                  CR / GR Applications Closed
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                  Applications are currently closed by the Administrator. Please
+                  contact the Administrator for manual application and account
+                  creation.
+                </p>
+                <a
+                  href={`tel:${adminContactPhone}`}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-900 hover:border-orange-400"
+                >
+                  <Phone className="h-4 w-4 text-orange-600" />
+                  Contact Admin: {adminContactPhone}
+                </a>
               </div>
             )}
           </div>

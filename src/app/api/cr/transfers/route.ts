@@ -19,6 +19,7 @@ const createTransferSchema = z
       }),
     notes: z.string().trim().max(300).optional().nullable(),
     selectedRegistrationIds: z.array(z.string().uuid()).optional(),
+    isOwnFee: z.boolean().optional(),
   })
   .superRefine((val, ctx) => {
     if (val.transferMethod !== "cash") {
@@ -95,9 +96,14 @@ export async function POST(request: NextRequest) {
 
   let effectiveAmount = parsed.data.amount;
   let finalNotes = parsed.data.notes?.trim() || "";
+  const ownRegId = session.profile.own_registration_id;
+  let includesOwnFee = Boolean(parsed.data.isOwnFee);
 
   if (parsed.data.selectedRegistrationIds && parsed.data.selectedRegistrationIds.length > 0) {
     const uniqueIds = Array.from(new Set(parsed.data.selectedRegistrationIds));
+    if (ownRegId && uniqueIds.includes(ownRegId)) {
+      includesOwnFee = true;
+    }
     const { data: selectedRegs } = await admin
       .from("registrations")
       .select("id, reg_id, amount, status")
@@ -116,6 +122,10 @@ export async function POST(request: NextRequest) {
     const regCodes = validPending.map((r) => r.reg_id).join(", ");
     const tag = `[Students: ${regCodes}]`;
     finalNotes = finalNotes ? `${finalNotes} ${tag}` : tag;
+  }
+
+  if (includesOwnFee && !finalNotes.includes("[CR_OWN_FEE]")) {
+    finalNotes = finalNotes ? `[CR_OWN_FEE] ${finalNotes}` : "[CR_OWN_FEE] CR Own Fee Settlement";
   }
 
   if (effectiveAmount <= 0 || effectiveAmount > remaining) {
@@ -160,6 +170,18 @@ export async function POST(request: NextRequest) {
       .createSignedUrl(inserted.receipt_path, 300);
     receiptUrl = signed?.signedUrl ?? null;
   }
+
+  await admin.from("audit_log").insert({
+    staff_id: session.userId,
+    action: "CR_TRANSFER_SUBMITTED",
+    target_id: inserted.id,
+    meta: {
+      crName: session.profile.full_name,
+      amount: inserted.amount,
+      method: inserted.transfer_method,
+      isOwnFee: includesOwnFee,
+    },
+  });
 
   return NextResponse.json({ ok: true, transfer: inserted, receiptUrl }, { status: 201 });
 }

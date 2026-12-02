@@ -127,6 +127,7 @@ export interface Database {
           strict_qr_only: boolean;
           id_prefix: string;
           admin_contact_phone: string;
+          cr_applications_open?: boolean;
         };
         Insert: Partial<Database["public"]["Tables"]["event_settings"]["Row"]>;
         Update: Partial<Database["public"]["Tables"]["event_settings"]["Row"]>;

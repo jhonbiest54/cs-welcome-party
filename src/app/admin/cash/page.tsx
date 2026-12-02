@@ -1,5 +1,6 @@
 import { requireStaffPage } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { CR_OWN_FEE_TAG, getCrOwnFeeStates } from "@/lib/cr/own-fee";
 import {
   CashHandoverClient,
   type AdminCrTransferItem,
@@ -50,6 +51,7 @@ export default async function AdminCashPage() {
   ]);
 
   const staffMap = new Map((crList ?? []).map((c) => [c.user_id, c.full_name]));
+  const ownFeeStates = await getCrOwnFeeStates((crList ?? []).map((c) => c.user_id));
 
   const rows: CrCashSummaryItem[] = (crList ?? []).map((cr) => {
     const entries = (cashRegs ?? []).filter(
@@ -87,6 +89,7 @@ export default async function AdminCashPage() {
       handedOver,
       availableCredit,
       outstanding: Math.max(0, collected - handedOver),
+      ownFeeStatus: ownFeeStates[cr.user_id]?.status ?? "due",
       pendingTransfers,
     };
   });
@@ -117,6 +120,7 @@ export default async function AdminCashPage() {
         transferMethod: t.transfer_method,
         trxId: t.trx_id,
         notes: t.notes,
+        isOwnFee: Boolean(t.notes?.includes(CR_OWN_FEE_TAG)),
         status: t.status,
         adminNotes: t.admin_notes,
         createdAt: t.created_at,

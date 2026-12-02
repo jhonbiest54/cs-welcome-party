@@ -1,0 +1,139 @@
+import "server-only";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+
+export interface ActivityLogRow {
+  id: number;
+  at: string;
+  action: string;
+  category: "staff" | "finance" | "registrations" | "settings" | "notices" | "other";
+  summary: string;
+  actorName: string;
+  actorRole: string;
+  targetId: string | null;
+  details: string;
+}
+
+function classifyCategory(
+  action: string
+): ActivityLogRow["category"] {
+  if (
+    action.includes("STAFF") ||
+    action.includes("ALLOWLIST") ||
+    action.includes("ONBOARDING") ||
+    action.includes("PASSWORD")
+  ) {
+    return "staff";
+  }
+  if (
+    action.includes("TRANSFER") ||
+    action.includes("OWN_FEE") ||
+    action.includes("PAYMENT") ||
+    action.includes("CASH")
+  ) {
+    return "finance";
+  }
+  if (action.includes("REG_") || action.includes("STUDENT")) {
+    return "registrations";
+  }
+  if (action.includes("ANNOUNCEMENT")) {
+    return "notices";
+  }
+  if (action.includes("SETTING") || action.includes("CR_PASSES")) {
+    return "settings";
+  }
+  return "other";
+}
+
+function summarizeAction(action: string, meta: Record<string, unknown>): string {
+  switch (action) {
+    case "ALLOWLIST_UPSERT":
+      return `Allowed / Activated CR: ${meta.email ?? ""}`;
+    case "ALLOWLIST_TOGGLE":
+      return `Allowlist active=${String(meta.active ?? "")}`;
+    case "CR_ONBOARDING_DECISION":
+      return `CR Onboarding: ${String(meta.decision ?? "")} (${meta.email ?? ""})`;
+    case "CREATE_STAFF_ACCOUNT":
+      return `Created ${String(meta.role ?? "").toUpperCase()} account: ${meta.email ?? ""}`;
+    case "STAFF_PASSWORD_RESET":
+      return "Updated staff / CR password";
+    case "STAFF_TOGGLE_ACTIVE":
+      return `Changed staff active status to ${String(meta.active ?? "")}`;
+    case "STAFF_ACCOUNT_DELETED":
+      return `Deleted ${String(meta.role ?? "").toUpperCase()} account: ${meta.fullName ?? ""} (${meta.email ?? ""})`;
+    case "CR_OWN_FEE_PREPARED":
+      return `CR prepared own fee settlement (${meta.regId ?? ""} · ${meta.amount ?? 2000} PKR)`;
+    case "CR_OWN_FEE_REMIND_LATER":
+      return "CR snoozed own fee reminder for 18 hours";
+    case "CR_OWN_FEE_VERIFIED":
+      return `Verified CR Own Fee (${meta.amount ?? 2000} PKR)`;
+    case "CR_TRANSFER_SUBMITTED":
+      return `${meta.crName ?? "CR"} submitted ${meta.isOwnFee ? "CR Own Fee" : "Settlement"} (${meta.amount ?? 0} PKR via ${String(meta.method ?? "cash").toUpperCase()})`;
+    case "CR_TRANSFER_APPROVED":
+      return `Approved settlement (${meta.amount ?? 0} PKR · ${meta.approvedStudentsCount ?? 0} passes)`;
+    case "CR_TRANSFER_REJECTED":
+      return `Rejected settlement (${meta.amount ?? 0} PKR)`;
+    case "CR_STUDENT_REGISTERED":
+      return `${meta.crName ?? "CR"} recorded student ${meta.studentName ?? ""} (${meta.regId ?? ""})`;
+    case "CR_APPLICATION_SUBMITTED":
+      return `${meta.fullName ?? "Applicant"} applied as CR (${String(meta.program ?? "").toUpperCase()} Sem ${meta.semester ?? ""} ${meta.section ?? ""})`;
+    case "UPDATE_EVENT_SETTINGS":
+      return `Updated Event Settings (Fee: ${meta.feeAmount ?? ""} PKR, Card v${meta.cardVersion ?? ""})`;
+    case "TOGGLE_CR_PASSES":
+      return `CR Pass Downloads ${meta.enabled ? "ENABLED" : "DISABLED"}`;
+    case "CR_APPLICATIONS_SETTING":
+      return `CR Self-Applications (/cr/apply) ${meta.open ? "OPENED" : "CLOSED"}`;
+    case "CREATE_PAYMENT_ACCOUNT":
+      return `Added payment account: ${meta.label ?? ""}`;
+    case "UPDATE_PAYMENT_ACCOUNT":
+      return `Updated payment account: ${meta.label ?? ""}`;
+    case "TOGGLE_PAYMENT_ACCOUNT":
+      return `Payment account active=${String(meta.active ?? "")}`;
+    case "CR_ANNOUNCEMENT":
+      return `Published CR Announcement: ${meta.title ?? ""}`;
+    case "CR_ANNOUNCEMENT_DELETED":
+      return "Removed CR Announcement";
+    case "CR_ANNOUNCEMENT_ACK":
+      return "CR acknowledged announcement";
+    default:
+      return action.replace(/_/g, " ");
+  }
+}
+
+export async function getSuperAdminActivityLog(
+  limit = 1000
+): Promise<ActivityLogRow[]> {
+  const admin = createSupabaseAdminClient();
+  const [{ data: logs }, { data: staffRows }] = await Promise.all([
+    admin
+      .from("audit_log")
+      .select("id, at, staff_id, action, target_id, meta")
+      .neq("action", "CR_CREDENTIAL_SNAPSHOT")
+      .order("at", { ascending: false })
+      .limit(limit),
+    admin.from("staff_profiles").select("user_id, full_name, role"),
+  ]);
+
+  const staffMap = new Map(
+    (staffRows ?? []).map((s) => [s.user_id, { name: s.full_name, role: s.role }])
+  );
+
+  return (logs ?? []).map((row) => {
+    const meta = (row.meta as Record<string, unknown> | null) ?? {};
+    const actor = row.staff_id ? staffMap.get(row.staff_id) : undefined;
+    const cleanMetaEntries = Object.entries(meta)
+      .filter(([k]) => k !== "enc")
+      .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
+
+    return {
+      id: row.id,
+      at: row.at,
+      action: row.action,
+      category: classifyCategory(row.action),
+      summary: summarizeAction(row.action, meta),
+      actorName: actor?.name ?? "System",
+      actorRole: actor?.role ? actor.role.toUpperCase() : "SYSTEM",
+      targetId: row.target_id,
+      details: cleanMetaEntries.join(" · "),
+    };
+  });
+}

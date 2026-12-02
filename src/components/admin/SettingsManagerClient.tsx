@@ -1,8 +1,13 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { CreditCard, Save, Settings } from "lucide-react";
+import { Bell, BellOff, CreditCard, Save, Settings } from "lucide-react";
+import {
+  enableBrowserNotifications,
+  getBrowserNotificationPref,
+  setBrowserNotificationPref,
+} from "@/lib/client/browser-notify";
 import { Button, Card, Input, Select, useToast } from "@/components/ui";
 import type { Database } from "@/types/database";
 
@@ -12,14 +17,31 @@ type PaymentAccountRow = Database["public"]["Tables"]["payment_accounts"]["Row"]
 export function SettingsManagerClient({
   settings,
   accounts,
+  initialCrApplicationsOpen = false,
+  currentUserId = "",
   isSuperAdmin,
 }: {
   settings: EventSettingsRow;
   accounts: PaymentAccountRow[];
+  initialCrApplicationsOpen?: boolean;
+  currentUserId?: string;
   isSuperAdmin: boolean;
 }) {
   const router = useRouter();
   const { pushToast } = useToast();
+  const notifyKey = `awkum_browser_notify_admin_${currentUserId}`;
+  const [browserNotifyOn, setBrowserNotifyOn] = useState(false);
+  const [togglingNotify, setTogglingNotify] = useState(false);
+  const [notifyHint, setNotifyHint] = useState<string | null>(null);
+
+  useEffect(() => {
+    setBrowserNotifyOn(
+      getBrowserNotificationPref(notifyKey) &&
+        typeof window !== "undefined" &&
+        "Notification" in window &&
+        Notification.permission === "granted"
+    );
+  }, [notifyKey]);
 
   // Event Settings
   const [eventTitle, setEventTitle] = useState(settings.event_title);
@@ -44,6 +66,9 @@ export function SettingsManagerClient({
   );
   const [crPassesEnabled, setCrPassesEnabled] = useState(
     settings.cr_passes_enabled
+  );
+  const [crApplicationsOpen, setCrApplicationsOpen] = useState(
+    initialCrApplicationsOpen
   );
   const [scannerEnabled, setScannerEnabled] = useState(
     settings.scanner_enabled
@@ -78,6 +103,7 @@ export function SettingsManagerClient({
           registrationOpen,
           cashSubmissionsOpen,
           crPassesEnabled,
+          crApplicationsOpen,
           maxSeats: maxSeats ? Number(maxSeats) : null,
           scannerEnabled,
           strictQrOnly,
@@ -255,6 +281,11 @@ export function SettingsManagerClient({
                 set: setCrPassesEnabled,
               },
               {
+                label: "CR Applications Open (/cr/apply)",
+                checked: crApplicationsOpen,
+                set: setCrApplicationsOpen,
+              },
+              {
                 label: "Gate Scanner Enabled",
                 checked: scannerEnabled,
                 set: setScannerEnabled,
@@ -399,6 +430,68 @@ export function SettingsManagerClient({
               Add Payment Account
             </Button>
           </form>
+        )}
+      </Card>
+
+      {/* Personal Browser Notifications Setting */}
+      <Card className="p-5 sm:p-6 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+              {browserNotifyOn ? (
+                <Bell className="h-4 w-4 text-emerald-600" />
+              ) : (
+                <BellOff className="h-4 w-4 text-slate-500" />
+              )}
+              Admin Browser Notifications
+            </h2>
+            <p className="text-xs text-slate-600">
+              Receive instant browser alerts on this device whenever a CR submits a
+              settlement transfer, CR own-fee payment, or registration request.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant={browserNotifyOn ? "secondary" : "primary"}
+            size="md"
+            loading={togglingNotify}
+            className="shrink-0"
+            onClick={async () => {
+              setNotifyHint(null);
+              if (browserNotifyOn) {
+                setBrowserNotificationPref(notifyKey, false);
+                setBrowserNotifyOn(false);
+                pushToast("Admin browser alerts turned off.", "info");
+                return;
+              }
+              setTogglingNotify(true);
+              try {
+                const res = await enableBrowserNotifications(notifyKey);
+                if (!res.ok) {
+                  const msg =
+                    res.reason ?? "Could not turn on browser notifications.";
+                  setNotifyHint(msg);
+                  pushToast(msg, "error");
+                  return;
+                }
+                setBrowserNotifyOn(true);
+                pushToast("Admin browser alerts activated!", "success");
+              } finally {
+                setTogglingNotify(false);
+              }
+            }}
+          >
+            {togglingNotify
+              ? "Allowing..."
+              : browserNotifyOn
+                ? "Turn Off Alerts"
+                : "Turn On Alerts"}
+          </Button>
+        </div>
+        {notifyHint && (
+          <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+            {notifyHint}
+          </p>
         )}
       </Card>
     </div>

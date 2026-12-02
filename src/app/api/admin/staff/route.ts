@@ -46,6 +46,10 @@ const staffActionSchema = z.discriminatedUnion("action", [
     userId: z.string().uuid(),
     newPassword: z.string().min(8).max(128),
   }),
+  z.object({
+    action: z.literal("delete_staff"),
+    userId: z.string().uuid(),
+  }),
 ]);
 
 export async function POST(request: NextRequest) {
@@ -198,6 +202,22 @@ export async function POST(request: NextRequest) {
   }
 
   if (data.action === "cr_onboarding") {
+    const { data: targetCr } = await admin
+      .from("staff_profiles")
+      .select(
+        "user_id, email, full_name, role, assigned_program, assigned_semester, assigned_section"
+      )
+      .eq("user_id", data.userId)
+      .in("role", ["cr", "gr"])
+      .maybeSingle();
+
+    if (!targetCr) {
+      return NextResponse.json(
+        { error: "CR/GR account not found." },
+        { status: 404 }
+      );
+    }
+
     const updatePayload =
       data.decision === "approve_for_fee"
         ? { onboarding_status: "fee_required" as const, active: false, reject_reason: null }
@@ -222,12 +242,40 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Keep staff_allowlist in sync whenever a CR/GR applicant is approved or activated
+    if (
+      (data.decision === "activate" || data.decision === "approve_for_fee") &&
+      targetCr.assigned_program &&
+      targetCr.assigned_semester &&
+      targetCr.assigned_section
+    ) {
+      await admin.from("staff_allowlist").upsert(
+        {
+          email: targetCr.email.toLowerCase(),
+          full_name: targetCr.full_name,
+          role: targetCr.role === "gr" ? "gr" : "cr",
+          assigned_program: targetCr.assigned_program,
+          assigned_semester: targetCr.assigned_semester,
+          assigned_section: targetCr.assigned_section,
+          active: true,
+          added_by: auth.userId,
+        },
+        { onConflict: "email" }
+      );
+    } else if (data.decision === "reject") {
+      await admin
+        .from("staff_allowlist")
+        .update({ active: false })
+        .eq("email", targetCr.email.toLowerCase());
+    }
+
     await writeAuditLog({
       staffId: auth.userId,
       action: "CR_ONBOARDING_DECISION",
       targetId: data.userId,
-      meta: { decision: data.decision, reason: data.reason },
+      meta: { decision: data.decision, reason: data.reason, email: targetCr.email },
     });
+    revalidatePath("/admin/staff");
     return NextResponse.json({ ok: true });
   }
 
@@ -312,6 +360,129 @@ export async function POST(request: NextRequest) {
       meta: { bySuperAdmin: true },
     });
     revalidatePath("/admin/staff");
+    return NextResponse.json({ ok: true });
+  }
+
+  if (data.action === "delete_staff") {
+    if (data.userId === auth.userId) {
+      return NextResponse.json(
+        { error: "You cannot delete your own active account." },
+        { status: 400 }
+      );
+    }
+
+    const { data: targetProfile } = await admin
+      .from("staff_profiles")
+      .select("user_id, email, full_name, role")
+      .eq("user_id", data.userId)
+      .maybeSingle();
+
+    if (!targetProfile) {
+      return NextResponse.json(
+        { error: "Staff account not found." },
+        { status: 404 }
+      );
+    }
+
+    if (targetProfile.role === "super_admin") {
+      return NextResponse.json(
+        { error: "Super Admin accounts cannot be deleted." },
+        { status: 403 }
+      );
+    }
+
+    // Reassign actor/reviewer references to current Super Admin so FK ON DELETE RESTRICT stays valid,
+    // and remove account-owned rows & allowlist entries.
+    await Promise.all([
+      admin
+        .from("scan_logs")
+        .update({ staff_id: null })
+        .eq("staff_id", data.userId),
+      admin
+        .from("passes")
+        .update({ scanned_by: null })
+        .eq("scanned_by", data.userId),
+      admin
+        .from("registrations")
+        .update({ verified_by: null })
+        .eq("verified_by", data.userId),
+      admin
+        .from("cr_transfers")
+        .update({ reviewed_by: null })
+        .eq("reviewed_by", data.userId),
+      admin
+        .from("cash_handovers")
+        .update({ received_by: auth.userId })
+        .eq("received_by", data.userId),
+      admin
+        .from("payment_accounts")
+        .update({ updated_by: auth.userId })
+        .eq("updated_by", data.userId),
+      admin
+        .from("audit_log")
+        .update({ staff_id: auth.userId })
+        .eq("staff_id", data.userId),
+      admin
+        .from("staff_allowlist")
+        .update({ added_by: auth.userId })
+        .eq("added_by", data.userId),
+      admin
+        .from("staff_profiles")
+        .update({ own_registration_id: null })
+        .eq("user_id", data.userId),
+    ]);
+
+    // Check if the deleted CR/GR collected student registrations or transfers; remove their transfers & detach or delete owned pending rows
+    await Promise.all([
+      admin.from("cash_handovers").delete().eq("cr_gr_staff_id", data.userId),
+      admin.from("cr_transfers").delete().eq("cr_staff_id", data.userId),
+    ]);
+
+    const { data: collectedRegs } = await admin
+      .from("registrations")
+      .select("id")
+      .eq("collected_by_staff_id", data.userId);
+
+    const collectedIds = (collectedRegs ?? []).map((r) => r.id);
+    if (collectedIds.length > 0) {
+      await admin.from("scan_logs").delete().in("registration_id", collectedIds);
+      await admin.from("passes").delete().in("registration_id", collectedIds);
+      await admin.from("registrations").delete().in("id", collectedIds);
+    }
+
+    await admin
+      .from("staff_allowlist")
+      .delete()
+      .eq("email", targetProfile.email.toLowerCase());
+
+    const { error: delProfErr } = await admin
+      .from("staff_profiles")
+      .delete()
+      .eq("user_id", data.userId);
+
+    if (delProfErr) {
+      return NextResponse.json(
+        { error: `Failed to delete profile: ${delProfErr.message}` },
+        { status: 500 }
+      );
+    }
+
+    await admin.auth.admin.deleteUser(data.userId).catch(() => null);
+
+    await writeAuditLog({
+      staffId: auth.userId,
+      action: "STAFF_ACCOUNT_DELETED",
+      targetId: data.userId,
+      meta: {
+        email: targetProfile.email,
+        fullName: targetProfile.full_name,
+        role: targetProfile.role,
+        removedRegistrations: collectedIds.length,
+      },
+    });
+    revalidatePath("/admin/staff");
+    revalidatePath("/admin/cash");
+    revalidatePath("/admin/registrations");
     return NextResponse.json({ ok: true });
   }
 

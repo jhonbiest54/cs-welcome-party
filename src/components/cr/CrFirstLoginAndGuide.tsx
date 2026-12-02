@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Image from "next/image";
 import {
   AlertCircle,
   ArrowLeft,
@@ -9,7 +10,6 @@ import {
   Compass,
   Eye,
   EyeOff,
-  KeyRound,
   ShieldCheck,
   X,
 } from "lucide-react";
@@ -83,13 +83,20 @@ export function CrFirstLoginPasswordGate({
   return (
     <div className="min-h-[100dvh] bg-[#faf8f5] bg-pass-grid flex items-center justify-center px-4 py-10 text-slate-900">
       <div className="w-full max-w-md rounded-3xl border border-[#e7dfd4] bg-white p-6 sm:p-8 shadow-sm space-y-5">
-        <div className="space-y-2 text-center">
-          <div className="h-12 w-12 rounded-2xl bg-orange-50 border border-orange-200 flex items-center justify-center mx-auto">
-            <KeyRound className="h-6 w-6 text-orange-600" />
+        <div className="space-y-2.5 text-center">
+          <div className="h-16 w-16 rounded-2xl bg-white p-2 ring-1 ring-[#e2d8ca] shadow-xs flex items-center justify-center mx-auto">
+            <Image
+              src="/images/brand/cs-awkum-badge.webp"
+              alt="AWKUM CS Department Crest"
+              width={52}
+              height={52}
+              className="h-full w-full object-contain"
+              priority
+            />
           </div>
-          <span className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-0.5 font-mono-code text-[10px] font-bold uppercase text-orange-700">
-            First-Time Security Setup
-          </span>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-orange-700">
+            AWKUM CS · Password Setup
+          </p>
           <h1 className="text-xl font-extrabold text-slate-900">
             Welcome, {staffName}
           </h1>
@@ -308,10 +315,6 @@ export function CrOnboardingGuideBanner({
               <Compass className="h-4 w-4" />
             </span>
             <div className="min-w-0">
-              <p className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-orange-600">
-                Interactive Guide · Step {step + 1} of{" "}
-                {CR_ONBOARDING_STEPS.length}
-              </p>
               <h2 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
                 {current.title}
               </h2>

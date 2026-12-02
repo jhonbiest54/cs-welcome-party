@@ -4,6 +4,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { enforceRateLimit, hashClientIp } from "@/lib/redis/ratelimit";
 import { normalizePakPhone } from "@/lib/validation/upload";
+import { getCrApplicationsOpen } from "@/lib/settings/app-toggles";
 
 const applySchema = z
   .object({
@@ -89,15 +90,13 @@ export async function POST(request: NextRequest) {
     const normalizedEmail = parsed.data.email.toLowerCase();
     const admin = createSupabaseAdminClient();
 
-    const { data: settings } = await admin
-      .from("event_settings")
-      .select("registration_open")
-      .eq("id", 1)
-      .maybeSingle();
-
-    if (settings && !settings.registration_open) {
+    const crAppsOpen = await getCrApplicationsOpen();
+    if (!crAppsOpen) {
       return NextResponse.json(
-        { error: "Registrations and new CR/GR intake are closed during the event." },
+        {
+          error:
+            "CR/GR applications are closed by the administrator. Please contact the administrator for manual account creation.",
+        },
         { status: 403 }
       );
     }
@@ -180,6 +179,19 @@ export async function POST(request: NextRequest) {
     }
 
     // Sign the applicant in so they immediately land on their live /cr/status Waitlist screen
+    await admin.from("audit_log").insert({
+      staff_id: newUserId,
+      action: "CR_APPLICATION_SUBMITTED",
+      target_id: newUserId,
+      meta: {
+        fullName: parsed.data.fullName,
+        email: normalizedEmail,
+        program: parsed.data.program,
+        semester: parsed.data.semester,
+        section: parsed.data.section,
+      },
+    });
+
     const supabase = await createSupabaseServerClient();
     await supabase.auth.signInWithPassword({
       email: normalizedEmail,

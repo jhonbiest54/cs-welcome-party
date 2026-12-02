@@ -1,0 +1,108 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
+import { checkStaffSession } from "@/lib/auth/staff";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getNotificationsFeedForUser } from "@/lib/notifications/service";
+
+const notificationActionSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("mark_all_read"),
+  }),
+  z.object({
+    action: z.literal("ack_announcement"),
+    announcementId: z.string().uuid(),
+  }),
+]);
+
+export async function GET() {
+  const session = await checkStaffSession({
+    allowedRoles: ["cr", "gr", "admin", "super_admin"],
+    requireAdminAal2: false,
+  });
+
+  if (!session.ok) {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: session.code === "UNAUTHENTICATED" ? 401 : 403 }
+    );
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data: userRes } = await supabase.auth.getUser();
+  const meta =
+    (userRes.user?.user_metadata as Record<string, unknown> | undefined) ?? {};
+  const lastReadAtMs =
+    typeof meta.notifications_last_read_at === "number"
+      ? meta.notifications_last_read_at
+      : 0;
+
+  const feed = await getNotificationsFeedForUser({
+    userId: session.userId,
+    role: session.profile.role,
+    lastReadAtMs,
+  });
+
+  return NextResponse.json({
+    ok: true,
+    ...feed,
+  });
+}
+
+export async function POST(request: NextRequest) {
+  const session = await checkStaffSession({
+    allowedRoles: ["cr", "gr", "admin", "super_admin"],
+    requireAdminAal2: false,
+  });
+
+  if (!session.ok) {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: session.code === "UNAUTHENTICATED" ? 401 : 403 }
+    );
+  }
+
+  const body = await request.json().catch(() => null);
+  const parsed = notificationActionSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+  }
+
+  const admin = createSupabaseAdminClient();
+
+  if (parsed.data.action === "ack_announcement") {
+    const { data: existing } = await admin
+      .from("audit_log")
+      .select("id")
+      .eq("action", "CR_ANNOUNCEMENT_ACK")
+      .eq("staff_id", session.userId)
+      .eq("target_id", parsed.data.announcementId)
+      .limit(1);
+
+    if (!existing || existing.length === 0) {
+      await admin.from("audit_log").insert({
+        staff_id: session.userId,
+        action: "CR_ANNOUNCEMENT_ACK",
+        target_id: parsed.data.announcementId,
+        meta: { acknowledgedAt: new Date().toISOString() },
+      });
+    }
+
+    return NextResponse.json({ ok: true });
+  }
+
+  // mark_all_read
+  const nowMs = Date.now();
+  const { data: userLookup } = await admin.auth.admin.getUserById(session.userId);
+  const existingMeta =
+    (userLookup.user?.user_metadata as Record<string, unknown> | undefined) ?? {};
+
+  await admin.auth.admin.updateUserById(session.userId, {
+    user_metadata: {
+      ...existingMeta,
+      notifications_last_read_at: nowMs,
+    },
+  });
+
+  return NextResponse.json({ ok: true, lastReadAtMs: nowMs });
+}

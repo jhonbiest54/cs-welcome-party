@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
+import { setCrApplicationsOpen } from "@/lib/settings/app-toggles";
 
 const eventSettingsSchema = z.object({
   action: z.literal("update_event"),
@@ -14,6 +15,7 @@ const eventSettingsSchema = z.object({
   registrationOpen: z.boolean(),
   cashSubmissionsOpen: z.boolean(),
   crPassesEnabled: z.boolean().optional(),
+  crApplicationsOpen: z.boolean().optional(),
   registrationDeadline: z.string().trim().max(80).nullable().optional(),
   maxSeats: z.coerce.number().int().positive().max(10000).nullable().optional(),
   scannerEnabled: z.boolean(),
@@ -120,6 +122,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (typeof data.crApplicationsOpen === "boolean") {
+      await setCrApplicationsOpen(data.crApplicationsOpen, auth.userId);
+    }
+
     await writeAuditLog({
       staffId: auth.userId,
       action: "UPDATE_EVENT_SETTINGS",
@@ -127,6 +133,7 @@ export async function POST(request: NextRequest) {
         feeAmount: data.feeAmount,
         cardVersion: nextCardVersion,
         cardContentChanged: Boolean(cardContentChanged),
+        crApplicationsOpen: data.crApplicationsOpen,
       },
     });
 

@@ -27,6 +27,7 @@ export interface CrCashSummaryItem {
   handedOver: number;
   availableCredit: number;
   outstanding: number;
+  ownFeeStatus?: "due" | "pending_verification" | "verified";
   pendingTransfers: Array<{
     id: string;
     amount: number;
@@ -43,6 +44,7 @@ export interface AdminCrTransferItem {
   transferMethod: "cash" | "easypaisa" | "bank";
   trxId: string | null;
   notes: string | null;
+  isOwnFee?: boolean;
   status: "pending" | "approved" | "rejected";
   adminNotes: string | null;
   createdAt: string;
@@ -346,6 +348,11 @@ export function CashHandoverClient({
                     <p className="text-sm font-extrabold text-slate-900">
                       {t.crName} · {t.amount.toLocaleString()} PKR
                     </p>
+                    {t.isOwnFee && (
+                      <span className="rounded-md border border-purple-200 bg-purple-50 px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase text-purple-800">
+                        CR OWN FEE
+                      </span>
+                    )}
                     <span
                       className={`rounded-md border px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase ${
                         t.transferMethod === "cash"
@@ -492,15 +499,34 @@ export function CashHandoverClient({
                   students
                 </p>
               </Link>
-              <span
-                className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${
-                  r.outstanding > 0
-                    ? "border-orange-200 bg-orange-50 text-orange-800"
-                    : "border-emerald-200 bg-emerald-50 text-emerald-800"
-                }`}
-              >
-                {r.outstanding > 0 ? "Cash Due" : "Settled"}
-              </span>
+              <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                {r.ownFeeStatus && (
+                  <span
+                    className={`rounded-full border px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase ${
+                      r.ownFeeStatus === "verified"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                        : r.ownFeeStatus === "pending_verification"
+                          ? "border-blue-200 bg-blue-50 text-blue-700"
+                          : "border-rose-200 bg-rose-50 text-rose-700"
+                    }`}
+                  >
+                    {r.ownFeeStatus === "verified"
+                      ? "Own Fee: Verified"
+                      : r.ownFeeStatus === "pending_verification"
+                        ? "Own Fee: Pending"
+                        : "Own Fee: Due"}
+                  </span>
+                )}
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${
+                    r.outstanding > 0
+                      ? "border-orange-200 bg-orange-50 text-orange-800"
+                      : "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  }`}
+                >
+                  {r.outstanding > 0 ? "Cash Due" : "Settled"}
+                </span>
+              </div>
             </div>
 
             {r.pendingTransfers.length > 0 && (
@@ -629,11 +655,18 @@ export function CashHandoverClient({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
           {/* Left Column: Summary + Live Receipt Preview */}
           <div className="space-y-3">
-            <div className="rounded-xl border border-[#ede4d8] bg-[#faf8f5] p-3 text-xs space-y-1">
-              <p className="font-bold text-slate-900">
-                {reviewTransfer?.amount.toLocaleString()} PKR via{" "}
-                {reviewTransfer?.transferMethod.toUpperCase()}
-              </p>
+              <div className="rounded-xl border border-[#ede4d8] bg-[#faf8f5] p-3 text-xs space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-bold text-slate-900">
+                  {reviewTransfer?.amount.toLocaleString()} PKR via{" "}
+                  {reviewTransfer?.transferMethod.toUpperCase()}
+                </p>
+                {reviewTransfer?.isOwnFee && (
+                  <span className="rounded-md border border-purple-200 bg-purple-50 px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase text-purple-800">
+                    CR OWN FEE PAYMENT
+                  </span>
+                )}
+              </div>
               {reviewTransfer?.trxId && (
                 <p className="font-mono-code text-slate-600">
                   TRX: {reviewTransfer.trxId}

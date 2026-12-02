@@ -5,10 +5,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { m } from "framer-motion";
 import {
+  Activity,
   Banknote,
   ClipboardList,
   Download,
   LayoutDashboard,
+  Megaphone,
   QrCode,
   RefreshCw,
   Settings,
@@ -18,7 +20,9 @@ import {
 import { MotionProvider } from "@/components/motion/MotionProvider";
 import { ToastProvider } from "@/components/ui";
 import { LogoutButton } from "@/components/auth/LogoutButton";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { safeRandomId } from "@/lib/client/safe-id";
 import type { StaffProfile } from "@/lib/auth/staff";
 
 export function AdminShell({
@@ -67,7 +71,7 @@ export function AdminShell({
     }
 
     const channel = supabase
-      .channel("admin-live-updates")
+      .channel(`admin-live-updates-${safeRandomId()}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "cr_transfers" },
@@ -124,12 +128,26 @@ export function AdminShell({
     },
     {
       href: "/admin/staff",
-      label: isSuperAdmin ? "Staff" : "CR Accounts",
+      label: isSuperAdmin ? "Staff" : "CRs",
       fullLabel: isSuperAdmin ? "Staff & CRs" : "CR Accounts",
       icon: Users,
     },
+    {
+      href: "/admin/announcements",
+      label: "Notices",
+      fullLabel: "Announcements",
+      icon: Megaphone,
+    },
     ...(isSuperAdmin
-      ? [{ href: "/admin/settings", label: "Settings", icon: Settings }]
+      ? [
+          {
+            href: "/admin/activity",
+            label: "Activity",
+            fullLabel: "Change Log",
+            icon: Activity,
+          },
+          { href: "/admin/settings", label: "Settings", icon: Settings },
+        ]
       : []),
   ];
 
@@ -152,6 +170,7 @@ export function AdminShell({
               </p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
+              <NotificationBell userId={profile.user_id} audience="admin" />
               <button
                 type="button"
                 onClick={handleAdminRefresh}
@@ -186,15 +205,18 @@ export function AdminShell({
                     <ShieldCheck className="h-3.5 w-3.5" />
                     {profile.role.toUpperCase()}
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleAdminRefresh}
-                    aria-label="Refresh Admin Data"
-                    title="Refresh live data"
-                    className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#dfd7cb] bg-white text-slate-600 hover:border-orange-300 hover:text-orange-700 cursor-pointer"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-orange-600" : ""}`} />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <NotificationBell userId={profile.user_id} audience="admin" />
+                    <button
+                      type="button"
+                      onClick={handleAdminRefresh}
+                      aria-label="Refresh Admin Data"
+                      title="Refresh live data"
+                      className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-[#dfd7cb] bg-white text-slate-600 hover:border-orange-300 hover:text-orange-700 cursor-pointer"
+                    >
+                      <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin text-orange-600" : ""}`} />
+                    </button>
+                  </div>
                 </div>
                 <h2 className="text-base font-extrabold text-slate-900 pt-1">
                   AWKUM CS Admin
@@ -280,7 +302,7 @@ export function AdminShell({
             aria-label="Mobile admin navigation"
             className="lg:hidden fixed bottom-0 left-0 right-0 z-30 transform-gpu border-t border-[#e7dfd4] bg-white px-1.5 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))]"
           >
-            <div className="grid grid-flow-col auto-cols-fr gap-1">
+            <div className="flex items-center justify-between gap-0.5 overflow-x-auto no-scrollbar">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = isActive(item.href, item.exact);
@@ -289,7 +311,7 @@ export function AdminShell({
                     key={item.href}
                     href={item.href}
                     prefetch={true}
-                    className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[11px] font-semibold transition-transform active:scale-[0.95] ${
+                    className={`relative min-h-[46px] min-w-[43px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1 text-[9.5px] font-semibold transition-transform active:scale-[0.95] shrink-0 ${
                       active
                         ? "bg-orange-50 border border-orange-200/70 text-orange-700"
                         : "text-slate-600 hover:text-slate-900"

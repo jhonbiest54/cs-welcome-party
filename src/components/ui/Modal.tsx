@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 export function Modal({
@@ -8,14 +9,22 @@ export function Modal({
   onClose,
   title,
   size = "md",
+  fullScreenMobile = false,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   size?: "md" | "xl";
+  fullScreenMobile?: boolean;
   children: ReactNode;
 }) {
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     const prevBodyOverflow = document.body.style.overflow;
@@ -34,14 +43,14 @@ export function Modal({
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || !mounted) return null;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-sm p-0 sm:p-4 overscroll-contain"
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-sm p-0 sm:p-4 overscroll-contain"
     >
       <div
         className="absolute inset-0"
@@ -51,7 +60,11 @@ export function Modal({
       <div
         className={`relative z-10 w-full ${
           size === "xl" ? "sm:max-w-4xl" : "sm:max-w-lg"
-        } rounded-t-3xl sm:rounded-3xl border border-[#e7dfd4] bg-white p-5 sm:p-6 shadow-2xl max-h-[92dvh] overflow-y-auto overscroll-contain pb-[calc(1.25rem+env(safe-area-inset-bottom))]`}
+        } ${
+          fullScreenMobile
+            ? "h-[100dvh] sm:h-auto sm:max-h-[90dvh] rounded-none sm:rounded-3xl"
+            : "max-h-[92dvh] rounded-t-3xl sm:rounded-3xl"
+        } border border-[#e7dfd4] bg-white p-5 sm:p-6 shadow-2xl overflow-y-auto overflow-x-hidden no-scrollbar overscroll-contain pb-[calc(1.25rem+env(safe-area-inset-bottom))]`}
       >
         <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#efe9e0]">
           <h2 className="text-lg font-bold text-slate-900">{title}</h2>
@@ -66,6 +79,7 @@ export function Modal({
         </div>
         <div className="pt-4">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

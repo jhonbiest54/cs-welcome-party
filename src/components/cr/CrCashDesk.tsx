@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import {
@@ -17,6 +17,7 @@ import {
   FileCheck2,
   Loader2,
   Lock,
+  Megaphone,
   QrCode,
   RefreshCw,
   Search,
@@ -31,19 +32,26 @@ import {
   Button,
   Input,
   LoadMoreControls,
+  Modal,
   Select,
   ToastProvider,
   useToast,
 } from "@/components/ui";
 import { LogoutButton } from "@/components/auth/LogoutButton";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import {
   CR_ONBOARDING_STEPS,
   CrFirstLoginPasswordGate,
   CrOnboardingGuideBanner,
 } from "@/components/cr/CrFirstLoginAndGuide";
 import { compressImageClient } from "@/lib/client/compress-image";
+import {
+  getBrowserNotificationPref,
+  sendBrowserNotification,
+} from "@/lib/client/browser-notify";
 import { safeRandomId } from "@/lib/client/safe-id";
 import { normalizePakPhone } from "@/lib/validation/upload";
+import type { AnnouncementItem } from "@/lib/notifications/service";
 
 export interface CrPaymentAccount {
   id: string;
@@ -84,6 +92,7 @@ export interface CrTransferItem {
 }
 
 interface CrCashDeskProps {
+  staffUserId: string;
   staffName: string;
   role: "cr" | "gr";
   assignedProgram: string;
@@ -94,6 +103,9 @@ interface CrCashDeskProps {
   crPassesEnabled: boolean;
   mustChangePassword?: boolean;
   initialShowOnboarding?: boolean;
+  initialOwnFeeStatus?: "due" | "pending_verification" | "verified";
+  initialOwnRegistrationId?: string | null;
+  initialOwnFeeRemindUntil?: number;
   initialCount: number;
   initialTotalCash: number;
   paymentAccounts: CrPaymentAccount[];
@@ -123,6 +135,7 @@ function formatPktDateTime(iso: string | null | undefined): string {
 }
 
 function CashDeskInner({
+  staffUserId,
   staffName,
   role,
   assignedProgram,
@@ -133,6 +146,9 @@ function CashDeskInner({
   crPassesEnabled,
   mustChangePassword = false,
   initialShowOnboarding = false,
+  initialOwnFeeStatus = "due",
+  initialOwnRegistrationId = null,
+  initialOwnFeeRemindUntil = 0,
   initialCount,
   initialTotalCash,
   paymentAccounts,
@@ -152,6 +168,33 @@ function CashDeskInner({
   const [transfers, setTransfers] = useState<CrTransferItem[]>(initialTransfers);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadingAll, setDownloadingAll] = useState(false);
+
+  // CR Own Fee state (PKR 2,000 due popup, 18h remind snooze, Pay Now auto-prepare)
+  const [ownFeeStatus, setOwnFeeStatus] = useState<
+    "due" | "pending_verification" | "verified"
+  >(initialOwnFeeStatus);
+  const [ownRegId, setOwnRegId] = useState<string | null>(initialOwnRegistrationId);
+  const [showOwnFeeModal, setShowOwnFeeModal] = useState(false);
+  const [ownFeeBusy, setOwnFeeBusy] = useState<"pay" | "remind" | null>(null);
+
+  // Unacknowledged Announcements Popup state (stored permanently inside NotificationBell)
+  const [unackAnnouncements, setUnackAnnouncements] = useState<AnnouncementItem[]>([]);
+  const [annExpanded, setAnnExpanded] = useState(false);
+
+  const handleAnnouncementsSync = useCallback((list: AnnouncementItem[]) => {
+    setUnackAnnouncements(list.filter((a) => !a.acknowledged));
+  }, []);
+
+  function handleAcknowledgeAnnouncement(announcementId: string) {
+    setAnnExpanded(false);
+    setUnackAnnouncements((prev) => prev.filter((a) => a.id !== announcementId));
+    fetch("/api/notifications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "ack_announcement", announcementId }),
+      keepalive: true,
+    }).catch(() => undefined);
+  }
 
   // Student collection form state (clean student details only)
   const [fullName, setFullName] = useState("");
@@ -214,6 +257,117 @@ function CashDeskInner({
   useEffect(() => {
     setTotalCash(initialTotalCash);
   }, [initialTotalCash]);
+
+  useEffect(() => {
+    setOwnFeeStatus(initialOwnFeeStatus);
+  }, [initialOwnFeeStatus]);
+
+  useEffect(() => {
+    setOwnRegId(initialOwnRegistrationId);
+  }, [initialOwnRegistrationId]);
+
+  // Show CR Own Fee popup when due, after password gate, and outside 18h snooze window
+  useEffect(() => {
+    if (mustChangePw || ownFeeStatus !== "due") {
+      setShowOwnFeeModal(false);
+      return;
+    }
+    const localKey = `cr_own_fee_remind_${staffUserId}`;
+    let localUntil = 0;
+    try {
+      localUntil = Number(window.localStorage.getItem(localKey) ?? "0") || 0;
+    } catch {
+      localUntil = 0;
+    }
+    const effectiveUntil = Math.max(initialOwnFeeRemindUntil, localUntil);
+    if (Date.now() >= effectiveUntil) {
+      setShowOwnFeeModal(true);
+    }
+  }, [mustChangePw, ownFeeStatus, initialOwnFeeRemindUntil, staffUserId]);
+
+  function handleRemindOwnFeeLater() {
+    const until = Date.now() + 18 * 60 * 60 * 1000;
+    try {
+      window.localStorage.setItem(`cr_own_fee_remind_${staffUserId}`, String(until));
+    } catch {
+      // ignore storage errors
+    }
+    setShowOwnFeeModal(false);
+    pushToast("Reminder snoozed for 18 hours.", "info");
+    fetch("/api/cr/own-fee", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "remind_later" }),
+      keepalive: true,
+    }).catch(() => undefined);
+  }
+
+  async function handlePayOwnFeeNow() {
+    setOwnFeeBusy("pay");
+    try {
+      const res = await fetch("/api/cr/own-fee", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "prepare_own_registration" }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        entry?: {
+          id: string;
+          reg_id: string;
+          full_name: string;
+          phone: string;
+          cnic: string | null;
+          pay_method: "cash" | "easypaisa" | "bank";
+          amount: number;
+          status: string;
+          created_at: string;
+        };
+        error?: string;
+      } | null;
+
+      if (!res.ok || !json?.ok || !json.entry) {
+        pushToast(json?.error ?? "Unable to prepare your CR own fee entry.", "error");
+        return;
+      }
+
+      const row = json.entry;
+      setOwnRegId(row.id);
+      setEntries((prev) => {
+        if (prev.some((e) => e.id === row.id)) return prev;
+        setCount((c) => c + 1);
+        setTotalCash((t) => t + row.amount);
+        return [
+          {
+            id: row.id,
+            regId: row.reg_id,
+            fullName: row.full_name,
+            phone: row.phone,
+            cnic: row.cnic,
+            payMethod: row.pay_method,
+            amount: row.amount,
+            status: row.status,
+            createdAt: row.created_at,
+          },
+          ...prev,
+        ];
+      });
+
+      setSelectedStudentIds((prev) =>
+        prev.includes(row.id) ? prev : [row.id, ...prev]
+      );
+      setTrNotes((prev) => (prev.trim() ? prev : "CR Own Fee Payment"));
+      setShowOwnFeeModal(false);
+      setActiveTab("transfer");
+      pushToast(
+        `${row.full_name} selected for ${row.amount.toLocaleString()} PKR settlement. Submit cash or online transfer below.`,
+        "success"
+      );
+      router.refresh();
+    } finally {
+      setOwnFeeBusy(null);
+    }
+  }
 
   // Identify students already tagged in pending transfers ([Students: REG-01, REG-02])
   const pendingTransferRegIds = new Set<string>();
@@ -461,6 +615,13 @@ function CashDeskInner({
       setCnic("");
       setEmail("");
       pushToast(`Recorded ${json.regId}`, "success");
+      if (getBrowserNotificationPref(`awkum_browser_notify_cr_${staffUserId}`)) {
+        sendBrowserNotification(
+          "Student Entry Recorded",
+          `${createdEntry.fullName} (${json.regId}) submitted.`,
+          `cr-reg-${json.regId}`
+        );
+      }
       router.refresh();
     } catch {
       setError("Network error submitting entry.");
@@ -503,6 +664,10 @@ function CashDeskInner({
     }
 
     setTrSubmitting(true);
+    const includesOwnFee = Boolean(
+      (hasSelectable && ownRegId && selectedPendingEntries.some((s) => s.id === ownRegId)) ||
+        trNotes.toLowerCase().includes("own fee")
+    );
     try {
       const res = await fetch("/api/cr/transfers", {
         method: "POST",
@@ -513,6 +678,7 @@ function CashDeskInner({
           trxId: trMethod === "cash" ? null : trTrxId.trim(),
           receiptPath: trMethod === "cash" ? null : trReceiptPath,
           notes: trNotes.trim() || null,
+          isOwnFee: includesOwnFee,
           selectedRegistrationIds: hasSelectable
             ? selectedPendingEntries.map((s) => s.id)
             : undefined,
@@ -566,7 +732,17 @@ function CashDeskInner({
       setTrTrxId("");
       setTrReceiptPath(null);
       setTrNotes("");
+      if (includesOwnFee) {
+        setOwnFeeStatus("pending_verification");
+      }
       pushToast("Transfer submitted to Admin for approval.", "success");
+      if (getBrowserNotificationPref(`awkum_browser_notify_cr_${staffUserId}`)) {
+        sendBrowserNotification(
+          "Settlement Request Submitted",
+          `${t.amount.toLocaleString()} PKR sent to Admin for verification.`,
+          `cr-tr-${t.id}`
+        );
+      }
       router.refresh();
     } catch {
       setTrError("Network error submitting transfer.");
@@ -686,6 +862,11 @@ function CashDeskInner({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <NotificationBell
+              userId={staffUserId}
+              audience="cr"
+              onNewAnnouncements={handleAnnouncementsSync}
+            />
             <button
               type="button"
               onClick={handleRefreshData}
@@ -698,7 +879,8 @@ function CashDeskInner({
             <LogoutButton
               redirectTo="/login"
               label="Logout"
-              className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-[#dfd7cb] bg-white px-2.5 sm:px-3 text-xs font-semibold text-slate-700 hover:border-orange-300 hover:text-orange-700 transition-colors cursor-pointer shrink-0"
+              iconOnly
+              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-[#dfd7cb] bg-white text-slate-700 hover:border-orange-300 hover:text-orange-700 transition-colors cursor-pointer shrink-0"
             />
           </div>
         </div>
@@ -716,10 +898,31 @@ function CashDeskInner({
         )}
 
         {/* Quick Context + Guide Bar (keeps top header roomy on mobile) */}
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Class Cash Overview
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Class Cash Overview
+            </p>
+            {ownFeeStatus === "verified" ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-700">
+                <CheckCircle2 className="h-3 w-3" />
+                Own Fee Verified
+              </span>
+            ) : ownFeeStatus === "pending_verification" ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[10px] font-bold uppercase text-blue-700">
+                <Clock className="h-3 w-3" />
+                Own Fee Pending
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowOwnFeeModal(true)}
+                className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[10px] font-bold uppercase text-rose-700 hover:bg-rose-100 cursor-pointer"
+              >
+                Own Fee Due · {feeAmount.toLocaleString()} PKR
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -1093,6 +1296,30 @@ function CashDeskInner({
                 </p>
               </div>
 
+              {ownFeeStatus === "due" && !ownRegId && (
+                <div className="rounded-2xl border border-purple-200 bg-purple-50/70 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="font-extrabold text-purple-950">
+                      CR Own Party Fee Due ({feeAmount.toLocaleString()} PKR)
+                    </p>
+                    <p className="text-purple-800">
+                      Tap to add &amp; select your own name ({staffName}) for{" "}
+                      {feeAmount.toLocaleString()} PKR settlement.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    loading={ownFeeBusy === "pay"}
+                    onClick={handlePayOwnFeeNow}
+                    className="shrink-0 bg-purple-700 hover:bg-purple-800"
+                  >
+                    Select {staffName} ({feeAmount.toLocaleString()} PKR)
+                  </Button>
+                </div>
+              )}
+
               {remainingBalance <= 0 ? (
                 <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 flex items-center gap-2.5">
                   <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
@@ -1141,9 +1368,16 @@ function CashDeskInner({
                                   className="h-4 w-4 rounded border-slate-300 text-orange-600 shrink-0"
                                 />
                                 <div className="min-w-0">
-                                  <p className="font-bold text-slate-900 truncate">
-                                    {student.fullName}
-                                  </p>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <p className="font-bold text-slate-900 truncate">
+                                      {student.fullName}
+                                    </p>
+                                    {ownRegId === student.id && (
+                                      <span className="rounded-md border border-purple-200 bg-purple-50 px-1.5 py-0.5 font-mono-code text-[9px] font-bold uppercase text-purple-800">
+                                        CR OWN FEE
+                                      </span>
+                                    )}
+                                  </div>
                                   <p className="font-mono-code text-[10px] text-slate-500">
                                     {student.regId} · {student.phone}
                                   </p>
@@ -1741,6 +1975,165 @@ function CashDeskInner({
           </div>
         )}
       </main>
+
+      <Modal
+        open={showOwnFeeModal && ownFeeStatus === "due"}
+        onClose={handleRemindOwnFeeLater}
+        title="Party Registration Fee"
+        size="md"
+      >
+        <div className="space-y-4">
+          <div className="flex items-center gap-3 pb-1">
+            <div className="h-11 w-11 rounded-xl bg-white p-1.5 ring-1 ring-[#e2d8ca] flex items-center justify-center shrink-0">
+              <Image
+                src="/images/brand/cs-awkum-badge.webp"
+                alt="AWKUM CS Crest"
+                width={36}
+                height={36}
+                className="h-full w-full object-contain"
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-extrabold text-slate-900 truncate">
+                {staffName}
+              </p>
+              <p className="text-xs text-slate-500 truncate">{classLabel}</p>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[#e7dfd4] bg-[#faf8f5] divide-y divide-[#ede4d8] text-xs">
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <span className="text-slate-600">Account Type</span>
+              <span className="font-bold text-slate-900 uppercase">{role} · Self Fee</span>
+            </div>
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <span className="text-slate-600">Status</span>
+              <span className="font-bold text-rose-700">Payment Due</span>
+            </div>
+            <div className="flex items-center justify-between px-4 py-3">
+              <span className="font-semibold text-slate-700">Payable Amount</span>
+              <span className="font-mono-code text-base font-extrabold text-slate-900">
+                {feeAmount.toLocaleString()} PKR
+              </span>
+            </div>
+          </div>
+
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Your own event pass registration fee is pending. Pay now to select your
+            name in Settlement and submit for Admin verification.
+          </p>
+
+          <div className="flex flex-col-reverse sm:flex-row gap-2.5 pt-1">
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              className="flex-1"
+              disabled={ownFeeBusy === "pay"}
+              onClick={handleRemindOwnFeeLater}
+            >
+              Remind Later (18h)
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              className="flex-1"
+              loading={ownFeeBusy === "pay"}
+              onClick={handlePayOwnFeeNow}
+            >
+              Pay Now · {feeAmount.toLocaleString()} PKR
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={
+          !mustChangePw &&
+          !(showOwnFeeModal && ownFeeStatus === "due") &&
+          unackAnnouncements.length > 0
+        }
+        onClose={() => {
+          if (unackAnnouncements[0]) {
+            handleAcknowledgeAnnouncement(unackAnnouncements[0].id);
+          }
+        }}
+        title={
+          unackAnnouncements[0]?.priority === "urgent"
+            ? "Urgent Department Notice"
+            : "Department Notice"
+        }
+        size="md"
+      >
+        {unackAnnouncements[0] && (() => {
+          const ann = unackAnnouncements[0];
+          const isLongAnn =
+            ann.message.length > 180 || ann.message.split("\n").length > 4;
+          const displayMsg =
+            isLongAnn && !annExpanded
+              ? `${ann.message.slice(0, 180).trimEnd()}...`
+              : ann.message;
+
+          return (
+            <div className="space-y-4">
+              <div
+                className={`rounded-2xl border border-[#e7dfd4] border-l-4 bg-[#faf8f5] p-4 space-y-2.5 ${
+                  ann.priority === "urgent"
+                    ? "border-l-rose-600"
+                    : "border-l-orange-600"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide ${
+                      ann.priority === "urgent" ? "text-rose-700" : "text-orange-700"
+                    }`}
+                  >
+                    <Megaphone className="h-3.5 w-3.5 shrink-0" />
+                    {ann.priority === "urgent" ? "Urgent Notice" : "Notice"}
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    {formatPktDateTime(ann.createdAt)} PKT
+                  </span>
+                </div>
+
+                <h3 className="text-base font-extrabold text-slate-900 leading-snug">
+                  {ann.title}
+                </h3>
+
+                <p className="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-wrap break-words">
+                  {displayMsg}
+                </p>
+
+                {isLongAnn && (
+                  <button
+                    type="button"
+                    onClick={() => setAnnExpanded((v) => !v)}
+                    className="text-xs font-bold text-orange-700 hover:underline cursor-pointer"
+                  >
+                    {annExpanded ? "Show less" : "Read more"}
+                  </button>
+                )}
+
+                <div className="pt-2 border-t border-[#e7dfd4] flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                  <span>By {ann.createdByName}</span>
+                </div>
+              </div>
+
+              <Button
+                type="button"
+                variant="primary"
+                size="lg"
+                className="w-full"
+                onClick={() => handleAcknowledgeAnnouncement(ann.id)}
+              >
+                OK
+              </Button>
+            </div>
+          );
+        })()}
+      </Modal>
     </div>
   );
 }

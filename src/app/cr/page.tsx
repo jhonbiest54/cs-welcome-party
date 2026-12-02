@@ -3,6 +3,7 @@ import { requireStaffPage } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCrStats } from "@/lib/cr/stats";
+import { getCrOwnFeeStates } from "@/lib/cr/own-fee";
 import { CrCashDesk } from "@/components/cr/CrCashDesk";
 
 export const metadata: Metadata = {
@@ -23,6 +24,7 @@ export default async function CrCashPortalPage() {
     { data: paymentAccounts },
     { data: recentEntries },
     { data: transfers },
+    ownFeeMap,
   ] = await Promise.all([
     supabase.auth.getUser(),
     admin
@@ -47,6 +49,7 @@ export default async function CrCashPortalPage() {
       .eq("cr_staff_id", profile.user_id)
       .order("created_at", { ascending: false })
       .limit(100),
+    getCrOwnFeeStates([profile.user_id]),
   ]);
 
   const approvedIds = (recentEntries ?? [])
@@ -113,9 +116,18 @@ export default async function CrCashPortalPage() {
     {};
   const mustChangePassword = Boolean(userMeta.must_change_password);
   const onboardingSeen = Boolean(userMeta.onboarding_seen);
+  const ownFeeRemindUntil =
+    typeof userMeta.own_fee_remind_until === "number"
+      ? userMeta.own_fee_remind_until
+      : 0;
+  const ownFeeState = ownFeeMap[profile.user_id] ?? {
+    status: "due" as const,
+    ownRegistrationId: profile.own_registration_id ?? null,
+  };
 
   return (
     <CrCashDesk
+      staffUserId={profile.user_id}
       staffName={profile.full_name}
       role={profile.role === "gr" ? "gr" : "cr"}
       assignedProgram={profile.assigned_program ?? "bscs"}
@@ -126,6 +138,9 @@ export default async function CrCashPortalPage() {
       crPassesEnabled={settings?.cr_passes_enabled ?? false}
       mustChangePassword={mustChangePassword}
       initialShowOnboarding={!mustChangePassword && !onboardingSeen}
+      initialOwnFeeStatus={ownFeeState.status}
+      initialOwnRegistrationId={ownFeeState.ownRegistrationId}
+      initialOwnFeeRemindUntil={ownFeeRemindUntil}
       initialCount={stats.count}
       initialTotalCash={stats.totalCash}
       paymentAccounts={paymentAccounts ?? []}

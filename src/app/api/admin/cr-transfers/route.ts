@@ -75,6 +75,8 @@ export async function POST(request: NextRequest) {
   }
 
   let approvedStudentsCount = 0;
+  let ownFeeVerifiedNow = false;
+  const isOwnFeeTransfer = Boolean(existing.notes?.includes("[CR_OWN_FEE]"));
 
   if (decision === "approve") {
     const handoverNote = [
@@ -94,8 +96,13 @@ export async function POST(request: NextRequest) {
     });
 
     // Calculate cumulative settled credit for this CR (total handed over - already approved students)
-    const [{ data: allHandovers }, { data: approvedRegs }, { data: pendingRegs }] =
+    const [{ data: crProf }, { data: allHandovers }, { data: approvedRegs }, { data: pendingRegs }] =
       await Promise.all([
+        admin
+          .from("staff_profiles")
+          .select("own_registration_id")
+          .eq("user_id", existing.cr_staff_id)
+          .maybeSingle(),
         admin
           .from("cash_handovers")
           .select("amount")
@@ -123,7 +130,7 @@ export async function POST(request: NextRequest) {
     );
     let availableCredit = Math.max(0, totalHandedOver - alreadyApprovedTotal);
 
-    // Prioritize specific students tagged in [Students: REG-01, REG-02] if present
+    // Prioritize specific students tagged in [Students: REG-01, REG-02] and CR own_registration_id
     const taggedMatch = existing.notes?.match(/\[Students:\s*([^\]]+)\]/i);
     const taggedRegIds = new Set(
       (taggedMatch?.[1] ?? "")
@@ -131,8 +138,12 @@ export async function POST(request: NextRequest) {
         .map((s: string) => s.trim())
         .filter(Boolean)
     );
+    const crOwnRegId = crProf?.own_registration_id ?? null;
 
     const orderedPending = [...(pendingRegs ?? [])].sort((a, b) => {
+      const aOwn = crOwnRegId && a.id === crOwnRegId ? -1 : 0;
+      const bOwn = crOwnRegId && b.id === crOwnRegId ? -1 : 0;
+      if (aOwn !== bOwn) return aOwn - bOwn;
       const aTagged = taggedRegIds.has(a.reg_id) ? 0 : 1;
       const bTagged = taggedRegIds.has(b.reg_id) ? 0 : 1;
       return aTagged - bTagged;
@@ -147,6 +158,9 @@ export async function POST(request: NextRequest) {
     }
 
     for (const id of idsToApprove) {
+      if (crOwnRegId && id === crOwnRegId) {
+        ownFeeVerifiedNow = true;
+      }
       try {
         await issueOrRegeneratePassForRegistration({
           registrationId: id,
@@ -166,6 +180,15 @@ export async function POST(request: NextRequest) {
         approvedStudentsCount += 1;
       }
     }
+
+    if (isOwnFeeTransfer || ownFeeVerifiedNow) {
+      await writeAuditLog({
+        staffId: auth.userId,
+        action: "CR_OWN_FEE_VERIFIED",
+        targetId: existing.cr_staff_id,
+        meta: { transferId, amount: existing.amount, ownRegistrationId: crOwnRegId },
+      });
+    }
   }
 
   await writeAuditLog({
@@ -177,6 +200,7 @@ export async function POST(request: NextRequest) {
       crStaffId: existing.cr_staff_id,
       amount: existing.amount,
       method: existing.transfer_method,
+      isOwnFee: isOwnFeeTransfer,
       hasAdminReceipt: Boolean(adminReceiptPath),
       approvedStudentsCount,
     },

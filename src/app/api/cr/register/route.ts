@@ -367,6 +367,17 @@ export async function POST(request: NextRequest) {
     }
 
     const stats = await getCrStats(userId);
+    await admin.from("audit_log").insert({
+      staff_id: userId,
+      action: "CR_STUDENT_REGISTERED",
+      target_id: createdId,
+      meta: {
+        regId: createdRegId,
+        studentName: parsed.data.fullName.trim().replace(/\s+/g, " "),
+        crName: profile.full_name,
+        amount: settings.fee_amount,
+      },
+    });
     return NextResponse.json(
       {
         ok: true,

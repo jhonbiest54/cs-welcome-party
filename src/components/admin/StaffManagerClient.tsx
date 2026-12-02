@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Trash2,
   UserCheck,
   UserPlus,
   XCircle,
@@ -23,12 +24,17 @@ export function StaffManagerClient({
   staffList,
   allowlist,
   crPasswords = {},
+  ownFeeStates = {},
   currentUserId,
   isSuperAdmin,
 }: {
   staffList: StaffProfileRow[];
   allowlist: AllowlistRow[];
   crPasswords?: Record<string, string>;
+  ownFeeStates?: Record<
+    string,
+    { status: "due" | "pending_verification" | "verified"; ownRegistrationId: string | null }
+  >;
   currentUserId: string;
   isSuperAdmin: boolean;
 }) {
@@ -58,6 +64,8 @@ export function StaffManagerClient({
   const [pwTarget, setPwTarget] = useState<StaffProfileRow | null>(null);
   const [pwValue, setPwValue] = useState("");
   const [savingPw, setSavingPw] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<StaffProfileRow | null>(null);
+  const [deletingStaff, setDeletingStaff] = useState(false);
   const [revealedPwMap, setRevealedPwMap] = useState<Record<string, boolean>>({});
   const [localPasswords, setLocalPasswords] = useState<Record<string, string>>({});
 
@@ -245,8 +253,29 @@ export function StaffManagerClient({
                 <p className="text-xs font-semibold text-slate-700 mt-1">
                   Onboarding: <span className="uppercase">{cr.onboarding_status}</span> ·
                   Active: {cr.active ? "YES" : "NO"}
-                  {cr.own_registration_id ? ` · Own Reg: ${cr.own_registration_id}` : ""}
                 </p>
+                {(() => {
+                  const feeStatus = ownFeeStates[cr.user_id]?.status ?? "due";
+                  return (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase ${
+                          feeStatus === "verified"
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                            : feeStatus === "pending_verification"
+                              ? "border-blue-200 bg-blue-50 text-blue-700"
+                              : "border-rose-200 bg-rose-50 text-rose-700"
+                        }`}
+                      >
+                        {feeStatus === "verified"
+                          ? "Own Fee: VERIFIED"
+                          : feeStatus === "pending_verification"
+                            ? "Own Fee: PENDING VERIFY"
+                            : "Own Fee: DUE (2,000 PKR)"}
+                      </span>
+                    </div>
+                  );
+                })()}
                 {isSuperAdmin && (
                   <div className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-[#e7dfd4] bg-white px-2.5 py-1 text-[11px]">
                     <span className="font-semibold text-slate-500">Pass:</span>
@@ -415,6 +444,19 @@ export function StaffManagerClient({
                       {cr.active ? "Deactivate" : "Reactivate"}
                     </Button>
                   </>
+                )}
+
+                {isSuperAdmin && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setDeleteTarget(cr)}
+                    className="border-rose-200 text-rose-700 hover:bg-rose-50 hover:border-rose-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Remove
+                  </Button>
                 )}
 
                 {cr.onboarding_status !== "rejected" &&
@@ -606,6 +648,18 @@ export function StaffManagerClient({
                     >
                       {s.active ? "Deactivate" : "Reactivate"}
                     </Button>
+                    {s.role !== "super_admin" && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setDeleteTarget(s)}
+                        className="border-rose-200 text-rose-700 hover:bg-rose-50 hover:border-rose-300"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Remove
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>
@@ -884,6 +938,66 @@ export function StaffManagerClient({
               Save New Password
             </Button>
           </form>
+        </Modal>
+      )}
+
+      {isSuperAdmin && (
+        <Modal
+          open={deleteTarget !== null}
+          onClose={() => {
+            if (!deletingStaff) setDeleteTarget(null);
+          }}
+          title={`Remove Account — ${deleteTarget?.full_name ?? ""}`}
+        >
+          <div className="space-y-4">
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900 space-y-1">
+              <p className="font-bold">
+                Permanently remove {deleteTarget?.role.toUpperCase()} account?
+              </p>
+              <p>
+                <strong>{deleteTarget?.full_name}</strong> ({deleteTarget?.email}) will
+                be deleted from login access, staff profiles, and the allowlist.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                className="flex-1"
+                disabled={deletingStaff}
+                onClick={() => setDeleteTarget(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                loading={deletingStaff}
+                className="flex-1 bg-rose-600 hover:bg-rose-700"
+                onClick={async () => {
+                  if (!deleteTarget) return;
+                  setDeletingStaff(true);
+                  try {
+                    const res = await postStaff(
+                      {
+                        action: "delete_staff",
+                        userId: deleteTarget.user_id,
+                      },
+                      `Removed ${deleteTarget.full_name} (${deleteTarget.email}).`
+                    );
+                    if (res.ok) setDeleteTarget(null);
+                  } finally {
+                    setDeletingStaff(false);
+                  }
+                }}
+              >
+                <Trash2 className="h-4 w-4" />
+                Delete Account
+              </Button>
+            </div>
+          </div>
         </Modal>
       )}
     </div>

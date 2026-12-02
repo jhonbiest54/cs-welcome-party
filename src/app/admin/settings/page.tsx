@@ -1,5 +1,6 @@
 import { requireStaffPage } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { getCrApplicationsOpen } from "@/lib/settings/app-toggles";
 import { SettingsManagerClient } from "@/components/admin/SettingsManagerClient";
 
 export const dynamic = "force-dynamic";
@@ -8,13 +9,15 @@ export default async function AdminSettingsPage() {
   const profile = await requireStaffPage(["admin", "super_admin"]);
   const admin = createSupabaseAdminClient();
 
-  const [{ data: settings }, { data: accounts }] = await Promise.all([
-    admin.from("event_settings").select("*").eq("id", 1).single(),
-    admin
-      .from("payment_accounts")
-      .select("*")
-      .order("sort_order", { ascending: true }),
-  ]);
+  const [{ data: settings }, { data: accounts }, crApplicationsOpen] =
+    await Promise.all([
+      admin.from("event_settings").select("*").eq("id", 1).single(),
+      admin
+        .from("payment_accounts")
+        .select("*")
+        .order("sort_order", { ascending: true }),
+      getCrApplicationsOpen(),
+    ]);
 
   if (!settings) {
     throw new Error("Missing event_settings row id=1");
@@ -24,6 +27,8 @@ export default async function AdminSettingsPage() {
     <SettingsManagerClient
       settings={settings}
       accounts={accounts ?? []}
+      initialCrApplicationsOpen={crApplicationsOpen}
+      currentUserId={profile.user_id}
       isSuperAdmin={profile.role === "super_admin"}
     />
   );
