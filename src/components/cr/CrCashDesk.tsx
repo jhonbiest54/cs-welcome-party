@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import {
@@ -18,6 +18,7 @@ import {
   Loader2,
   Lock,
   Megaphone,
+  MessageCircle,
   QrCode,
   RefreshCw,
   Search,
@@ -40,11 +41,16 @@ import {
 import { LogoutButton } from "@/components/auth/LogoutButton";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import {
+  extractWhatsappGroupLinks,
+  RichAnnouncementBody,
+} from "@/components/notifications/RichAnnouncementBody";
+import {
   CR_ONBOARDING_STEPS,
   CrFirstLoginPasswordGate,
   CrOnboardingGuideBanner,
 } from "@/components/cr/CrFirstLoginAndGuide";
 import { compressImageClient } from "@/lib/client/compress-image";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   getBrowserNotificationPref,
   sendBrowserNotification,
@@ -102,11 +108,13 @@ interface CrCashDeskProps {
   feeAmount: number;
   cashOpen: boolean;
   crPassesEnabled: boolean;
+  adminContactPhone?: string;
   mustChangePassword?: boolean;
   initialShowOnboarding?: boolean;
   initialOwnFeeStatus?: "due" | "pending_verification" | "verified";
   initialOwnRegistrationId?: string | null;
   initialOwnFeeRemindUntil?: number;
+  initialAnnouncements?: AnnouncementItem[];
   initialCount: number;
   initialTotalCash: number;
   paymentAccounts: CrPaymentAccount[];
@@ -135,6 +143,21 @@ function formatPktDateTime(iso: string | null | undefined): string {
   });
 }
 
+function prioritizeLoginAnnouncements(
+  list: AnnouncementItem[]
+): AnnouncementItem[] {
+  return list
+    .filter((a) => !a.acknowledged)
+    .sort((a, b) => {
+      const aGroup = extractWhatsappGroupLinks(a.message).length > 0 ? 1 : 0;
+      const bGroup = extractWhatsappGroupLinks(b.message).length > 0 ? 1 : 0;
+      if (bGroup !== aGroup) return bGroup - aGroup;
+      const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+      if (pinDiff !== 0) return pinDiff;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+}
+
 function CashDeskInner({
   staffUserId,
   staffName,
@@ -145,11 +168,13 @@ function CashDeskInner({
   feeAmount,
   cashOpen,
   crPassesEnabled,
+  adminContactPhone = "03341043109",
   mustChangePassword = false,
   initialShowOnboarding = false,
   initialOwnFeeStatus = "due",
   initialOwnRegistrationId = null,
   initialOwnFeeRemindUntil = 0,
+  initialAnnouncements,
   initialCount,
   initialTotalCash,
   paymentAccounts,
@@ -180,23 +205,62 @@ function CashDeskInner({
   const [showOwnFeeModal, setShowOwnFeeModal] = useState(false);
   const [ownFeeBusy, setOwnFeeBusy] = useState<"pay" | "remind" | null>(null);
 
-  // Unacknowledged Announcements Popup state (stored permanently inside NotificationBell)
-  const [unackAnnouncements, setUnackAnnouncements] = useState<AnnouncementItem[]>([]);
+  // Unacknowledged Announcements Popup state (strictly prioritizes group login announcements first)
+  const [unackAnnouncements, setUnackAnnouncements] = useState<AnnouncementItem[]>(
+    () => prioritizeLoginAnnouncements(initialAnnouncements ?? [])
+  );
+  const [announcementsLoaded, setAnnouncementsLoaded] = useState(
+    () => initialAnnouncements !== undefined
+  );
   const [annExpanded, setAnnExpanded] = useState(false);
+  const annSeenSentRef = useRef<Set<string>>(new Set());
+  const localAckIdsRef = useRef<Set<string>>(new Set());
 
   const handleAnnouncementsSync = useCallback((list: AnnouncementItem[]) => {
-    setUnackAnnouncements(list.filter((a) => !a.acknowledged));
+    setAnnouncementsLoaded(true);
+    setUnackAnnouncements(
+      prioritizeLoginAnnouncements(
+        list.filter((a) => !localAckIdsRef.current.has(a.id))
+      )
+    );
   }, []);
+
+  // Automatically record exact first-view timestamp (`seen_at`) when CR sees the announcement popup
+  const activeAnnouncementId =
+    !mustChangePw && unackAnnouncements.length > 0
+      ? unackAnnouncements[0]?.id ?? null
+      : null;
+
+  useEffect(() => {
+    if (!activeAnnouncementId) return;
+    if (annSeenSentRef.current.has(activeAnnouncementId)) return;
+    annSeenSentRef.current.add(activeAnnouncementId);
+    fetch("/api/notifications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "seen_announcement",
+        announcementId: activeAnnouncementId,
+      }),
+      keepalive: true,
+    }).catch(() => undefined);
+  }, [activeAnnouncementId]);
 
   function handleAcknowledgeAnnouncement(announcementId: string) {
     setAnnExpanded(false);
+    annSeenSentRef.current.add(announcementId);
+    localAckIdsRef.current.add(announcementId);
     setUnackAnnouncements((prev) => prev.filter((a) => a.id !== announcementId));
     fetch("/api/notifications", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "ack_announcement", announcementId }),
       keepalive: true,
-    }).catch(() => undefined);
+    })
+      .then(() => {
+        window.dispatchEvent(new CustomEvent("awkum-sync-notifications"));
+      })
+      .catch(() => undefined);
   }
 
   // Student collection form state (clean student details only)
@@ -367,7 +431,6 @@ function CashDeskInner({
       setSelectedStudentIds((prev) =>
         prev.includes(row.id) ? prev : [row.id, ...prev]
       );
-      setTrNotes((prev) => (prev.trim() ? prev : "CR Own Fee Payment"));
       setShowOwnFeeModal(false);
       setActiveTab("transfer");
       pushToast(
@@ -480,47 +543,125 @@ function CashDeskInner({
     }
   }
 
-  async function handleRefreshData() {
-    if (refreshing) return;
-    setRefreshing(true);
-    window.dispatchEvent(new CustomEvent("awkum-sync-notifications"));
-    try {
-      const res = await fetch("/api/cr/refresh", { cache: "no-store" });
-      const json = (await res.json().catch(() => null)) as {
-        ok?: boolean;
-        count?: number;
-        totalCash?: number;
-        cashOpen?: boolean;
-        crPassesEnabled?: boolean;
-        ownFeeStatus?: "due" | "pending_verification" | "verified";
-        ownRegistrationId?: string | null;
-        entries?: CrStudentEntry[];
-        transfers?: CrTransferItem[];
-      } | null;
+  const syncInFlightRef = useRef(false);
 
-      if (res.ok && json?.ok) {
-        if (typeof json.count === "number") setCount(json.count);
-        if (typeof json.totalCash === "number") setTotalCash(json.totalCash);
-        if (typeof json.cashOpen === "boolean") setLiveCashOpen(json.cashOpen);
-        if (typeof json.crPassesEnabled === "boolean") {
-          setLiveCrPassesEnabled(json.crPassesEnabled);
+  const handleRefreshData = useCallback(
+    async (silent = false) => {
+      if (syncInFlightRef.current) return;
+      syncInFlightRef.current = true;
+      if (!silent) setRefreshing(true);
+      window.dispatchEvent(new CustomEvent("awkum-sync-notifications"));
+      try {
+        const res = await fetch("/api/cr/refresh", { cache: "no-store" });
+        const json = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          count?: number;
+          totalCash?: number;
+          cashOpen?: boolean;
+          crPassesEnabled?: boolean;
+          ownFeeStatus?: "due" | "pending_verification" | "verified";
+          ownRegistrationId?: string | null;
+          entries?: CrStudentEntry[];
+          transfers?: CrTransferItem[];
+        } | null;
+
+        if (res.ok && json?.ok) {
+          if (typeof json.count === "number") setCount(json.count);
+          if (typeof json.totalCash === "number") setTotalCash(json.totalCash);
+          if (typeof json.cashOpen === "boolean") setLiveCashOpen(json.cashOpen);
+          if (typeof json.crPassesEnabled === "boolean") {
+            setLiveCrPassesEnabled(json.crPassesEnabled);
+          }
+          if (json.ownFeeStatus) setOwnFeeStatus(json.ownFeeStatus);
+          if (json.ownRegistrationId !== undefined) {
+            setOwnRegId(json.ownRegistrationId);
+          }
+          if (Array.isArray(json.entries)) setEntries(json.entries);
+          if (Array.isArray(json.transfers)) setTransfers(json.transfers);
+          if (!silent) pushToast("Synced latest status.", "success");
         }
-        if (json.ownFeeStatus) setOwnFeeStatus(json.ownFeeStatus);
-        if (json.ownRegistrationId !== undefined) {
-          setOwnRegId(json.ownRegistrationId);
+        if (!silent) router.refresh();
+      } catch {
+        if (!silent) {
+          router.refresh();
+          pushToast("Could not reach server. Try again.", "error");
         }
-        if (Array.isArray(json.entries)) setEntries(json.entries);
-        if (Array.isArray(json.transfers)) setTransfers(json.transfers);
-        pushToast("Synced latest status.", "success");
+      } finally {
+        syncInFlightRef.current = false;
+        if (!silent) setRefreshing(false);
       }
-      router.refresh();
-    } catch {
-      router.refresh();
-      pushToast("Could not reach server. Try again.", "error");
-    } finally {
-      setRefreshing(false);
-    }
-  }
+    },
+    [pushToast, router]
+  );
+
+  // Live Realtime + tab-focus sync so approvals, settings toggles & announcements apply instantly
+  useEffect(() => {
+    const supabase = createSupabaseBrowserClient();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleSilentSync = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void handleRefreshData(true);
+      }, 250);
+    };
+
+    const channel = supabase
+      .channel(`cr-live-sync-${staffUserId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "cr_transfers",
+          filter: `cr_staff_id=eq.${staffUserId}`,
+        },
+        scheduleSilentSync
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "registrations",
+          filter: `collected_by_staff_id=eq.${staffUserId}`,
+        },
+        scheduleSilentSync
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "event_settings",
+        },
+        scheduleSilentSync
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "audit_log",
+        },
+        scheduleSilentSync
+      )
+      .subscribe();
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        scheduleSilentSync();
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+      void supabase.removeChannel(channel);
+    };
+  }, [handleRefreshData, staffUserId]);
 
   function goToOnboardingStep(nextStep: number) {
     const clamped = Math.max(
@@ -711,10 +852,9 @@ function CashDeskInner({
     }
 
     setTrSubmitting(true);
-    const includesOwnFee = Boolean(
-      (hasSelectable && ownRegId && selectedPendingEntries.some((s) => s.id === ownRegId)) ||
-        trNotes.toLowerCase().includes("own fee")
-    );
+    const includesOwnFee = hasSelectable
+      ? Boolean(ownRegId && selectedPendingEntries.some((s) => s.id === ownRegId))
+      : trNotes.toLowerCase().includes("own fee");
     try {
       const res = await fetch("/api/cr/transfers", {
         method: "POST",
@@ -916,7 +1056,10 @@ function CashDeskInner({
             />
             <button
               type="button"
-              onClick={handleRefreshData}
+              onClick={() => {
+                void handleRefreshData(false);
+              }}
+              disabled={refreshing}
               title="Refresh live status"
               aria-label="Refresh live status"
               className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-[#dfd7cb] bg-white text-slate-700 hover:border-orange-300 hover:text-orange-700 transition-colors cursor-pointer"
@@ -970,17 +1113,32 @@ function CashDeskInner({
               </button>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setShowOnboarding(true);
-              goToOnboardingStep(0);
-            }}
-            className="min-h-[32px] inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-white px-3 text-[11px] font-bold text-orange-700 hover:bg-orange-50 transition-colors cursor-pointer shadow-2xs"
-          >
-            <Compass className="h-3.5 w-3.5 shrink-0" />
-            Portal Guide
-          </button>
+          <div className="flex items-center gap-1.5">
+            <a
+              href={`https://wa.me/${adminContactPhone
+                .replace(/\D/g, "")
+                .replace(/^0/, "92")}?text=${encodeURIComponent(
+                `Assalam-o-Alaikum, I am ${staffName} (${assignedProgram.toUpperCase()} · Sem ${assignedSemester} · Sec ${assignedSection}). My question: `
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[32px] inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 transition-colors shadow-2xs"
+            >
+              <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+              WhatsApp Query
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                setShowOnboarding(true);
+                goToOnboardingStep(0);
+              }}
+              className="min-h-[32px] inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-white px-3 text-[11px] font-bold text-orange-700 hover:bg-orange-50 transition-colors cursor-pointer shadow-2xs"
+            >
+              <Compass className="h-3.5 w-3.5 shrink-0" />
+              Portal Guide
+            </button>
+          </div>
         </div>
 
         {/* Cash Ledger Summary */}
@@ -2038,7 +2196,13 @@ function CashDeskInner({
       </main>
 
       <Modal
-        open={showOwnFeeModal && ownFeeStatus === "due"}
+        open={
+          !mustChangePw &&
+          announcementsLoaded &&
+          unackAnnouncements.length === 0 &&
+          showOwnFeeModal &&
+          ownFeeStatus === "due"
+        }
         onClose={handleRemindOwnFeeLater}
         title="Party Registration Fee"
         size="md"
@@ -2110,11 +2274,7 @@ function CashDeskInner({
       </Modal>
 
       <Modal
-        open={
-          !mustChangePw &&
-          !(showOwnFeeModal && ownFeeStatus === "due") &&
-          unackAnnouncements.length > 0
-        }
+        open={!mustChangePw && unackAnnouncements.length > 0}
         onClose={() => {
           if (unackAnnouncements[0]) {
             handleAcknowledgeAnnouncement(unackAnnouncements[0].id);
@@ -2137,9 +2297,9 @@ function CashDeskInner({
               : ann.message;
 
           return (
-            <div className="space-y-4">
+            <div className="space-y-4 min-w-0 max-w-full overflow-hidden">
               <div
-                className={`rounded-2xl border border-[#e7dfd4] border-l-4 bg-[#faf8f5] p-4 space-y-2.5 ${
+                className={`min-w-0 max-w-full overflow-hidden rounded-2xl border border-[#e7dfd4] border-l-4 bg-[#faf8f5] p-3.5 sm:p-4 space-y-2.5 ${
                   ann.priority === "urgent"
                     ? "border-l-rose-600"
                     : "border-l-orange-600"
@@ -2163,9 +2323,10 @@ function CashDeskInner({
                   {ann.title}
                 </h3>
 
-                <p className="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-wrap break-words">
-                  {displayMsg}
-                </p>
+                <RichAnnouncementBody
+                  message={displayMsg}
+                  fullMessage={ann.message}
+                />
 
                 {isLongAnn && (
                   <button

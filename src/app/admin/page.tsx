@@ -72,7 +72,7 @@ export default async function AdminDashboardPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
-            Admin Overview
+            {isSuperAdmin ? "Super Admin Overview" : "Admin Overview"}
           </h1>
           <p className="text-sm text-slate-600">
             {settings?.event_title ?? "CS Welcome & Farewell Party 2026"} · Fee{" "}
@@ -132,7 +132,7 @@ export default async function AdminDashboardPage() {
 
         <Card className="p-4 sm:p-5">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>CR/GR Queue</span>
+            <span>CR Queue</span>
             <Users className="h-4 w-4 text-orange-600" />
           </div>
           <p className="mt-2 text-2xl sm:text-3xl font-extrabold text-slate-900">
@@ -165,7 +165,7 @@ export default async function AdminDashboardPage() {
             </p>
           </div>
           <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-4">
-            <p className="text-xs text-slate-500">CR/GR Cash Collected</p>
+            <p className="text-xs text-slate-500">CR Cash Collected</p>
             <p className="mt-1 text-lg sm:text-xl font-extrabold text-slate-900">
               {cashCollected.toLocaleString()} PKR
             </p>
@@ -206,10 +206,10 @@ export default async function AdminDashboardPage() {
           <Card className="p-5 hover:border-orange-300 transition-colors flex items-center justify-between gap-4">
             <div>
               <p className="font-bold text-slate-900">
-                CR/GR Cash Handover Reconciliation
+                CR Cash Handover Reconciliation
               </p>
               <p className="text-xs text-slate-600 mt-1">
-                Record cash received from CR/GRs and batch-approve photo-complete
+                Record cash received from CRs and batch-approve photo-complete
                 cash students.
               </p>
             </div>

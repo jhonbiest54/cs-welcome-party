@@ -302,7 +302,10 @@ export function RegistrationsManager({
           const canSelect = r.status !== "approved" && r.payment_verified;
           const isChecked = selectedIds.includes(r.id);
           return (
-            <Card key={r.id} className="p-4 space-y-3">
+            <Card
+              key={r.id}
+              className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] p-4 space-y-3"
+            >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-start gap-2.5 min-w-0">
                   {canSelect && (

@@ -238,16 +238,16 @@ export function StaffManagerClient({
           {crApplicants.slice(0, crVisible).map((cr) => (
             <div
               key={cr.user_id}
-              className="rounded-2xl border border-[#e7dfd4] bg-white p-3.5 sm:p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] w-full rounded-2xl border border-[#e7dfd4] bg-white p-3.5 sm:p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
-              <div className="min-w-0">
-                <p className="font-bold text-slate-900">
+              <div className="min-w-0 w-full sm:w-auto">
+                <p className="font-bold text-slate-900 break-words">
                   {cr.full_name}{" "}
                   <span className="font-mono-code text-xs text-orange-700 uppercase">
                     ({cr.role})
                   </span>
                 </p>
-                <p className="text-xs text-slate-600">
+                <p className="text-xs text-slate-600 break-all sm:break-words">
                   {cr.email} · {cr.phone ?? "No phone"} ·{" "}
                   {(cr.assigned_program ?? "").toUpperCase()} Sem{" "}
                   {cr.assigned_semester} ({cr.assigned_section})
@@ -777,7 +777,7 @@ export function StaffManagerClient({
               return (
                 <div
                   key={a.id}
-                  className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+                  className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] w-full rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
                 >
                   <div className="min-w-0 space-y-1">
                     <p className="font-bold text-slate-900 truncate">

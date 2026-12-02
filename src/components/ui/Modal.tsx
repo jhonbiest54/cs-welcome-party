@@ -1,8 +1,47 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+
+let activeModalLocks = 0;
+let savedBodyOverflow = "";
+let savedHtmlOverflow = "";
+
+function acquireModalScrollLock() {
+  if (typeof document === "undefined") return;
+  if (activeModalLocks === 0) {
+    const b = document.body.style.overflow;
+    const h = document.documentElement.style.overflow;
+    savedBodyOverflow = b === "hidden" ? "" : b;
+    savedHtmlOverflow = h === "hidden" ? "" : h;
+  }
+  activeModalLocks += 1;
+  document.body.style.overflow = "hidden";
+  document.documentElement.style.overflow = "hidden";
+}
+
+function releaseModalScrollLock() {
+  if (typeof document === "undefined") return;
+  activeModalLocks = Math.max(0, activeModalLocks - 1);
+  if (activeModalLocks === 0) {
+    document.body.style.overflow = savedBodyOverflow;
+    document.documentElement.style.overflow = savedHtmlOverflow;
+  }
+}
+
+export function clearStuckModalScrollLock() {
+  if (typeof document === "undefined") return;
+  if (!document.querySelector('[role="dialog"][aria-modal="true"]')) {
+    activeModalLocks = 0;
+    if (document.body.style.overflow === "hidden") {
+      document.body.style.overflow = savedBodyOverflow || "";
+    }
+    if (document.documentElement.style.overflow === "hidden") {
+      document.documentElement.style.overflow = savedHtmlOverflow || "";
+    }
+  }
+}
 
 export function Modal({
   open,
@@ -20,6 +59,11 @@ export function Modal({
   children: ReactNode;
 }) {
   const [mounted, setMounted] = useState(false);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     setMounted(true);
@@ -27,21 +71,17 @@ export function Modal({
 
   useEffect(() => {
     if (!open) return;
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-    document.body.style.overflow = "hidden";
-    document.documentElement.style.overflow = "hidden";
+    acquireModalScrollLock();
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = prevBodyOverflow;
-      document.documentElement.style.overflow = prevHtmlOverflow;
+      releaseModalScrollLock();
       window.removeEventListener("keydown", onKey);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open || !mounted) return null;
 
@@ -55,7 +95,7 @@ export function Modal({
       <div
         className="absolute inset-0"
         aria-hidden="true"
-        onClick={onClose}
+        onClick={() => onCloseRef.current()}
       />
       <div
         className={`relative z-10 w-full ${
@@ -70,7 +110,7 @@ export function Modal({
           <h2 className="text-lg font-bold text-slate-900">{title}</h2>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => onCloseRef.current()}
             aria-label="Close modal"
             className="h-11 w-11 rounded-xl border border-[#e7dfd4] hover:border-orange-400 flex items-center justify-center text-slate-600 hover:text-slate-900 cursor-pointer"
           >

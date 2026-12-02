@@ -1,11 +1,13 @@
 import { requireStaffPage } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { CR_OWN_FEE_TAG, getCrOwnFeeStates } from "@/lib/cr/own-fee";
+import { getCrOwnFeeStates } from "@/lib/cr/own-fee";
+import { parseTransferNotes } from "@/lib/format/transfer-notes";
 import {
   CashHandoverClient,
   type AdminCrTransferItem,
   type CrCashSummaryItem,
 } from "@/components/admin/CashHandoverClient";
+import { getDueReminderCooldowns } from "@/lib/notifications/service";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +36,7 @@ export default async function AdminCashPage() {
       .order("full_name", { ascending: true }),
     admin
       .from("registrations")
-      .select("id, full_name, phone, cnic, collected_by_staff_id, amount, status, created_at")
+      .select("id, reg_id, full_name, phone, cnic, collected_by_staff_id, amount, status, created_at")
       .eq("pay_method", "cash")
       .neq("status", "rejected")
       .order("created_at", { ascending: true }),
@@ -51,7 +53,10 @@ export default async function AdminCashPage() {
   ]);
 
   const staffMap = new Map((crList ?? []).map((c) => [c.user_id, c.full_name]));
-  const ownFeeStates = await getCrOwnFeeStates((crList ?? []).map((c) => c.user_id));
+  const [ownFeeStates, initialDueCooldowns] = await Promise.all([
+    getCrOwnFeeStates((crList ?? []).map((c) => c.user_id)),
+    getDueReminderCooldowns(),
+  ]);
 
   const rows: CrCashSummaryItem[] = (crList ?? []).map((cr) => {
     const entries = (cashRegs ?? []).filter(
@@ -112,6 +117,8 @@ export default async function AdminCashPage() {
           ? admin.storage.from("receipts").createSignedUrl(t.admin_receipt_path, 300)
           : Promise.resolve({ data: null }),
       ]);
+      const parsedNotes = parseTransferNotes(t.notes);
+      const taggedSet = new Set(parsedNotes.studentCodes);
       return {
         id: t.id,
         crStaffId: t.cr_staff_id,
@@ -120,7 +127,7 @@ export default async function AdminCashPage() {
         transferMethod: t.transfer_method,
         trxId: t.trx_id,
         notes: t.notes,
-        isOwnFee: Boolean(t.notes?.includes(CR_OWN_FEE_TAG)),
+        isOwnFee: parsedNotes.isOwnFee,
         status: t.status,
         adminNotes: t.admin_notes,
         createdAt: t.created_at,
@@ -130,7 +137,8 @@ export default async function AdminCashPage() {
           .filter(
             (r) =>
               r.collected_by_staff_id === t.cr_staff_id &&
-              r.status === "pending"
+              r.status === "pending" &&
+              (taggedSet.size === 0 || taggedSet.has(r.reg_id))
           )
           .map((r) => ({
             id: r.id,
@@ -148,6 +156,7 @@ export default async function AdminCashPage() {
       rows={rows}
       recentHandovers={recentHandovers}
       transfers={transfers}
+      initialDueCooldowns={initialDueCooldowns}
       initialCrPassesEnabled={settings?.cr_passes_enabled ?? false}
       isSuperAdmin={profile.role === "super_admin"}
     />

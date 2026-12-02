@@ -8,6 +8,8 @@ import {
   CheckCheck,
   Loader2,
   Megaphone,
+  Pin,
+  PinOff,
   RefreshCw,
 } from "lucide-react";
 import {
@@ -19,6 +21,7 @@ import {
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { safeRandomId } from "@/lib/client/safe-id";
 import { Modal, LoadMoreControls, useToast } from "@/components/ui";
+import { RichAnnouncementBody } from "@/components/notifications/RichAnnouncementBody";
 import type {
   AnnouncementItem,
   AppNotificationItem,
@@ -61,9 +64,65 @@ export function NotificationBell({
   const [togglingNotify, setTogglingNotify] = useState(false);
   const [notifyHint, setNotifyHint] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [pinningId, setPinningId] = useState<string | null>(null);
 
   const seenIdsRef = useRef<Set<string> | null>(null);
+  const seenAnnouncementSentRef = useRef<Set<string>>(new Set());
   const browserEnabledRef = useRef(false);
+  const fetchInFlightRef = useRef<Promise<void> | null>(null);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const recordAnnouncementSeen = useCallback(
+    (itemId: string) => {
+      if (audience !== "cr" || !itemId.startsWith("ann-")) return;
+      const announcementId = itemId.slice(4);
+      if (!announcementId || seenAnnouncementSentRef.current.has(announcementId)) {
+        return;
+      }
+      seenAnnouncementSentRef.current.add(announcementId);
+      fetch("/api/notifications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "seen_announcement", announcementId }),
+        keepalive: true,
+      }).catch(() => undefined);
+    },
+    [audience]
+  );
+
+  async function handleTogglePin(itemId: string, nextPinned: boolean) {
+    if (!itemId.startsWith("ann-")) return;
+    const announcementId = itemId.slice(4);
+    if (!announcementId) return;
+
+    setPinningId(itemId);
+    setItems((prev) =>
+      prev
+        .map((it) => (it.id === itemId ? { ...it, pinned: nextPinned } : it))
+        .sort(
+          (a, b) =>
+            Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        )
+    );
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "toggle_pin",
+          announcementId,
+          pinned: nextPinned,
+        }),
+      });
+      if (!res.ok) {
+        pushToast("Could not update pin state.", "error");
+        void fetchFeed(true);
+      }
+    } finally {
+      setPinningId(null);
+    }
+  }
 
   useEffect(() => {
     const enabled =
@@ -77,41 +136,50 @@ export function NotificationBell({
 
   const fetchFeed = useCallback(
     async (notifyNew = true) => {
-      try {
-        const res = await fetch("/api/notifications", { cache: "no-store" });
-        if (!res.ok) return;
-        const json = (await res.json().catch(() => null)) as {
-          ok?: boolean;
-          items?: AppNotificationItem[];
-          unreadCount?: number;
-          announcements?: AnnouncementItem[];
-        } | null;
-
-        if (!json?.ok || !Array.isArray(json.items)) return;
-
-        const nextItems = json.items;
-        if (seenIdsRef.current === null) {
-          seenIdsRef.current = new Set(nextItems.map((i) => i.id));
-        } else {
-          const fresh = nextItems.filter(
-            (i) => !seenIdsRef.current!.has(i.id) && !i.read
-          );
-          for (const f of nextItems) seenIdsRef.current.add(f.id);
-
-          if (notifyNew && fresh.length > 0 && browserEnabledRef.current) {
-            const top = fresh[0];
-            sendBrowserNotification(top.title, top.body, top.id);
-          }
-        }
-
-        setItems(nextItems);
-        setUnreadCount(json.unreadCount ?? 0);
-        if (onNewAnnouncements && Array.isArray(json.announcements)) {
-          onNewAnnouncements(json.announcements);
-        }
-      } catch {
-        // silent background sync
+      if (fetchInFlightRef.current) {
+        return fetchInFlightRef.current;
       }
+      const run = (async () => {
+        try {
+          const res = await fetch("/api/notifications", { cache: "no-store" });
+          if (!res.ok) return;
+          const json = (await res.json().catch(() => null)) as {
+            ok?: boolean;
+            items?: AppNotificationItem[];
+            unreadCount?: number;
+            announcements?: AnnouncementItem[];
+          } | null;
+
+          if (!json?.ok || !Array.isArray(json.items)) return;
+
+          const nextItems = json.items;
+          if (seenIdsRef.current === null) {
+            seenIdsRef.current = new Set(nextItems.map((i) => i.id));
+          } else {
+            const fresh = nextItems.filter(
+              (i) => !seenIdsRef.current!.has(i.id) && !i.read
+            );
+            for (const f of nextItems) seenIdsRef.current.add(f.id);
+
+            if (notifyNew && fresh.length > 0 && browserEnabledRef.current) {
+              const top = fresh[0];
+              sendBrowserNotification(top.title, top.body, top.id);
+            }
+          }
+
+          setItems(nextItems);
+          setUnreadCount(json.unreadCount ?? 0);
+          if (onNewAnnouncements && Array.isArray(json.announcements)) {
+            onNewAnnouncements(json.announcements);
+          }
+        } catch {
+          // silent background sync
+        } finally {
+          fetchInFlightRef.current = null;
+        }
+      })();
+      fetchInFlightRef.current = run;
+      return run;
     },
     [onNewAnnouncements]
   );
@@ -124,31 +192,35 @@ export function NotificationBell({
       }
     }, 15000);
 
+    const scheduleFeedSync = () => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = setTimeout(() => {
+        void fetchFeed(true);
+      }, 250);
+    };
+
     const supabase = createSupabaseBrowserClient();
     const channel = supabase
       .channel(`notify-bell-${audience}-${userId}-${safeRandomId()}`)
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "audit_log" },
-        () => {
-          void fetchFeed(true);
-        }
+        scheduleFeedSync
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "cr_transfers" },
-        () => {
-          void fetchFeed(true);
-        }
+        scheduleFeedSync
       )
       .subscribe();
 
     const onManualSync = () => {
-      void fetchFeed(true);
+      scheduleFeedSync();
     };
     window.addEventListener("awkum-sync-notifications", onManualSync);
 
     return () => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
       window.removeEventListener("awkum-sync-notifications", onManualSync);
       clearInterval(interval);
       supabase.removeChannel(channel);
@@ -317,13 +389,18 @@ export function NotificationBell({
                   <div
                     key={n.id}
                     onClick={() => {
+                      if (n.kind === "announcement") {
+                        recordAnnouncementSeen(n.id);
+                      }
                       if (n.href) {
                         setOpen(false);
                         router.push(n.href);
                       }
                     }}
-                    className={`rounded-2xl border p-3.5 text-xs space-y-1.5 transition-colors break-words ${
-                      n.href ? "cursor-pointer hover:border-orange-300" : ""
+                    className={`min-w-0 max-w-full overflow-hidden rounded-2xl border p-3.5 text-xs space-y-1.5 transition-colors break-words ${
+                      n.href || n.kind === "announcement"
+                        ? "cursor-pointer hover:border-orange-300"
+                        : ""
                     } ${
                       !n.read
                         ? "border-orange-300 bg-orange-50/70"
@@ -337,18 +414,59 @@ export function NotificationBell({
                         )}
                         <span className="break-words">{n.title}</span>
                       </p>
-                      <span className="text-[10px] text-slate-400 whitespace-nowrap shrink-0">
-                        {formatPktShort(n.createdAt)}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {n.pinned && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono-code text-[9px] font-bold uppercase text-amber-800">
+                            Pinned
+                          </span>
+                        )}
+                        {n.kind === "announcement" && (
+                          <button
+                            type="button"
+                            disabled={pinningId === n.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleTogglePin(n.id, !n.pinned);
+                            }}
+                            title={n.pinned ? "Unpin announcement" : "Pin announcement to top"}
+                            aria-label={n.pinned ? "Unpin announcement" : "Pin announcement to top"}
+                            className={`h-6 w-6 inline-flex items-center justify-center rounded-md border transition-colors cursor-pointer ${
+                              n.pinned
+                                ? "border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100"
+                                : "border-[#dfd7cb] bg-white text-slate-500 hover:border-orange-300 hover:text-orange-700"
+                            }`}
+                          >
+                            {n.pinned ? (
+                              <PinOff className="h-3 w-3" />
+                            ) : (
+                              <Pin className="h-3 w-3" />
+                            )}
+                          </button>
+                        )}
+                        <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                          {formatPktShort(n.createdAt)}
+                        </span>
+                      </div>
                     </div>
-                    <p className="text-slate-600 leading-relaxed whitespace-pre-wrap break-words">
-                      {previewText}
-                    </p>
+                    {n.kind === "announcement" ? (
+                      <RichAnnouncementBody
+                        message={previewText}
+                        fullMessage={n.body}
+                        compact
+                      />
+                    ) : (
+                      <p className="text-slate-600 leading-relaxed whitespace-pre-wrap break-words">
+                        {previewText}
+                      </p>
+                    )}
                     {isLong && (
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
+                          if (n.kind === "announcement") {
+                            recordAnnouncementSeen(n.id);
+                          }
                           setExpandedIds((prev) => ({
                             ...prev,
                             [n.id]: !prev[n.id],
@@ -358,6 +476,11 @@ export function NotificationBell({
                       >
                         {isExpanded ? "Show less" : "Read more"}
                       </button>
+                    )}
+                    {n.kind === "announcement" && n.authorName && (
+                      <p className="pt-1 text-[11px] font-semibold text-slate-600">
+                        By {n.authorName}
+                      </p>
                     )}
                   </div>
                 );

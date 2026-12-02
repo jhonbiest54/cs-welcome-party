@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { MotionProvider } from "@/components/motion/MotionProvider";
 import { ToastProvider } from "@/components/ui";
+import { clearStuckModalScrollLock } from "@/components/ui/Modal";
 import { LogoutButton } from "@/components/auth/LogoutButton";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -52,8 +53,13 @@ export function AdminShell({
     return () => {
       document.documentElement.classList.remove("no-scrollbar");
       document.body.classList.remove("no-scrollbar");
+      clearStuckModalScrollLock();
     };
   }, []);
+
+  useEffect(() => {
+    clearStuckModalScrollLock();
+  }, [pathname]);
 
   // Instant Supabase Realtime sync for new CR payment requests & student registrations
   useEffect(() => {
@@ -71,30 +77,35 @@ export function AdminShell({
       router.refresh();
     }
 
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void safeRefresh();
+      }, 250);
+    };
+
     const channel = supabase
       .channel(`admin-live-updates-${safeRandomId()}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "cr_transfers" },
-        () => {
-          void safeRefresh();
-        }
+        scheduleRefresh
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "registrations" },
-        () => {
-          void safeRefresh();
-        }
+        scheduleRefresh
       )
       .subscribe();
 
     const onFocus = () => {
-      void safeRefresh();
+      scheduleRefresh();
     };
     window.addEventListener("focus", onFocus);
 
     return () => {
+      if (timer) clearTimeout(timer);
       window.removeEventListener("focus", onFocus);
       supabase.removeChannel(channel);
     };
@@ -158,7 +169,7 @@ export function AdminShell({
   return (
     <MotionProvider>
       <ToastProvider>
-        <div className="min-h-screen w-full bg-[#faf8f5] text-slate-900">
+        <div className="min-h-screen w-full overflow-x-clip bg-[#faf8f5] text-slate-900">
           {/* Mobile Top Header */}
           <header className="lg:hidden sticky top-0 z-30 border-b border-[#e7dfd4] bg-white px-4 py-3 flex items-center justify-between gap-3">
             <div className="min-w-0">

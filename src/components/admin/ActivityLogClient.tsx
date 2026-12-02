@@ -102,26 +102,28 @@ export function ActivityLogClient({
         <div className="space-y-2.5">
           {visibleRows.map((r) => (
             <div
-              key={r.id}
-              className="rounded-2xl border border-[#e7dfd4] bg-white p-3.5 shadow-2xs space-y-1.5 text-xs"
+              key={`${r.id}-${r.action}`}
+              className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] w-full rounded-2xl border border-[#e7dfd4] bg-white p-3.5 shadow-2xs space-y-1.5 text-xs"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                   <Activity className="h-3.5 w-3.5 text-orange-600 shrink-0" />
-                  <span className="rounded-md border border-orange-200 bg-orange-50 px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase text-orange-800">
+                  <span className="rounded-md border border-orange-200 bg-orange-50 px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase text-orange-800 shrink-0">
                     {r.category}
                   </span>
                   <span className="font-mono-code text-[10px] text-slate-500 truncate max-w-[160px] sm:max-w-none">
                     {r.action}
                   </span>
                 </div>
-                <span className="text-[11px] text-slate-400 shrink-0">
+                <span className="text-[11px] text-slate-400 whitespace-nowrap shrink-0">
                   {formatPktDateTime(r.at)} PKT
                 </span>
               </div>
 
-              <p className="text-sm font-bold text-slate-900">{r.summary}</p>
-              <p className="text-[11px] text-slate-600">
+              <p className="text-sm font-bold text-slate-900 break-words">
+                {r.summary}
+              </p>
+              <p className="text-[11px] text-slate-600 break-words">
                 By <strong>{r.actorName}</strong> ({r.actorRole})
               </p>
               {r.details && (

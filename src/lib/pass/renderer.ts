@@ -44,6 +44,21 @@ export function generatePassHash(
   return crypto.createHmac("sha256", PASS_SECRET).update(payload).digest("hex");
 }
 
+/**
+ * Generates a deterministic HMAC-SHA256 visual seal tied to the pass hash,
+ * card version, and issuance timestamp for tamper-evident verification strips.
+ */
+export function generatePassVisualSeal(
+  regId: string,
+  passHash: string,
+  cardVersion: number,
+  issuedIso: string
+): string {
+  const { PASS_SECRET } = getServerEnv();
+  const payload = `${regId.trim().toUpperCase()}:${passHash.toLowerCase()}:v${cardVersion}:${issuedIso}`;
+  return crypto.createHmac("sha256", PASS_SECRET).update(payload).digest("hex");
+}
+
 function drawRoundedRect(
   ctx: ReturnType<ReturnType<typeof createCanvas>["getContext"]>,
   x: number,
@@ -74,6 +89,8 @@ export async function renderPassCardPng(params: {
   dateLine: string;
   venueLine: string;
   passHash: string;
+  cardVersion?: number;
+  visualSeal?: string;
   photoBuffer: Buffer | null;
 }): Promise<Buffer> {
   ensureFontsRegistered();
@@ -329,21 +346,42 @@ export async function renderPassCardPng(params: {
   ctx.drawImage(qrImg, W / 2 - 156, 644, 312, 312);
 
   // Cryptographic verification stamp below QR
+  const versionTag = params.cardVersion ?? 1;
+  const sealCode = (params.visualSeal ?? params.passHash).slice(0, 8).toUpperCase();
   ctx.fillStyle = "#94a3b8";
-  ctx.font = 'bold 13px "JetBrains Mono", monospace';
+  ctx.font = 'bold 12px "JetBrains Mono", monospace';
   ctx.fillText(
-    `PASS KEY: ${params.passHash.slice(0, 12).toUpperCase()} · VERIFIED BY CS DEPT`,
+    `KEY: ${params.passHash.slice(0, 10).toUpperCase()} · SEAL: ${sealCode} · V${versionTag} · LIVE VERIFIED`,
     W / 2,
     1002
   );
+
+  // Deterministic tamper-evident micro-barcode strip tied to passHash & seal bits
+  const bitSource = `${params.passHash}${sealCode}`;
+  const barWidth = 10;
+  const totalBars = 48;
+  const startX = W / 2 - (totalBars * (barWidth + 2)) / 2;
+  for (let b = 0; b < totalBars; b++) {
+    const ch = bitSource.charCodeAt(b % bitSource.length);
+    const active = (ch + b) % 2 === 0;
+    ctx.fillStyle = active
+      ? "rgba(249, 115, 22, 0.72)"
+      : "rgba(148, 163, 184, 0.22)";
+    ctx.fillRect(
+      startX + b * (barWidth + 2),
+      1028,
+      barWidth,
+      active ? 10 : 5
+    );
+  }
 
   // Perforated ticket-stub divider
   ctx.setLineDash([12, 10]);
   ctx.strokeStyle = "#334155";
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(56, 1020);
-  ctx.lineTo(W - 56, 1020);
+  ctx.moveTo(56, 1014);
+  ctx.lineTo(W - 56, 1014);
   ctx.stroke();
   ctx.setLineDash([]);
 
@@ -422,6 +460,14 @@ export async function issueOrRegeneratePassForRegistration(options: {
   const dateLine = dateParts.join(" · ");
   const venueLine = settings?.venue || "To be announced soon";
 
+  const nowIso = new Date().toISOString();
+  const visualSeal = generatePassVisualSeal(
+    reg.reg_id,
+    passHash,
+    cardVersion,
+    nowIso
+  );
+
   const pngBuffer = await renderPassCardPng({
     regId: reg.reg_id,
     fullName: reg.full_name,
@@ -434,6 +480,8 @@ export async function issueOrRegeneratePassForRegistration(options: {
     dateLine,
     venueLine,
     passHash,
+    cardVersion,
+    visualSeal,
     photoBuffer,
   });
 
@@ -449,7 +497,6 @@ export async function issueOrRegeneratePassForRegistration(options: {
     throw new Error(`CARD_UPLOAD_FAILED: ${uploadErr.message}`);
   }
 
-  const nowIso = new Date().toISOString();
   const { error: passErr } = await admin.from("passes").upsert(
     {
       registration_id: reg.id,

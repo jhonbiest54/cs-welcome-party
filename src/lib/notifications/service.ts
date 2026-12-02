@@ -1,5 +1,7 @@
 import "server-only";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { DUE_NOTIFY_COOLDOWN_MS } from "@/lib/notifications/cooldown";
+import { stripRoleFromName } from "@/lib/format/author";
 import type { StaffRole } from "@/types/database";
 
 export interface AnnouncementViewItem {
@@ -16,6 +18,8 @@ export interface AnnouncementItem {
   priority: "normal" | "urgent";
   createdAt: string;
   createdByName: string;
+  pinned?: boolean;
+  globalPinned?: boolean;
   acknowledged?: boolean;
   ackCount?: number;
   views?: AnnouncementViewItem[];
@@ -26,40 +30,73 @@ export interface AppNotificationItem {
   kind: "announcement" | "transfer" | "own_fee" | "registration" | "application";
   title: string;
   body: string;
+  authorName?: string;
   createdAt: string;
   read: boolean;
+  pinned?: boolean;
   priority?: "normal" | "urgent";
   href?: string;
 }
 
 const ANNOUNCEMENT_CREATE = "CR_ANNOUNCEMENT";
 const ANNOUNCEMENT_DELETE = "CR_ANNOUNCEMENT_DELETED";
+const ANNOUNCEMENT_SEEN = "CR_ANNOUNCEMENT_SEEN";
 const ANNOUNCEMENT_ACK = "CR_ANNOUNCEMENT_ACK";
+const ANNOUNCEMENT_PIN_GLOBAL = "CR_ANNOUNCEMENT_PINNED";
+const ANNOUNCEMENT_PIN_USER = "CR_NOTIFICATION_PIN";
+
+/**
+ * Strips role suffixes like `(Super Admin)` or `(Admin)` from display names
+ * so announcements cleanly attribute the author (e.g. `Zaid Ali`).
+ */
+export function formatDisplayAuthor(raw: string | null | undefined): string {
+  return stripRoleFromName(raw, "Administration");
+}
 
 export async function listActiveAnnouncements(
   viewerUserId?: string
 ): Promise<AnnouncementItem[]> {
   const admin = createSupabaseAdminClient();
-  const [{ data: createdRows }, { data: deletedRows }, { data: ackRows }] =
-    await Promise.all([
-      admin
-        .from("audit_log")
-        .select("target_id, at, meta, staff_id")
-        .eq("action", ANNOUNCEMENT_CREATE)
-        .order("at", { ascending: false })
-        .limit(80),
-      admin
-        .from("audit_log")
-        .select("target_id")
-        .eq("action", ANNOUNCEMENT_DELETE)
-        .limit(200),
-      admin
-        .from("audit_log")
-        .select("target_id, staff_id, at")
-        .eq("action", ANNOUNCEMENT_ACK)
-        .order("at", { ascending: false })
-        .limit(1000),
-    ]);
+  const [
+    { data: createdRows },
+    { data: deletedRows },
+    { data: ackRows },
+    { data: globalPinRows },
+    { data: userPinRows },
+  ] = await Promise.all([
+    admin
+      .from("audit_log")
+      .select("target_id, at, meta, staff_id")
+      .eq("action", ANNOUNCEMENT_CREATE)
+      .order("at", { ascending: false })
+      .limit(80),
+    admin
+      .from("audit_log")
+      .select("target_id")
+      .eq("action", ANNOUNCEMENT_DELETE)
+      .limit(200),
+    admin
+      .from("audit_log")
+      .select("target_id, staff_id, at, action")
+      .in("action", [ANNOUNCEMENT_SEEN, ANNOUNCEMENT_ACK])
+      .order("at", { ascending: true })
+      .limit(1500),
+    admin
+      .from("audit_log")
+      .select("target_id, meta, at")
+      .eq("action", ANNOUNCEMENT_PIN_GLOBAL)
+      .order("at", { ascending: false })
+      .limit(300),
+    viewerUserId
+      ? admin
+          .from("audit_log")
+          .select("target_id, meta, at")
+          .eq("action", ANNOUNCEMENT_PIN_USER)
+          .eq("staff_id", viewerUserId)
+          .order("at", { ascending: false })
+          .limit(200)
+      : Promise.resolve({ data: [] }),
+  ]);
 
   const deletedIds = new Set(
     (deletedRows ?? [])
@@ -68,11 +105,14 @@ export async function listActiveAnnouncements(
   );
 
   const ackStaffIds = Array.from(
-    new Set(
-      (ackRows ?? [])
+    new Set([
+      ...(ackRows ?? [])
         .map((r) => r.staff_id)
-        .filter((id): id is string => Boolean(id))
-    )
+        .filter((id): id is string => Boolean(id)),
+      ...(createdRows ?? [])
+        .map((r) => r.staff_id)
+        .filter((id): id is string => Boolean(id)),
+    ])
   );
 
   const staffMetaMap = new Map<string, { fullName: string; classLabel: string }>();
@@ -92,17 +132,41 @@ export async function listActiveAnnouncements(
     }
   }
 
-  const ackMap = new Map<string, Map<string, string>>();
+  const seenMap = new Map<string, Map<string, string>>();
+  const ackMap = new Map<string, Set<string>>();
   for (const row of ackRows ?? []) {
     if (!row.target_id || !row.staff_id) continue;
-    let map = ackMap.get(row.target_id);
-    if (!map) {
-      map = new Map<string, string>();
-      ackMap.set(row.target_id, map);
+    let sMap = seenMap.get(row.target_id);
+    if (!sMap) {
+      sMap = new Map<string, string>();
+      seenMap.set(row.target_id, sMap);
     }
-    if (!map.has(row.staff_id)) {
-      map.set(row.staff_id, row.at);
+    if (!sMap.has(row.staff_id)) {
+      sMap.set(row.staff_id, row.at);
     }
+
+    if (row.action === ANNOUNCEMENT_ACK) {
+      let aSet = ackMap.get(row.target_id);
+      if (!aSet) {
+        aSet = new Set<string>();
+        ackMap.set(row.target_id, aSet);
+      }
+      aSet.add(row.staff_id);
+    }
+  }
+
+  const globalPinMap = new Map<string, boolean>();
+  for (const row of globalPinRows ?? []) {
+    if (!row.target_id || globalPinMap.has(row.target_id)) continue;
+    const meta = (row.meta as Record<string, unknown> | null) ?? {};
+    globalPinMap.set(row.target_id, Boolean(meta.pinned));
+  }
+
+  const userPinMap = new Map<string, boolean>();
+  for (const row of userPinRows ?? []) {
+    if (!row.target_id || userPinMap.has(row.target_id)) continue;
+    const meta = (row.meta as Record<string, unknown> | null) ?? {};
+    userPinMap.set(row.target_id, Boolean(meta.pinned));
   }
 
   const items: AnnouncementItem[] = [];
@@ -112,13 +176,18 @@ export async function listActiveAnnouncements(
     const title = typeof meta.title === "string" ? meta.title : "Announcement";
     const message = typeof meta.message === "string" ? meta.message : "";
     const priority = meta.priority === "urgent" ? "urgent" : "normal";
-    const createdByName =
-      typeof meta.createdByName === "string"
+    const senderProfileName = row.staff_id
+      ? staffMetaMap.get(row.staff_id)?.fullName
+      : undefined;
+    const rawAuthor =
+      typeof meta.createdByName === "string" && meta.createdByName.trim()
         ? meta.createdByName
-        : "Administration";
+        : senderProfileName ?? "Administration";
+    const createdByName = formatDisplayAuthor(rawAuthor);
+    const seenUsers = seenMap.get(row.target_id);
     const ackUsers = ackMap.get(row.target_id);
-    const views: AnnouncementViewItem[] = ackUsers
-      ? Array.from(ackUsers.entries()).map(([sid, seenAt]) => {
+    const views: AnnouncementViewItem[] = seenUsers
+      ? Array.from(seenUsers.entries()).map(([sid, seenAt]) => {
           const info = staffMetaMap.get(sid);
           return {
             staffId: sid,
@@ -129,6 +198,11 @@ export async function listActiveAnnouncements(
         })
       : [];
 
+    const globalPinned = globalPinMap.get(row.target_id) ?? false;
+    const pinned = userPinMap.has(row.target_id)
+      ? Boolean(userPinMap.get(row.target_id))
+      : globalPinned;
+
     items.push({
       id: row.target_id,
       title,
@@ -136,11 +210,19 @@ export async function listActiveAnnouncements(
       priority,
       createdAt: row.at,
       createdByName,
+      pinned,
+      globalPinned,
       acknowledged: viewerUserId ? Boolean(ackUsers?.has(viewerUserId)) : undefined,
       ackCount: views.length,
       views,
     });
   }
+
+  items.sort(
+    (a, b) =>
+      Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
 
   return items;
 }
@@ -173,13 +255,18 @@ export async function getNotificationsFeedForUser(params: {
       .limit(50);
 
     const announcements = await listActiveAnnouncements(params.userId);
-    const activeAnnIds = new Set(announcements.map((a) => a.id));
+    const activeAnnMap = new Map(announcements.map((a) => [a.id, a]));
 
     const items: AppNotificationItem[] = [];
+    const seenTransferTargets = new Set<string>();
     for (const row of logs ?? []) {
       const meta = (row.meta as Record<string, unknown> | null) ?? {};
       const read = new Date(row.at).getTime() <= lastReadMs;
       if (row.action === "CR_TRANSFER_SUBMITTED") {
+        if (row.target_id) {
+          if (seenTransferTargets.has(row.target_id)) continue;
+          seenTransferTargets.add(row.target_id);
+        }
         const crName = typeof meta.crName === "string" ? meta.crName : "CR";
         const amount = typeof meta.amount === "number" ? meta.amount : 0;
         const isOwnFee = Boolean(meta.isOwnFee);
@@ -235,8 +322,9 @@ export async function getNotificationsFeedForUser(params: {
       } else if (
         row.action === "CR_ANNOUNCEMENT" &&
         row.target_id &&
-        activeAnnIds.has(row.target_id)
+        activeAnnMap.has(row.target_id)
       ) {
+        const annObj = activeAnnMap.get(row.target_id);
         const title =
           typeof meta.title === "string" ? meta.title : "Announcement";
         const message = typeof meta.message === "string" ? meta.message : "";
@@ -245,12 +333,20 @@ export async function getNotificationsFeedForUser(params: {
           kind: "announcement",
           title: `Sent to CRs: ${title}`,
           body: message,
+          authorName: annObj?.createdByName ?? formatDisplayAuthor(typeof meta.createdByName === "string" ? meta.createdByName : ""),
           createdAt: row.at,
           read: true,
+          pinned: Boolean(annObj?.pinned),
           href: "/admin/announcements",
         });
       }
     }
+
+    items.sort(
+      (a, b) =>
+        Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
 
     const unreadCount = items.filter((i) => !i.read).length;
     return { items, unreadCount, announcements };
@@ -268,6 +364,7 @@ export async function getNotificationsFeedForUser(params: {
         "CR_TRANSFER_REJECTED",
         "CR_OWN_FEE_VERIFIED",
         "CR_STUDENT_REGISTERED",
+        "CR_DUE_PAYMENT_REMINDER",
       ])
       .order("at", { ascending: false })
       .limit(80),
@@ -284,8 +381,10 @@ export async function getNotificationsFeedForUser(params: {
       kind: "announcement",
       title: `Announcement: ${ann.title}`,
       body: ann.message,
+      authorName: ann.createdByName,
       createdAt: ann.createdAt,
       read,
+      pinned: Boolean(ann.pinned),
       priority: ann.priority,
     });
   }
@@ -339,6 +438,27 @@ export async function getNotificationsFeedForUser(params: {
         read,
       });
     } else if (
+      row.action === "CR_DUE_PAYMENT_REMINDER" &&
+      row.target_id === params.userId
+    ) {
+      const totalDue = typeof meta.totalDue === "number" ? meta.totalDue : 0;
+      const message =
+        typeof meta.message === "string"
+          ? meta.message
+          : "Please settle your pending CR dues via Cash or Online Transfer ASAP.";
+      items.push({
+        id: `audit-${row.id}`,
+        kind: "transfer",
+        title:
+          totalDue > 0
+            ? `Payment Due Reminder · ${totalDue.toLocaleString()} PKR`
+            : "Payment Due Reminder",
+        body: message,
+        createdAt: row.at,
+        read,
+        priority: "urgent",
+      });
+    } else if (
       row.action === "CR_STUDENT_REGISTERED" &&
       row.staff_id === params.userId
     ) {
@@ -357,9 +477,41 @@ export async function getNotificationsFeedForUser(params: {
   }
 
   items.sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    (a, b) =>
+      Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   );
 
   const unreadCount = items.filter((i) => !i.read).length;
   return { items, unreadCount, announcements };
+}
+
+/**
+ * Returns a map of `crUserId -> cooldownUntilEpochMs` for any CR who received
+ * a `CR_DUE_PAYMENT_REMINDER` within the active 6-hour cooldown window.
+ */
+export async function getDueReminderCooldowns(): Promise<
+  Record<string, number>
+> {
+  const admin = createSupabaseAdminClient();
+  const nowMs = Date.now();
+  const cutoffIso = new Date(nowMs - DUE_NOTIFY_COOLDOWN_MS).toISOString();
+
+  const { data } = await admin
+    .from("audit_log")
+    .select("target_id, at")
+    .eq("action", "CR_DUE_PAYMENT_REMINDER")
+    .gte("at", cutoffIso)
+    .order("at", { ascending: false })
+    .limit(500);
+
+  const cooldowns: Record<string, number> = {};
+  for (const row of data ?? []) {
+    if (!row.target_id) continue;
+    const untilMs = new Date(row.at).getTime() + DUE_NOTIFY_COOLDOWN_MS;
+    if (untilMs > nowMs && !cooldowns[row.target_id]) {
+      cooldowns[row.target_id] = untilMs;
+    }
+  }
+  return cooldowns;
 }

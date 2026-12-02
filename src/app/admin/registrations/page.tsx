@@ -1,3 +1,4 @@
+import { requireStaffPage } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
   RegistrationsManager,
@@ -11,6 +12,7 @@ export default async function AdminRegistrationsPage({
 }: {
   searchParams: Promise<{ status?: string }>;
 }) {
+  await requireStaffPage(["admin", "super_admin"]);
   const params = await searchParams;
   const admin = createSupabaseAdminClient();
 

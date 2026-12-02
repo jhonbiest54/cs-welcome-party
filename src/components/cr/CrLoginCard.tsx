@@ -253,19 +253,25 @@ export function CrLoginCard({
             ) : (
               <div className="space-y-4 rounded-2xl border border-amber-200 bg-amber-50/70 p-5">
                 <h2 className="text-base font-bold text-slate-900">
-                  CR / GR Applications Closed
+                  CR Applications Closed
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                  Applications are currently closed by the Administrator. Please
-                  contact the Administrator for manual application and account
-                  creation.
+                  CR self-applications are currently closed by the
+                  Administrator. Please contact the Administrator directly for
+                  manual application and account creation.
                 </p>
                 <a
-                  href={`tel:${adminContactPhone}`}
-                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-900 hover:border-orange-400"
+                  href={`https://wa.me/${adminContactPhone
+                    .replace(/\D/g, "")
+                    .replace(/^0/, "92")}?text=${encodeURIComponent(
+                    "Assalam-o-Alaikum, I would like to request manual CR account creation for AWKUM CS Party 2026."
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2.5 text-sm font-bold text-white transition-colors"
                 >
-                  <Phone className="h-4 w-4 text-orange-600" />
-                  Contact Admin: {adminContactPhone}
+                  <Phone className="h-4 w-4" />
+                  Contact Administrator on WhatsApp
                 </a>
               </div>
             )}

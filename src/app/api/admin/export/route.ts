@@ -6,11 +6,15 @@ export async function GET() {
   const auth = await requireAdminApi();
   if (!auth.ok) return auth.response;
 
-  const buffer = await generateAdminWorkbookBuffer();
+  const role = auth.profile.role === "super_admin" ? "super_admin" : "admin";
+  const buffer = await generateAdminWorkbookBuffer({
+    role,
+    actorName: auth.profile.full_name,
+  });
   await writeAuditLog({
     staffId: auth.userId,
     action: "EXPORT_EXCEL",
-    meta: { bytes: buffer.byteLength },
+    meta: { bytes: buffer.byteLength, scope: role },
   });
 
   const dateTag = new Date().toISOString().slice(0, 10);

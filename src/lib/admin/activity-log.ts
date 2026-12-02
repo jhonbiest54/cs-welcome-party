@@ -1,5 +1,6 @@
 import "server-only";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { stripRoleFromName } from "@/lib/format/author";
 
 export interface ActivityLogRow {
   id: number;
@@ -92,6 +93,8 @@ function summarizeAction(action: string, meta: Record<string, unknown>): string 
       return `Published CR Announcement: ${meta.title ?? ""}`;
     case "CR_ANNOUNCEMENT_DELETED":
       return "Removed CR Announcement";
+    case "CR_ANNOUNCEMENT_SEEN":
+      return "CR opened/viewed announcement";
     case "CR_ANNOUNCEMENT_ACK":
       return "CR acknowledged announcement";
     default:
@@ -130,7 +133,7 @@ export async function getSuperAdminActivityLog(
       action: row.action,
       category: classifyCategory(row.action),
       summary: summarizeAction(row.action, meta),
-      actorName: actor?.name ?? "System",
+      actorName: stripRoleFromName(actor?.name, "System"),
       actorRole: actor?.role ? actor.role.toUpperCase() : "SYSTEM",
       targetId: row.target_id,
       details: cleanMetaEntries.join(" · "),

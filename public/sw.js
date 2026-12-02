@@ -1,53 +1,34 @@
-const CACHE_NAME = "awkum-cs-party-v2";
-const PRECACHE_URLS = [
-  "/scanner",
-  "/cr",
-  "/login",
-  "/manifest.webmanifest",
-  "/scanner/manifest.webmanifest",
-];
+/* AWKUM CS Party Portal Service Worker for OS Notification Click Handling */
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)).catch(() => undefined)
-  );
-  self.skipWaiting();
+  event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
-        )
-      )
-  );
-  self.clients.claim();
+  event.waitUntil(self.clients.claim());
 });
 
-self.addEventListener("fetch", (event) => {
-  const url = new URL(event.request.url);
-  if (event.request.method !== "GET" || url.pathname.startsWith("/api/")) {
-    return;
-  }
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl =
+    (event.notification.data && event.notification.data.url) || "/";
 
-  if (
-    url.pathname.startsWith("/scanner") ||
-    url.pathname.startsWith("/cr") ||
-    url.pathname.startsWith("/_next/static/")
-  ) {
-    event.respondWith(
-      fetch(event.request)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((clients) => {
+        for (const client of clients) {
+          if (client.url.includes(targetUrl) && "focus" in client) {
+            return client.focus();
           }
-          return res;
-        })
-        .catch(() => caches.match(event.request))
-    );
-  }
+        }
+        if (clients.length > 0 && "navigate" in clients[0]) {
+          return clients[0].navigate(targetUrl).then((c) => c && c.focus());
+        }
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(targetUrl);
+        }
+        return undefined;
+      })
+  );
 });

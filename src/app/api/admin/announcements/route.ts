@@ -4,7 +4,10 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
-import { listActiveAnnouncements } from "@/lib/notifications/service";
+import {
+  listActiveAnnouncements,
+  formatDisplayAuthor,
+} from "@/lib/notifications/service";
 
 const createAnnouncementSchema = z.object({
   title: z.string().trim().min(3, "Title must be at least 3 characters").max(120),
@@ -14,6 +17,11 @@ const createAnnouncementSchema = z.object({
 
 const deleteAnnouncementSchema = z.object({
   id: z.string().uuid(),
+});
+
+const pinAnnouncementSchema = z.object({
+  id: z.string().uuid(),
+  pinned: z.boolean(),
 });
 
 export async function GET() {
@@ -46,7 +54,7 @@ export async function POST(request: NextRequest) {
       title: parsed.data.title,
       message: parsed.data.message,
       priority: parsed.data.priority,
-      createdByName: auth.profile.full_name,
+      createdByName: formatDisplayAuthor(auth.profile.full_name),
     },
   });
 
@@ -60,7 +68,7 @@ export async function POST(request: NextRequest) {
         title: parsed.data.title,
         message: parsed.data.message,
         priority: parsed.data.priority,
-        createdByName: auth.profile.full_name,
+        createdByName: formatDisplayAuthor(auth.profile.full_name),
         createdAt: new Date().toISOString(),
         ackCount: 0,
       },
@@ -90,4 +98,34 @@ export async function DELETE(request: NextRequest) {
   revalidatePath("/admin/announcements");
   revalidatePath("/cr");
   return NextResponse.json({ ok: true });
+}
+
+export async function PATCH(request: NextRequest) {
+  const auth = await requireAdminApi();
+  if (!auth.ok) return auth.response;
+
+  const body = await request.json().catch(() => null);
+  const parsed = pinAnnouncementSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid pin request." }, { status: 400 });
+  }
+
+  const admin = createSupabaseAdminClient();
+  await admin.from("audit_log").insert({
+    staff_id: auth.userId,
+    action: "CR_ANNOUNCEMENT_PINNED",
+    target_id: parsed.data.id,
+    meta: {
+      pinned: parsed.data.pinned,
+      updatedByName: formatDisplayAuthor(auth.profile.full_name),
+    },
+  });
+
+  revalidatePath("/admin/announcements");
+  revalidatePath("/cr");
+  return NextResponse.json({
+    ok: true,
+    id: parsed.data.id,
+    pinned: parsed.data.pinned,
+  });
 }

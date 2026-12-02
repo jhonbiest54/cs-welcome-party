@@ -4,6 +4,19 @@ export function isBrowserNotificationSupported(): boolean {
   return typeof window !== "undefined" && "Notification" in window;
 }
 
+export async function registerNotificationServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
+    return null;
+  }
+  try {
+    const existing = await navigator.serviceWorker.getRegistration("/");
+    if (existing) return existing;
+    return await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+  } catch {
+    return null;
+  }
+}
+
 export function getBrowserNotificationPref(storageKey: string): boolean {
   if (typeof window === "undefined") return false;
   try {
@@ -84,6 +97,7 @@ export async function enableBrowserNotifications(storageKey: string): Promise<{
     };
   }
 
+  await registerNotificationServiceWorker();
   setBrowserNotificationPref(storageKey, true);
   sendBrowserNotification(
     "Notifications Active",
@@ -93,30 +107,64 @@ export async function enableBrowserNotifications(storageKey: string): Promise<{
   return { ok: true, permission };
 }
 
+const NOTIFY_DEDUPE_WINDOW_MS = 60_000;
+const recentNotifyTags = new Map<string, number>();
+
+function isDuplicateNotifyTag(tag?: string): boolean {
+  if (!tag || typeof window === "undefined") return false;
+  const now = Date.now();
+  const prev = recentNotifyTags.get(tag) ?? 0;
+  if (now - prev < NOTIFY_DEDUPE_WINDOW_MS) {
+    return true;
+  }
+  recentNotifyTags.set(tag, now);
+  if (recentNotifyTags.size > 100) {
+    for (const [k, t] of recentNotifyTags.entries()) {
+      if (now - t >= NOTIFY_DEDUPE_WINDOW_MS) recentNotifyTags.delete(k);
+    }
+  }
+  return false;
+}
+
 export function sendBrowserNotification(
   title: string,
   body: string,
-  tag?: string
+  tag?: string,
+  url?: string
 ): void {
   if (!isBrowserNotificationSupported()) return;
   if (Notification.permission !== "granted") return;
+  if (isDuplicateNotifyTag(tag)) return;
+
+  const opts: NotificationOptions = {
+    body,
+    tag,
+    icon: "/images/brand/cs-awkum-badge.webp",
+    data: url ? { url } : undefined,
+  };
+
+  if ("serviceWorker" in navigator) {
+    registerNotificationServiceWorker()
+      .then((reg) => {
+        if (reg && typeof reg.showNotification === "function") {
+          return reg.showNotification(title, opts);
+        }
+        new Notification(title, opts);
+        return undefined;
+      })
+      .catch(() => {
+        try {
+          new Notification(title, opts);
+        } catch {
+          // ignore
+        }
+      });
+    return;
+  }
+
   try {
-    new Notification(title, {
-      body,
-      tag,
-      icon: "/images/brand/cs-awkum-badge.webp",
-    });
+    new Notification(title, opts);
   } catch {
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.ready
-        .then((reg) =>
-          reg.showNotification(title, {
-            body,
-            tag,
-            icon: "/images/brand/cs-awkum-badge.webp",
-          })
-        )
-        .catch(() => undefined);
-    }
+    // ignore
   }
 }

@@ -73,7 +73,6 @@ export function SettingsManagerClient({
   const [scannerEnabled, setScannerEnabled] = useState(
     settings.scanner_enabled
   );
-  const [strictQrOnly, setStrictQrOnly] = useState(settings.strict_qr_only);
   const [savingEvent, setSavingEvent] = useState(false);
 
   // Payment Account Form (super_admin)
@@ -106,7 +105,7 @@ export function SettingsManagerClient({
           crApplicationsOpen,
           maxSeats: maxSeats ? Number(maxSeats) : null,
           scannerEnabled,
-          strictQrOnly,
+          strictQrOnly: settings.strict_qr_only,
           adminContactPhone,
         }),
       });
@@ -289,11 +288,6 @@ export function SettingsManagerClient({
                 label: "Gate Scanner Enabled",
                 checked: scannerEnabled,
                 set: setScannerEnabled,
-              },
-              {
-                label: "Strict QR Only",
-                checked: strictQrOnly,
-                set: setStrictQrOnly,
               },
             ].map((t) => (
               <label

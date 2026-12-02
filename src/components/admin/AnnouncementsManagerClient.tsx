@@ -1,9 +1,24 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, Megaphone, Send, Trash2 } from "lucide-react";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { safeRandomId } from "@/lib/client/safe-id";
+import {
+  Bold,
+  Eye,
+  Heading2,
+  Italic,
+  Link2,
+  List,
+  Megaphone,
+  Pin,
+  PinOff,
+  Send,
+  Trash2,
+} from "lucide-react";
 import { Button, Card, Input, LoadMoreControls, Modal, Select, useToast } from "@/components/ui";
+import { RichAnnouncementBody } from "@/components/notifications/RichAnnouncementBody";
 import type { AnnouncementItem } from "@/lib/notifications/service";
 
 function formatPktDateTime(iso: string): string {
@@ -28,14 +43,90 @@ export function AnnouncementsManagerClient({
 
   const [announcements, setAnnouncements] =
     useState<AnnouncementItem[]>(initialAnnouncements);
+
+  useEffect(() => {
+    setAnnouncements(initialAnnouncements);
+  }, [initialAnnouncements]);
+
+  useEffect(() => {
+    const supabase = createSupabaseBrowserClient();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const channel = supabase
+      .channel(`admin-ann-views-${safeRandomId()}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "audit_log" },
+        () => {
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => {
+            router.refresh();
+          }, 300);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      supabase.removeChannel(channel);
+    };
+  }, [router]);
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
   const [priority, setPriority] = useState<"normal" | "urgent">("normal");
   const [publishing, setPublishing] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [pinningId, setPinningId] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(8);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [viewTarget, setViewTarget] = useState<AnnouncementItem | null>(null);
+  const [previewMode, setPreviewMode] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  function applyFormat(
+    kind: "bold" | "italic" | "heading" | "list" | "link"
+  ) {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart ?? message.length;
+    const end = el.selectionEnd ?? message.length;
+    const selected = message.slice(start, end);
+
+    let insert = "";
+    let nextCursorOffset = 0;
+
+    if (kind === "bold") {
+      const inner = selected || "bold text";
+      insert = `**${inner}**`;
+      nextCursorOffset = start + insert.length;
+    } else if (kind === "italic") {
+      const inner = selected || "italic text";
+      insert = `*${inner}*`;
+      nextCursorOffset = start + insert.length;
+    } else if (kind === "heading") {
+      const prefix = start > 0 && message[start - 1] !== "\n" ? "\n" : "";
+      const inner = selected || "Section Heading";
+      insert = `${prefix}## ${inner}`;
+      nextCursorOffset = start + insert.length;
+    } else if (kind === "list") {
+      const prefix = start > 0 && message[start - 1] !== "\n" ? "\n" : "";
+      const inner = selected || "List item";
+      insert = `${prefix}- ${inner}`;
+      nextCursorOffset = start + insert.length;
+    } else {
+      const label = selected || "Link";
+      insert = `[${label}](https://)`;
+      nextCursorOffset = start + insert.length - 1;
+    }
+
+    const nextMsg =
+      message.slice(0, start) + insert + message.slice(end);
+    setMessage(nextMsg);
+    setPreviewMode(false);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(nextCursorOffset, nextCursorOffset);
+    });
+  }
 
   async function handlePublish(e: FormEvent) {
     e.preventDefault();
@@ -88,6 +179,42 @@ export function AnnouncementsManagerClient({
     }
   }
 
+  async function handleTogglePin(id: string, nextPinned: boolean) {
+    setPinningId(id);
+    try {
+      const res = await fetch("/api/admin/announcements", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, pinned: nextPinned }),
+      });
+      if (res.ok) {
+        setAnnouncements((prev) =>
+          prev
+            .map((a) =>
+              a.id === id
+                ? { ...a, pinned: nextPinned, globalPinned: nextPinned }
+                : a
+            )
+            .sort(
+              (a, b) =>
+                Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+                new Date(b.createdAt).getTime() -
+                  new Date(a.createdAt).getTime()
+            )
+        );
+        pushToast(
+          nextPinned ? "Announcement pinned to top." : "Announcement unpinned.",
+          "success"
+        );
+        router.refresh();
+      } else {
+        pushToast("Could not update pin state.", "error");
+      }
+    } finally {
+      setPinningId(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -125,17 +252,90 @@ export function AnnouncementsManagerClient({
               <option value="urgent">Urgent Notice</option>
             </Select>
             <div className="space-y-1.5">
-              <label className="block text-sm font-semibold text-slate-800">
-                Message
-              </label>
-              <textarea
-                rows={4}
-                required
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                placeholder="Write clear instructions for Class Representatives..."
-                className="w-full rounded-xl border border-[#dfd7cb] bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-orange-500 focus:outline-none"
-              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-sm font-semibold text-slate-800">
+                  Message
+                </label>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => applyFormat("bold")}
+                    title="Bold (**text**)"
+                    className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#dfd7cb] bg-white text-slate-700 hover:border-orange-300 hover:text-orange-700 cursor-pointer"
+                  >
+                    <Bold className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyFormat("italic")}
+                    title="Italic (*text*)"
+                    className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#dfd7cb] bg-white text-slate-700 hover:border-orange-300 hover:text-orange-700 cursor-pointer"
+                  >
+                    <Italic className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyFormat("heading")}
+                    title="Heading (## Heading)"
+                    className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#dfd7cb] bg-white text-slate-700 hover:border-orange-300 hover:text-orange-700 cursor-pointer"
+                  >
+                    <Heading2 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyFormat("list")}
+                    title="Bullet list (- item)"
+                    className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#dfd7cb] bg-white text-slate-700 hover:border-orange-300 hover:text-orange-700 cursor-pointer"
+                  >
+                    <List className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyFormat("link")}
+                    title="Insert link ([text](url))"
+                    className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#dfd7cb] bg-white text-slate-700 hover:border-orange-300 hover:text-orange-700 cursor-pointer"
+                  >
+                    <Link2 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewMode((p) => !p)}
+                    className={`h-7 px-2 inline-flex items-center justify-center rounded-lg border text-[11px] font-bold cursor-pointer ${
+                      previewMode
+                        ? "border-orange-400 bg-orange-50 text-orange-800"
+                        : "border-[#dfd7cb] bg-white text-slate-600 hover:border-orange-300"
+                    }`}
+                  >
+                    {previewMode ? "Edit" : "Preview"}
+                  </button>
+                </div>
+              </div>
+              {previewMode ? (
+                <div className="min-h-[108px] w-full rounded-xl border border-[#dfd7cb] bg-[#faf8f5] p-3">
+                  {message.trim() ? (
+                    <RichAnnouncementBody message={message} />
+                  ) : (
+                    <p className="text-xs text-slate-400">
+                      Nothing to preview yet.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <textarea
+                  ref={textareaRef}
+                  rows={5}
+                  required
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  placeholder="Write instructions for CRs. Pasted links become clickable; WhatsApp group links become a clean 'Join Group' button."
+                  className="w-full rounded-xl border border-[#dfd7cb] bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-orange-500 focus:outline-none"
+                />
+              )}
+              <p className="text-[11px] text-slate-500">
+                Pasted URLs become clickable. WhatsApp invite links ({" "}
+                <span className="font-mono-code">chat.whatsapp.com/...</span> )
+                render as a crisp <strong>Join Group</strong> button.
+              </p>
             </div>
             <Button
               type="submit"
@@ -173,11 +373,17 @@ export function AnnouncementsManagerClient({
                 return (
                 <div
                   key={a.id}
-                  className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-4 space-y-2 text-xs"
+                  className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] min-w-0 max-w-full rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3.5 sm:p-4 space-y-3 text-xs"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="space-y-2.5 pb-2.5 border-b border-[#e7dfd4]/80">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        {a.pinned && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase text-amber-800">
+                            <Pin className="h-2.5 w-2.5" />
+                            Pinned
+                          </span>
+                        )}
                         <span
                           className={`rounded-full border px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase ${
                             a.priority === "urgent"
@@ -198,25 +404,53 @@ export function AnnouncementsManagerClient({
                           <span>{a.ackCount ?? 0}</span>
                         </button>
                       </div>
-                      <p className="text-sm font-extrabold text-slate-900">
-                        {a.title}
-                      </p>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          loading={pinningId === a.id}
+                          onClick={() => handleTogglePin(a.id, !a.pinned)}
+                          className={`min-h-[32px] px-2.5 text-[11px] whitespace-nowrap ${
+                            a.pinned
+                              ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                              : ""
+                          }`}
+                        >
+                          {a.pinned ? (
+                            <PinOff className="h-3 w-3 shrink-0" />
+                          ) : (
+                            <Pin className="h-3 w-3 shrink-0" />
+                          )}
+                          {a.pinned ? "Unpin" : "Pin"}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          loading={deletingId === a.id}
+                          onClick={() => handleDelete(a.id)}
+                          className="min-h-[32px] px-2.5 text-[11px] border-rose-200 text-rose-700 hover:bg-rose-50 whitespace-nowrap shrink-0"
+                        >
+                          <Trash2 className="h-3 w-3 shrink-0" />
+                          Remove
+                        </Button>
+                      </div>
                     </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      loading={deletingId === a.id}
-                      onClick={() => handleDelete(a.id)}
-                      className="border-rose-200 text-rose-700 hover:bg-rose-50 shrink-0"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Remove
-                    </Button>
+
+                    <h3 className="w-full text-sm sm:text-base font-extrabold text-slate-900 leading-snug break-words">
+                      {a.title}
+                    </h3>
                   </div>
-                  <p className="text-slate-700 leading-relaxed whitespace-pre-wrap break-words">
-                    {displayMsg}
-                  </p>
+
+                  <div className="pt-0.5 min-w-0 max-w-full">
+                    <RichAnnouncementBody
+                      message={displayMsg}
+                      fullMessage={a.message}
+                      compact
+                    />
+                  </div>
                   {isLong && (
                     <button
                       type="button"

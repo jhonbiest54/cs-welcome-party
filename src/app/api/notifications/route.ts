@@ -10,8 +10,17 @@ const notificationActionSchema = z.discriminatedUnion("action", [
     action: z.literal("mark_all_read"),
   }),
   z.object({
+    action: z.literal("seen_announcement"),
+    announcementId: z.string().uuid(),
+  }),
+  z.object({
     action: z.literal("ack_announcement"),
     announcementId: z.string().uuid(),
+  }),
+  z.object({
+    action: z.literal("toggle_pin"),
+    announcementId: z.string().uuid(),
+    pinned: z.boolean(),
   }),
 ]);
 
@@ -69,6 +78,37 @@ export async function POST(request: NextRequest) {
   }
 
   const admin = createSupabaseAdminClient();
+
+  if (parsed.data.action === "seen_announcement") {
+    const { data: existing } = await admin
+      .from("audit_log")
+      .select("id")
+      .in("action", ["CR_ANNOUNCEMENT_SEEN", "CR_ANNOUNCEMENT_ACK"])
+      .eq("staff_id", session.userId)
+      .eq("target_id", parsed.data.announcementId)
+      .limit(1);
+
+    if (!existing || existing.length === 0) {
+      await admin.from("audit_log").insert({
+        staff_id: session.userId,
+        action: "CR_ANNOUNCEMENT_SEEN",
+        target_id: parsed.data.announcementId,
+        meta: { seenAt: new Date().toISOString() },
+      });
+    }
+
+    return NextResponse.json({ ok: true });
+  }
+
+  if (parsed.data.action === "toggle_pin") {
+    await admin.from("audit_log").insert({
+      staff_id: session.userId,
+      action: "CR_NOTIFICATION_PIN",
+      target_id: parsed.data.announcementId,
+      meta: { pinned: parsed.data.pinned },
+    });
+    return NextResponse.json({ ok: true, pinned: parsed.data.pinned });
+  }
 
   if (parsed.data.action === "ack_announcement") {
     const { data: existing } = await admin

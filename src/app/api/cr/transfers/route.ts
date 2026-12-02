@@ -94,6 +94,34 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const { data: existingTransfers } = await admin
+    .from("cr_transfers")
+    .select("amount, transfer_method, notes, status, created_at")
+    .eq("cr_staff_id", session.userId)
+    .eq("status", "pending");
+
+  const nowMs = Date.now();
+  const alreadyPendingRegCodes = new Set<string>();
+  for (const t of existingTransfers ?? []) {
+    if (
+      t.amount === parsed.data.amount &&
+      t.transfer_method === parsed.data.transferMethod &&
+      nowMs - new Date(t.created_at).getTime() < 12_000
+    ) {
+      return NextResponse.json(
+        { error: "This transfer was just submitted. Please wait a moment." },
+        { status: 409 }
+      );
+    }
+    const match = t.notes?.match(/\[Students:\s*([^\]]+)\]/i);
+    if (match?.[1]) {
+      for (const code of match[1].split(",")) {
+        const trimmed = code.trim();
+        if (trimmed) alreadyPendingRegCodes.add(trimmed);
+      }
+    }
+  }
+
   let effectiveAmount = parsed.data.amount;
   let finalNotes = parsed.data.notes?.trim() || "";
   const ownRegId = session.profile.own_registration_id;
@@ -101,9 +129,9 @@ export async function POST(request: NextRequest) {
 
   if (parsed.data.selectedRegistrationIds && parsed.data.selectedRegistrationIds.length > 0) {
     const uniqueIds = Array.from(new Set(parsed.data.selectedRegistrationIds));
-    if (ownRegId && uniqueIds.includes(ownRegId)) {
-      includesOwnFee = true;
-    }
+    // Strictly bind CR own fee ONLY if their own_registration_id is actually checked
+    includesOwnFee = Boolean(ownRegId && uniqueIds.includes(ownRegId));
+
     const { data: selectedRegs } = await admin
       .from("registrations")
       .select("id, reg_id, amount, status")
@@ -114,6 +142,18 @@ export async function POST(request: NextRequest) {
     if (validPending.length !== uniqueIds.length) {
       return NextResponse.json(
         { error: "One or more selected students are no longer pending." },
+        { status: 400 }
+      );
+    }
+
+    const dupCodes = validPending
+      .map((r) => r.reg_id)
+      .filter((code) => alreadyPendingRegCodes.has(code));
+    if (dupCodes.length > 0) {
+      return NextResponse.json(
+        {
+          error: `Selected entry ${dupCodes[0]} already has a pending settlement request.`,
+        },
         { status: 400 }
       );
     }

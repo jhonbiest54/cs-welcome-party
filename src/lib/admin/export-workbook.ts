@@ -1,6 +1,8 @@
 import "server-only";
 import ExcelJS from "exceljs";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { applyOrangeSheetTheme } from "@/lib/admin/excel-theme";
+import { stripRoleFromName } from "@/lib/format/author";
 
 function sanitizeCell(val: string | number | null | undefined): string {
   if (val === null || val === undefined) return "";
@@ -27,7 +29,18 @@ function formatKarachi(iso: string | null | undefined): string {
   }
 }
 
-export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
+export async function generateAdminWorkbookBuffer(options?: {
+  role?: "admin" | "super_admin";
+  actorName?: string;
+}): Promise<Buffer> {
+  const isSuperAdmin = (options?.role ?? "super_admin") === "super_admin";
+  const scopeLabel = isSuperAdmin
+    ? "Scope: Full System Records"
+    : "Scope: Operational View Only";
+  const generatedPkt = formatKarachi(new Date().toISOString());
+  const cleanActor = stripRoleFromName(options?.actorName);
+  const byActor = cleanActor ? ` · Exported by ${cleanActor}` : "";
+
   const admin = createSupabaseAdminClient();
 
   const [
@@ -40,10 +53,15 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
     { data: scanLogs },
   ] = await Promise.all([
     admin.from("registrations").select("*").order("serial_no", { ascending: true }),
-    admin.from("staff_profiles").select("*").order("created_at", { ascending: true }),
+    admin
+      .from("staff_profiles")
+      .select("user_id, full_name, role, assigned_program, assigned_semester, assigned_section, email")
+      .order("created_at", { ascending: true }),
     admin.from("cash_handovers").select("*").order("handed_over_at", { ascending: true }),
     admin.from("cr_transfers").select("*").order("created_at", { ascending: false }),
-    admin.from("payment_accounts").select("*").order("sort_order", { ascending: true }),
+    isSuperAdmin
+      ? admin.from("payment_accounts").select("*").order("sort_order", { ascending: true })
+      : Promise.resolve({ data: [] }),
     admin.from("passes").select("*"),
     admin.from("scan_logs").select("*").order("scanned_at", { ascending: false }),
   ]);
@@ -61,15 +79,8 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
   const passByRegId = new Map(passRows.map((p) => [p.registration_id, p]));
 
   const wb = new ExcelJS.Workbook();
-  wb.creator = "AWKUM CS Party Admin";
+  wb.creator = "AWKUM CS Party Portal";
   wb.created = new Date();
-
-  // 1. Summary
-  const summaryWs = wb.addWorksheet("Summary");
-  summaryWs.columns = [
-    { header: "Metric", key: "metric", width: 34 },
-    { header: "Value", key: "value", width: 22 },
-  ];
 
   const nonRejected = regs.filter((r) => r.status !== "rejected");
   const approved = regs.filter((r) => r.status === "approved");
@@ -81,33 +92,75 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
   const sumAmount = (list: typeof regs) =>
     list.reduce((acc, r) => acc + (r.amount || 0), 0);
 
+  // 1. Summary (with live cross-sheet Excel formulas)
+  const summaryWs = wb.addWorksheet("Summary");
+  summaryWs.columns = [
+    { header: "Metric", key: "metric", width: 38 },
+    { header: "Value / Amount", key: "value", width: 22 },
+  ];
+
+  const allRegsLastRow = regs.length + 3; // banner rows 1-2 + header row 3
+  const hasRegs = regs.length > 0;
+
   summaryWs.addRows([
-    { metric: "Total Registrations", value: regs.length },
-    { metric: "Approved", value: approved.length },
-    { metric: "Pending", value: pending.length },
-    { metric: "Resubmit Requested", value: resubmit.length },
-    { metric: "Rejected", value: rejected.length },
-    { metric: "Checked In", value: checkedIn.length },
-    { metric: "Expected Revenue (Non-Rejected PKR)", value: sumAmount(nonRejected) },
-    { metric: "Confirmed Revenue (Approved PKR)", value: sumAmount(approved) },
-    { metric: "Pending Revenue (Pending+Resubmit PKR)", value: sumAmount([...pending, ...resubmit]) },
     {
-      metric: "Easypaisa Non-Rejected (PKR)",
-      value: sumAmount(nonRejected.filter((r) => r.pay_method === "easypaisa")),
+      metric: "Total Registrations",
+      value: hasRegs
+        ? { formula: `COUNTA('All Registrations'!A4:A${allRegsLastRow})` }
+        : 0,
     },
     {
-      metric: "Bank Non-Rejected (PKR)",
-      value: sumAmount(nonRejected.filter((r) => r.pay_method === "bank")),
+      metric: "Approved Passes",
+      value: hasRegs
+        ? { formula: `COUNTIF('All Registrations'!M4:M${allRegsLastRow},"APPROVED")` }
+        : 0,
     },
     {
-      metric: "Cash Non-Rejected (PKR)",
+      metric: "Pending Queue",
+      value: hasRegs
+        ? { formula: `COUNTIF('All Registrations'!M4:M${allRegsLastRow},"PENDING")` }
+        : 0,
+    },
+    {
+      metric: "Resubmit Requested",
+      value: hasRegs
+        ? { formula: `COUNTIF('All Registrations'!M4:M${allRegsLastRow},"RESUBMIT")` }
+        : 0,
+    },
+    {
+      metric: "Rejected",
+      value: hasRegs
+        ? { formula: `COUNTIF('All Registrations'!M4:M${allRegsLastRow},"REJECTED")` }
+        : 0,
+    },
+    { metric: "Checked In at Gate", value: checkedIn.length },
+    {
+      metric: "Expected Revenue (Non-Rejected PKR)",
+      value: hasRegs
+        ? { formula: `SUMIF('All Registrations'!M4:M${allRegsLastRow},"<>REJECTED",'All Registrations'!J4:J${allRegsLastRow})` }
+        : 0,
+    },
+    {
+      metric: "Confirmed Revenue (Approved PKR)",
+      value: hasRegs
+        ? { formula: `SUMIF('All Registrations'!M4:M${allRegsLastRow},"APPROVED",'All Registrations'!J4:J${allRegsLastRow})` }
+        : 0,
+    },
+    {
+      metric: "Pending Revenue (Pending+Resubmit PKR)",
+      value: sumAmount([...pending, ...resubmit]),
+    },
+    {
+      metric: "Cash Revenue (Non-Rejected PKR)",
       value: sumAmount(nonRejected.filter((r) => r.pay_method === "cash")),
+    },
+    {
+      metric: "Online Revenue (Easypaisa/Bank PKR)",
+      value: sumAmount(nonRejected.filter((r) => r.pay_method !== "cash")),
     },
   ]);
 
-  // Program x Semester x Section matrix
-  summaryWs.addRow({});
-  summaryWs.addRow({ metric: "Class Breakdown", value: "Non-Rejected Count" });
+  summaryWs.addRow({ metric: "Class Breakdown (Active Entries)", value: "Count" });
   const classCounts = new Map<string, number>();
   for (const r of nonRejected) {
     const key = `${r.program.toUpperCase()} - Sem ${r.semester} (${r.section})`;
@@ -117,20 +170,43 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
     summaryWs.addRow({ metric: sanitizeCell(k), value: v });
   }
 
-  // 2. CR_GR Cash Summary
-  const crWs = wb.addWorksheet("CR_GR Cash Summary");
-  crWs.columns = [
-    { header: "Name", key: "name", width: 24 },
-    { header: "Role", key: "role", width: 10 },
-    { header: "Email", key: "email", width: 28 },
-    { header: "Assigned Class/Section", key: "cls", width: 22 },
-    { header: "Students Submitted", key: "submitted", width: 18 },
-    { header: "Approved", key: "approved", width: 12 },
-    { header: "Pending", key: "pending", width: 12 },
-    { header: "Total Cash Collected (PKR)", key: "collected", width: 24 },
-    { header: "Cash Handed Over (PKR)", key: "handed", width: 22 },
-    { header: "Outstanding Cash (PKR)", key: "outstanding", width: 22 },
-  ];
+  applyOrangeSheetTheme(summaryWs, {
+    reportTitle: "AWKUM CS PARTY 2026 — EXECUTIVE SUMMARY",
+    subtitle: `${scopeLabel} · Generated ${generatedPkt} PKT${byActor}`,
+  });
+
+  // Format PKR rows specifically in Summary
+  for (let r = 10; r <= 14; r++) {
+    const cell = summaryWs.getRow(r).getCell(2);
+    cell.numFmt = '#,##0 "PKR"';
+  }
+
+  // 2. CR Cash Summary
+  const crWs = wb.addWorksheet("CR Cash Summary");
+  crWs.columns = isSuperAdmin
+    ? [
+        { header: "CR Name", key: "name", width: 24 },
+        { header: "Role", key: "role", width: 10 },
+        { header: "Email", key: "email", width: 28 },
+        { header: "Assigned Class", key: "cls", width: 22 },
+        { header: "Students", key: "submitted", width: 14 },
+        { header: "Approved", key: "approved", width: 12 },
+        { header: "Pending", key: "pending", width: 12 },
+        { header: "Cash Collected (PKR)", key: "collected", width: 22 },
+        { header: "Handed Over (PKR)", key: "handed", width: 22 },
+        { header: "Outstanding (PKR)", key: "outstanding", width: 22 },
+      ]
+    : [
+        { header: "CR Name", key: "name", width: 24 },
+        { header: "Role", key: "role", width: 10 },
+        { header: "Assigned Class", key: "cls", width: 24 },
+        { header: "Students", key: "submitted", width: 14 },
+        { header: "Approved", key: "approved", width: 12 },
+        { header: "Pending", key: "pending", width: 12 },
+        { header: "Cash Collected (PKR)", key: "collected", width: 22 },
+        { header: "Handed Over (PKR)", key: "handed", width: 22 },
+        { header: "Outstanding (PKR)", key: "outstanding", width: 22 },
+      ];
 
   const crStaff = staff.filter((s) => s.role === "cr" || s.role === "gr");
   for (const s of crStaff) {
@@ -141,10 +217,10 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
     const handed = handoverRows
       .filter((h) => h.cr_gr_staff_id === s.user_id)
       .reduce((acc, h) => acc + (h.amount || 0), 0);
-    crWs.addRow({
+
+    const rowData: Record<string, string | number> = {
       name: sanitizeCell(s.full_name),
       role: s.role.toUpperCase(),
-      email: sanitizeCell(s.email),
       cls: `${(s.assigned_program ?? "").toUpperCase()} Sem ${s.assigned_semester ?? ""} (${s.assigned_section ?? ""})`,
       submitted: crRegs.length,
       approved: crRegs.filter((r) => r.status === "approved").length,
@@ -152,12 +228,40 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
       collected,
       handed,
       outstanding: collected - handed,
-    });
+    };
+    if (isSuperAdmin) rowData.email = sanitizeCell(s.email);
+    crWs.addRow(rowData);
   }
 
+  applyOrangeSheetTheme(crWs, {
+    reportTitle: "AWKUM CS PARTY 2026 — CR CASH SUMMARY",
+    subtitle: `${scopeLabel} · ${crStaff.length} CR Accounts · Generated ${generatedPkt} PKT`,
+    totalsRow: {
+      labelCol: 1,
+      label: "TOTALS",
+      formulas: isSuperAdmin
+        ? {
+            5: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            6: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            7: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            8: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            9: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            10: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+          }
+        : {
+            4: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            5: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            6: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            7: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            8: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            9: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+          },
+    },
+  });
+
   // Helper to populate registration sheets
-  const buildRegSheet = (title: string, rows: typeof regs) => {
-    const ws = wb.addWorksheet(title);
+  const buildRegSheet = (sheetTitle: string, rows: typeof regs) => {
+    const ws = wb.addWorksheet(sheetTitle);
     ws.columns = [
       { header: "Reg ID", key: "regId", width: 20, style: { numFmt: "@" } },
       { header: "Full Name", key: "fullName", width: 24 },
@@ -168,7 +272,7 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
       { header: "Section", key: "section", width: 10 },
       { header: "Payment Method", key: "payMethod", width: 16 },
       { header: "CR / Account", key: "source", width: 26 },
-      { header: "Amount (PKR)", key: "amount", width: 14 },
+      { header: "Amount (PKR)", key: "amount", width: 15 },
       { header: "TRX ID", key: "trxId", width: 20, style: { numFmt: "@" } },
       { header: "Duplicate Flag", key: "dup", width: 14 },
       { header: "Status", key: "status", width: 14 },
@@ -179,9 +283,14 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
       const source =
         r.pay_method === "cash"
           ? staffById.get(r.collected_by_staff_id ?? "")?.full_name ?? "CR"
-          : accountById.get(r.paid_to_account_id ?? "")?.label ?? r.pay_method;
-      const verifier = r.verified_by
-        ? staffById.get(r.verified_by)?.full_name ?? r.verified_by
+          : isSuperAdmin
+            ? accountById.get(r.paid_to_account_id ?? "")?.label ?? r.pay_method
+            : r.pay_method.toUpperCase();
+      const verifierProfile = r.verified_by
+        ? staffById.get(r.verified_by)
+        : undefined;
+      const verifier = verifierProfile
+        ? stripRoleFromName(verifierProfile.full_name, "Admin")
         : "";
       const pass = passByRegId.get(r.id);
 
@@ -203,41 +312,69 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
         checkedIn: pass?.checked_in ? "YES" : "NO",
       });
     }
+
+    applyOrangeSheetTheme(ws, {
+      reportTitle: `AWKUM CS PARTY 2026 — ${sheetTitle.toUpperCase()}`,
+      subtitle: `${scopeLabel} · ${rows.length} Records · Generated ${generatedPkt} PKT`,
+      totalsRow: {
+        labelCol: 1,
+        label: "TOTALS",
+        formulas: {
+          2: (a, b, c) => `COUNTA(${c}${a}:${c}${b})`,
+          10: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+          15: (a, b, c) => `COUNTIF(${c}${a}:${c}${b},"YES")`,
+        },
+      },
+    });
     return ws;
   };
 
   // 3. All Registrations
   buildRegSheet("All Registrations", regs);
 
-  // 4. Payments Reconciliation
-  const payWs = wb.addWorksheet("Payments Reconciliation");
-  payWs.columns = [
-    { header: "Method", key: "method", width: 14 },
-    { header: "TRX ID", key: "trxId", width: 20, style: { numFmt: "@" } },
-    { header: "Amount", key: "amount", width: 12 },
-    { header: "Paid At (PKT)", key: "paidAt", width: 22 },
-    { header: "Sender Name", key: "payerName", width: 22 },
-    { header: "Last 4", key: "payerRef", width: 10, style: { numFmt: "@" } },
-    { header: "Paid To Account", key: "account", width: 26 },
-    { header: "Student", key: "student", width: 24 },
-    { header: "Reg ID", key: "regId", width: 20, style: { numFmt: "@" } },
-    { header: "Status", key: "status", width: 14 },
-  ];
-  const onlineRegs = regs
-    .filter((r) => r.pay_method !== "cash")
-    .sort((a, b) => a.paid_at.localeCompare(b.paid_at));
-  for (const r of onlineRegs) {
-    payWs.addRow({
-      method: r.pay_method.toUpperCase(),
-      trxId: sanitizeCell(r.trx_id),
-      amount: r.amount,
-      paidAt: formatKarachi(r.paid_at),
-      payerName: sanitizeCell(r.payer_name),
-      payerRef: sanitizeCell(r.payer_ref),
-      account: sanitizeCell(accountById.get(r.paid_to_account_id ?? "")?.label),
-      student: sanitizeCell(r.full_name),
-      regId: sanitizeCell(r.reg_id),
-      status: r.status.toUpperCase(),
+  // 4. Payments Reconciliation (Super Admin Only — hides receiving bank account metadata from Admins)
+  if (isSuperAdmin) {
+    const payWs = wb.addWorksheet("Payments Reconciliation");
+    payWs.columns = [
+      { header: "Method", key: "method", width: 14 },
+      { header: "TRX ID", key: "trxId", width: 20, style: { numFmt: "@" } },
+      { header: "Amount (PKR)", key: "amount", width: 15 },
+      { header: "Paid At (PKT)", key: "paidAt", width: 22 },
+      { header: "Sender Name", key: "payerName", width: 22 },
+      { header: "Last 4", key: "payerRef", width: 10, style: { numFmt: "@" } },
+      { header: "Paid To Account", key: "account", width: 26 },
+      { header: "Student", key: "student", width: 24 },
+      { header: "Reg ID", key: "regId", width: 20, style: { numFmt: "@" } },
+      { header: "Status", key: "status", width: 14 },
+    ];
+    const onlineRegs = regs
+      .filter((r) => r.pay_method !== "cash")
+      .sort((a, b) => a.paid_at.localeCompare(b.paid_at));
+    for (const r of onlineRegs) {
+      payWs.addRow({
+        method: r.pay_method.toUpperCase(),
+        trxId: sanitizeCell(r.trx_id),
+        amount: r.amount,
+        paidAt: formatKarachi(r.paid_at),
+        payerName: sanitizeCell(r.payer_name),
+        payerRef: sanitizeCell(r.payer_ref),
+        account: sanitizeCell(accountById.get(r.paid_to_account_id ?? "")?.label),
+        student: sanitizeCell(r.full_name),
+        regId: sanitizeCell(r.reg_id),
+        status: r.status.toUpperCase(),
+      });
+    }
+    applyOrangeSheetTheme(payWs, {
+      reportTitle: "AWKUM CS PARTY 2026 — ONLINE PAYMENTS RECONCILIATION",
+      subtitle: `${scopeLabel} · ${onlineRegs.length} Online Records · Generated ${generatedPkt} PKT`,
+      totalsRow: {
+        labelCol: 1,
+        label: "TOTALS",
+        formulas: {
+          2: (a, b, c) => `COUNTA(${c}${a}:${c}${b})`,
+          3: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+        },
+      },
     });
   }
 
@@ -249,11 +386,11 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
   // 8. By Class
   const byClassWs = wb.addWorksheet("By Class");
   byClassWs.columns = [
-    { header: "Program", key: "program", width: 10 },
+    { header: "Program", key: "program", width: 12 },
     { header: "Semester", key: "semester", width: 10 },
     { header: "Section", key: "section", width: 10 },
     { header: "Reg ID", key: "regId", width: 20, style: { numFmt: "@" } },
-    { header: "Full Name", key: "fullName", width: 24 },
+    { header: "Full Name", key: "fullName", width: 26 },
     { header: "Status", key: "status", width: 14 },
     { header: "Signature", key: "sig", width: 24 },
   ];
@@ -275,6 +412,17 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
       sig: "",
     });
   }
+  applyOrangeSheetTheme(byClassWs, {
+    reportTitle: "AWKUM CS PARTY 2026 — ATTENDANCE SHEET BY CLASS",
+    subtitle: `${scopeLabel} · ${sortedByClass.length} Active Students · Generated ${generatedPkt} PKT`,
+    totalsRow: {
+      labelCol: 1,
+      label: "TOTAL STUDENTS",
+      formulas: {
+        5: (a, b, c) => `COUNTA(${c}${a}:${c}${b})`,
+      },
+    },
+  });
 
   // 9. Check-ins
   const scansWs = wb.addWorksheet("Check-ins");
@@ -294,22 +442,45 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
       mode: s.scan_mode,
       status: s.status,
       identifier: sanitizeCell(s.identifier),
-      staff: sanitizeCell(staffById.get(s.staff_id ?? "")?.full_name ?? s.staff_id),
+      staff: sanitizeCell(
+        stripRoleFromName(staffById.get(s.staff_id ?? "")?.full_name, "Gate")
+      ),
       details: sanitizeCell(s.details),
     });
   }
+  applyOrangeSheetTheme(scansWs, {
+    reportTitle: "AWKUM CS PARTY 2026 — GATE CHECK-IN LOGS",
+    subtitle: `${scopeLabel} · ${scans.length} Scan Events · Generated ${generatedPkt} PKT`,
+    totalsRow: {
+      labelCol: 1,
+      label: "TOTAL SCANS",
+      formulas: {
+        4: (a, b, c) => `COUNTIF(${c}${a}:${c}${b},"VALID")`,
+        5: (a, b, c) => `COUNTA(${c}${a}:${c}${b})`,
+      },
+    },
+  });
 
   // 10. Scans By Scanner
   const byScannerWs = wb.addWorksheet("Scans By Scanner");
-  byScannerWs.columns = [
-    { header: "Scanner Name", key: "name", width: 26 },
-    { header: "Email", key: "email", width: 28 },
-    { header: "Valid Check-Ins", key: "valid", width: 16 },
-    { header: "Duplicates", key: "duplicate", width: 14 },
-    { header: "Invalid / Not Allowed", key: "rejected", width: 20 },
-    { header: "Inspects", key: "inspect", width: 12 },
-    { header: "Total Scans", key: "total", width: 14 },
-  ];
+  byScannerWs.columns = isSuperAdmin
+    ? [
+        { header: "Scanner Name", key: "name", width: 26 },
+        { header: "Email", key: "email", width: 28 },
+        { header: "Valid Check-Ins", key: "valid", width: 16 },
+        { header: "Duplicates", key: "duplicate", width: 14 },
+        { header: "Invalid / Denied", key: "rejected", width: 18 },
+        { header: "Inspects", key: "inspect", width: 12 },
+        { header: "Total Scans", key: "total", width: 14 },
+      ]
+    : [
+        { header: "Scanner Name", key: "name", width: 28 },
+        { header: "Valid Check-Ins", key: "valid", width: 16 },
+        { header: "Duplicates", key: "duplicate", width: 14 },
+        { header: "Invalid / Denied", key: "rejected", width: 18 },
+        { header: "Inspects", key: "inspect", width: 12 },
+        { header: "Total Scans", key: "total", width: 14 },
+      ];
   const scannerStats = new Map<
     string,
     {
@@ -325,7 +496,7 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
   for (const st of staff.filter((x) => x.role === "scanner")) {
     scannerStats.set(st.user_id, {
       name: st.full_name,
-      email: st.email,
+      email: isSuperAdmin ? st.email : "",
       valid: 0,
       duplicate: 0,
       rejected: 0,
@@ -337,8 +508,8 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
     if (!s.staff_id) continue;
     const st = staffById.get(s.staff_id);
     const row = scannerStats.get(s.staff_id) ?? {
-      name: st?.full_name ?? s.staff_id,
-      email: st?.email ?? "",
+      name: st?.full_name ?? "Gate Staff",
+      email: isSuperAdmin ? st?.email ?? "" : "",
       valid: 0,
       duplicate: 0,
       rejected: 0,
@@ -353,16 +524,40 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
     scannerStats.set(s.staff_id, row);
   }
   for (const row of scannerStats.values()) {
-    byScannerWs.addRow({
+    const dataRow: Record<string, string | number> = {
       name: sanitizeCell(row.name),
-      email: sanitizeCell(row.email),
       valid: row.valid,
       duplicate: row.duplicate,
       rejected: row.rejected,
       inspect: row.inspect,
       total: row.total,
-    });
+    };
+    if (isSuperAdmin) dataRow.email = sanitizeCell(row.email);
+    byScannerWs.addRow(dataRow);
   }
+  applyOrangeSheetTheme(byScannerWs, {
+    reportTitle: "AWKUM CS PARTY 2026 — SCANS BY GATE SCANNER",
+    subtitle: `${scopeLabel} · ${scannerStats.size} Gate Scanners · Generated ${generatedPkt} PKT`,
+    totalsRow: {
+      labelCol: 1,
+      label: "TOTALS",
+      formulas: isSuperAdmin
+        ? {
+            3: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            4: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            5: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            6: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            7: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+          }
+        : {
+            2: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            3: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            4: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            5: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            6: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+          },
+    },
+  });
 
   // 11. CR Settlements (cr_transfers)
   const transferWs = wb.addWorksheet("CR Settlements");
@@ -379,7 +574,7 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
   ];
   for (const t of transferRows) {
     transferWs.addRow({
-      crName: sanitizeCell(staffById.get(t.cr_staff_id)?.full_name ?? t.cr_staff_id),
+      crName: sanitizeCell(staffById.get(t.cr_staff_id)?.full_name ?? "CR"),
       amount: t.amount,
       method: t.transfer_method.toUpperCase(),
       trxId: sanitizeCell(t.trx_id),
@@ -390,57 +585,18 @@ export async function generateAdminWorkbookBuffer(): Promise<Buffer> {
       reviewedAt: formatKarachi(t.reviewed_at),
     });
   }
-
-  // Apply AWKUM CS Department styling across every worksheet
-  for (const ws of wb.worksheets) {
-    ws.views = [{ state: "frozen", ySplit: 1 }];
-    if (ws.columnCount > 0) {
-      ws.autoFilter = {
-        from: { row: 1, column: 1 },
-        to: { row: 1, column: ws.columnCount },
-      };
-    }
-
-    const headerRow = ws.getRow(1);
-    headerRow.height = 26;
-    headerRow.eachCell((cell) => {
-      cell.fill = {
-        type: "pattern",
-        pattern: "solid",
-        fgColor: { argb: "FF0F172A" },
-      };
-      cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
-      cell.alignment = { vertical: "middle", horizontal: "left" };
-      cell.border = {
-        bottom: { style: "medium", color: { argb: "FFF97316" } },
-      };
-    });
-
-    ws.eachRow((row, rowNumber) => {
-      if (rowNumber === 1) return;
-      row.height = 20;
-      const isEven = rowNumber % 2 === 0;
-      row.eachCell((cell) => {
-        if (isEven) {
-          cell.fill = {
-            type: "pattern",
-            pattern: "solid",
-            fgColor: { argb: "FFFAF8F5" },
-          };
-        }
-        cell.border = {
-          bottom: { style: "thin", color: { argb: "FFE7DFD4" } },
-        };
-        cell.alignment = { vertical: "middle" };
-        if (typeof cell.value === "number" && cell.numFmt !== "@") {
-          const colHeader = String(ws.getRow(1).getCell(cell.col).value ?? "");
-          if (colHeader.includes("PKR") || colHeader === "Amount") {
-            cell.numFmt = '#,##0 "PKR"';
-          }
-        }
-      });
-    });
-  }
+  applyOrangeSheetTheme(transferWs, {
+    reportTitle: "AWKUM CS PARTY 2026 — CR SETTLEMENT TRANSFERS",
+    subtitle: `${scopeLabel} · ${transferRows.length} Settlements · Generated ${generatedPkt} PKT`,
+    totalsRow: {
+      labelCol: 1,
+      label: "APPROVED / TOTALS",
+      formulas: {
+        2: (a, b, c) => `SUMIF(E${a}:E${b},"APPROVED",${c}${a}:${c}${b})`,
+        5: (a, b, c) => `COUNTIF(${c}${a}:${c}${b},"APPROVED")`,
+      },
+    },
+  });
 
   const arrayBuffer = await wb.xlsx.writeBuffer();
   return Buffer.from(arrayBuffer);

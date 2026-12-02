@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   Banknote,
+  Bell,
+  Camera,
   CheckCircle2,
   FileCheck2,
   Loader2,
@@ -14,8 +16,10 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button, Card, Input, LoadMoreControls, Modal, useToast } from "@/components/ui";
+import { CameraCaptureModal } from "@/components/ui/CameraCaptureModal";
 import { compressImageClient } from "@/lib/client/compress-image";
 import { parseTransferNotes } from "@/lib/format/transfer-notes";
+import { formatCooldownRemaining } from "@/lib/notifications/cooldown";
 
 export interface CrCashSummaryItem {
   userId: string;
@@ -76,6 +80,7 @@ export function CashHandoverClient({
   rows,
   recentHandovers,
   transfers,
+  initialDueCooldowns = {},
   initialCrPassesEnabled,
   isSuperAdmin = false,
 }: {
@@ -88,6 +93,7 @@ export function CashHandoverClient({
     handedOverAt: string;
   }>;
   transfers: AdminCrTransferItem[];
+  initialDueCooldowns?: Record<string, number>;
   initialCrPassesEnabled: boolean;
   isSuperAdmin?: boolean;
 }) {
@@ -106,18 +112,116 @@ export function CashHandoverClient({
     useState<AdminCrTransferItem | null>(null);
   const [reviewNotes, setReviewNotes] = useState("");
   const [adminReceiptPath, setAdminReceiptPath] = useState<string | null>(null);
-  const [uploadingAdminReceipt, setUploadingAdminReceipt] = useState(false);
+  const [adminReceiptInfo, setAdminReceiptInfo] = useState<{
+    previewUrl: string;
+  } | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [uploadingReceiptSource, setUploadingReceiptSource] = useState<
+    "camera" | "gallery" | null
+  >(null);
   const [reviewingTransfer, setReviewingTransfer] = useState<
     "approve" | "reject" | null
   >(null);
 
+  useEffect(() => {
+    setAdminReceiptInfo((prev) => {
+      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+      return null;
+    });
+  }, [reviewTransfer?.id]);
+
   const [activeTab, setActiveTab] = useState<"cards" | "requests">("cards");
   const [transfersVisible, setTransfersVisible] = useState(8);
   const [ledgerVisible, setLedgerVisible] = useState(8);
+  const [notifyingAllDue, setNotifyingAllDue] = useState(false);
+  const [notifyingCrId, setNotifyingCrId] = useState<string | null>(null);
+  const [dueCooldowns, setDueCooldowns] =
+    useState<Record<string, number>>(initialDueCooldowns);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    setDueCooldowns(initialDueCooldowns);
+  }, [initialDueCooldowns]);
+
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
   const pendingCount = transfers.filter((t) => t.status === "pending").length;
+  const dueRows = rows.filter(
+    (r) => r.outstanding > 0 || r.ownFeeStatus === "due"
+  );
+  const dueCrCount = dueRows.length;
+  const eligibleDueRows = dueRows.filter((r) => {
+    const until = dueCooldowns[r.userId];
+    return !until || until <= nowMs;
+  });
+  const earliestCooldownMs = dueRows
+    .map((r) => dueCooldowns[r.userId])
+    .filter((v): v is number => Boolean(v && v > nowMs))
+    .sort((a, b) => a - b)[0];
+  const bulkCooldownRemaining = formatCooldownRemaining(
+    earliestCooldownMs,
+    nowMs
+  );
   const PAGE_STEP = 8;
   const paginatedTransfers = transfers.slice(0, transfersVisible);
   const paginatedHandovers = recentHandovers.slice(0, ledgerVisible);
+
+  async function handleNotifyDueCrs(
+    mode: "all_due" | "single",
+    crStaffId?: string,
+    crName?: string
+  ) {
+    if (mode === "all_due") {
+      setNotifyingAllDue(true);
+    } else if (crStaffId) {
+      setNotifyingCrId(crStaffId);
+    }
+    try {
+      const res = await fetch("/api/admin/notify-due-crs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          mode === "single" ? { mode: "single", crStaffId } : { mode: "all_due" }
+        ),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        notifiedCount?: number;
+        cooldownUntilByCr?: Record<string, number>;
+        error?: string;
+        message?: string;
+      } | null;
+      if (json?.cooldownUntilByCr) {
+        setDueCooldowns((prev) => ({
+          ...prev,
+          ...json.cooldownUntilByCr,
+        }));
+      }
+      if (!res.ok || !json?.ok) {
+        pushToast(json?.error ?? "Could not send due notification.", "error");
+        return;
+      }
+      if (mode === "single") {
+        pushToast(`Due payment reminder sent to ${crName ?? "CR"}.`, "success");
+      } else if ((json.notifiedCount ?? 0) === 0) {
+        pushToast(json.message ?? "All CRs are already cleared.", "info");
+      } else {
+        pushToast(
+          `Payment due reminder sent to ${json.notifiedCount} CR${
+            json.notifiedCount === 1 ? "" : "s"
+          }.`,
+          "success"
+        );
+      }
+      router.refresh();
+    } finally {
+      setNotifyingAllDue(false);
+      setNotifyingCrId(null);
+    }
+  }
 
   async function handleBatchApproveCr(row: CrCashSummaryItem) {
     if (row.photoReadyPendingIds.length === 0) return;
@@ -146,13 +250,16 @@ export function CashHandoverClient({
     }
   }
 
-  async function handleAdminReceiptUpload(file: File | undefined) {
+  async function handleAdminReceiptUpload(
+    file: File | undefined,
+    source: "camera" | "gallery"
+  ) {
     if (!file) return;
-    setUploadingAdminReceipt(true);
+    setUploadingReceiptSource(source);
     try {
       const compressed = await compressImageClient(file, {
-        maxLongEdge: 1200,
-        quality: 0.78,
+        maxLongEdge: 1440,
+        quality: 0.84,
         centerFace: false,
       });
       const fd = new FormData();
@@ -174,9 +281,14 @@ export function CashHandoverClient({
         return;
       }
       setAdminReceiptPath(json.path);
-      pushToast("Admin return receipt attached", "success");
+      const previewUrl = URL.createObjectURL(compressed);
+      setAdminReceiptInfo((prev) => {
+        if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+        return { previewUrl };
+      });
+      pushToast("Admin return receipt attached.", "success");
     } finally {
-      setUploadingAdminReceipt(false);
+      setUploadingReceiptSource(null);
     }
   }
 
@@ -261,19 +373,50 @@ export function CashHandoverClient({
           </p>
         </div>
 
-        {isSuperAdmin && (
+        <div
+          className={`${
+            isSuperAdmin
+              ? "grid grid-cols-2 sm:flex sm:flex-nowrap"
+              : "flex"
+          } items-center gap-2 w-full sm:w-auto shrink-0`}
+        >
           <Button
             type="button"
             size="md"
-            variant={crPassesEnabled ? "secondary" : "primary"}
-            loading={togglingPasses}
-            onClick={handleToggleCrPasses}
-            className="shrink-0"
+            variant="secondary"
+            loading={notifyingAllDue}
+            disabled={eligibleDueRows.length === 0}
+            title={
+              dueCrCount === 0
+                ? "All CRs are cleared"
+                : eligibleDueRows.length === 0 && bulkCooldownRemaining
+                  ? `6h cooldown active · Next due notify in ${bulkCooldownRemaining}`
+                  : `Notify ${eligibleDueRows.length} due CR${eligibleDueRows.length === 1 ? "" : "s"}`
+            }
+            onClick={() => handleNotifyDueCrs("all_due")}
+            className="w-full sm:w-auto px-2.5 sm:px-4 text-xs sm:text-sm whitespace-nowrap shrink-0"
           >
-            <CheckCircle2 className="h-4 w-4" />
-            {crPassesEnabled ? "CR Passes: Unlocked" : "Unlock CR Passes"}
+            <Bell className="h-4 w-4 text-orange-600 shrink-0" />
+            <span className="truncate">
+              Notify Due ({eligibleDueRows.length})
+            </span>
           </Button>
-        )}
+          {isSuperAdmin && (
+            <Button
+              type="button"
+              size="md"
+              variant={crPassesEnabled ? "secondary" : "primary"}
+              loading={togglingPasses}
+              onClick={handleToggleCrPasses}
+              className="w-full sm:w-auto px-2.5 sm:px-4 text-xs sm:text-sm whitespace-nowrap shrink-0"
+            >
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                {crPassesEnabled ? "Passes: Unlocked" : "Unlock CR Passes"}
+              </span>
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* 2-Tab Switcher */}
@@ -525,48 +668,94 @@ export function CashHandoverClient({
       {activeTab === "cards" && (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {rows.map((r) => (
-          <Card key={r.userId} className="p-5 space-y-4">
+          <Card
+            key={r.userId}
+            className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] p-5 space-y-4"
+          >
             <div className="flex items-start justify-between gap-3">
               <Link
                 href={`/admin/cash/${r.userId}`}
                 className="group min-w-0 flex-1"
               >
-                <p className="font-bold text-slate-900 group-hover:text-orange-700 transition-colors inline-flex items-center gap-1">
+                <p className="font-bold text-slate-900 group-hover:text-orange-700 transition-colors inline-flex items-center gap-1 break-words">
                   {r.fullName}
-                  <ArrowUpRight className="h-3.5 w-3.5 text-orange-600" />
+                  <ArrowUpRight className="h-3.5 w-3.5 text-orange-600 shrink-0" />
                 </p>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 break-words">
                   {r.role.toUpperCase()} · {r.classLabel} · {r.totalStudents}{" "}
                   students
                 </p>
               </Link>
-              <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
-                {r.ownFeeStatus && (
-                  <span
-                    className={`rounded-full border px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase ${
-                      r.ownFeeStatus === "verified"
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+              <div className="flex flex-col items-end gap-1.5 shrink-0">
+                <div className="flex items-center justify-end gap-1.5">
+                  {r.ownFeeStatus && (
+                    <span
+                      className={`rounded-full border px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase whitespace-nowrap ${
+                        r.ownFeeStatus === "verified"
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                          : r.ownFeeStatus === "pending_verification"
+                            ? "border-blue-200 bg-blue-50 text-blue-700"
+                            : "border-rose-200 bg-rose-50 text-rose-700"
+                      }`}
+                    >
+                      {r.ownFeeStatus === "verified"
+                        ? "Own Fee: Verified"
                         : r.ownFeeStatus === "pending_verification"
-                          ? "border-blue-200 bg-blue-50 text-blue-700"
-                          : "border-rose-200 bg-rose-50 text-rose-700"
+                          ? "Own Fee: Pending"
+                          : "Own Fee: Due"}
+                    </span>
+                  )}
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
+                      r.outstanding > 0
+                        ? "border-orange-200 bg-orange-50 text-orange-800"
+                        : "border-emerald-200 bg-emerald-50 text-emerald-800"
                     }`}
                   >
-                    {r.ownFeeStatus === "verified"
-                      ? "Own Fee: Verified"
-                      : r.ownFeeStatus === "pending_verification"
-                        ? "Own Fee: Pending"
-                        : "Own Fee: Due"}
+                    {r.outstanding > 0 ? "Cash Due" : "Settled"}
                   </span>
-                )}
-                <span
-                  className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${
-                    r.outstanding > 0
-                      ? "border-orange-200 bg-orange-50 text-orange-800"
-                      : "border-emerald-200 bg-emerald-50 text-emerald-800"
-                  }`}
-                >
-                  {r.outstanding > 0 ? "Cash Due" : "Settled"}
-                </span>
+                </div>
+                {(() => {
+                  const hasDues = r.outstanding > 0 || r.ownFeeStatus === "due";
+                  const cooldownRem = formatCooldownRemaining(
+                    dueCooldowns[r.userId],
+                    nowMs
+                  );
+                  const isLocked = !hasDues || Boolean(cooldownRem);
+                  const busy = notifyingCrId === r.userId;
+                  const tooltip = cooldownRem
+                    ? `Cooldown active · Next notify in ${cooldownRem}`
+                    : hasDues
+                      ? "Send payment due reminder to this CR"
+                      : "Cleared — no dues pending";
+                  return (
+                    <button
+                      type="button"
+                      disabled={isLocked || busy}
+                      onClick={() =>
+                        handleNotifyDueCrs("single", r.userId, r.fullName)
+                      }
+                      title={tooltip}
+                      aria-label={tooltip}
+                      className={`h-7 px-2 inline-flex items-center justify-center gap-1 rounded-full border text-[10px] font-bold transition-colors ${
+                        !isLocked
+                          ? "border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100 cursor-pointer"
+                          : "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed opacity-70"
+                      }`}
+                    >
+                      {busy ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Bell className="h-3 w-3 shrink-0" />
+                      )}
+                      {cooldownRem && (
+                        <span className="font-mono-code whitespace-nowrap">
+                          {cooldownRem}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })()}
               </div>
             </div>
 
@@ -807,35 +996,83 @@ export function CashHandoverClient({
               placeholder="e.g. Verified & received in CS office"
             />
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <span className="text-sm font-semibold text-slate-800 block">
-                Upload Admin Return / Signed Receipt (Optional)
+                Admin Return / Signed Receipt (Optional)
               </span>
-              <label className="min-h-[44px] inline-flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-orange-300 bg-white px-4 text-xs font-bold text-orange-800 cursor-pointer hover:bg-orange-50">
-                {uploadingAdminReceipt ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Uploading...
-                  </>
-                ) : adminReceiptPath ? (
-                  <>
-                    <FileCheck2 className="h-4 w-4 text-emerald-600" />
-                    Return receipt attached (tap to replace)
-                  </>
-                ) : (
-                  <>
-                    <Upload className="h-4 w-4" />
-                    Upload Return Receipt Image
-                  </>
-                )}
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="sr-only"
-                  disabled={uploadingAdminReceipt}
-                  onChange={(e) => handleAdminReceiptUpload(e.target.files?.[0])}
-                />
-              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={uploadingReceiptSource !== null}
+                  onClick={() => setCameraOpen(true)}
+                  className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-orange-300 bg-orange-50 px-3 text-xs font-bold text-orange-800 cursor-pointer hover:bg-orange-100 disabled:opacity-60"
+                >
+                  {uploadingReceiptSource === "camera" ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                      <span>Uploading...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Camera className="h-4 w-4 shrink-0" />
+                      <span>Camera Photo</span>
+                    </>
+                  )}
+                </button>
+                <label
+                  className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-orange-300 bg-white px-3 text-xs font-bold text-orange-800 hover:bg-orange-50 ${
+                    uploadingReceiptSource !== null
+                      ? "opacity-60 cursor-not-allowed"
+                      : "cursor-pointer"
+                  }`}
+                >
+                  {uploadingReceiptSource === "gallery" ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                      <span>Uploading...</span>
+                    </>
+                  ) : adminReceiptPath ? (
+                    <>
+                      <FileCheck2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <span>Replace File</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="h-4 w-4 shrink-0" />
+                      <span>Gallery / File</span>
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    disabled={uploadingReceiptSource !== null}
+                    onChange={(e) => {
+                      const chosen = e.target.files?.[0];
+                      e.target.value = "";
+                      void handleAdminReceiptUpload(chosen, "gallery");
+                    }}
+                  />
+                </label>
+              </div>
+              {adminReceiptInfo?.previewUrl && (
+                <div className="rounded-xl border border-[#e7dfd4] bg-[#faf8f5] p-2 flex items-center gap-2.5">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={adminReceiptInfo.previewUrl}
+                    alt="Attached admin return receipt preview"
+                    className="h-12 w-12 rounded-lg object-cover border border-[#dfd7cb] shrink-0"
+                  />
+                  <div className="min-w-0 flex-1 text-[11px]">
+                    <p className="font-bold text-emerald-700 truncate">
+                      Return receipt attached
+                    </p>
+                    <p className="text-slate-500">
+                      Ready to save with approval
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2.5 pt-1">
@@ -843,28 +1080,42 @@ export function CashHandoverClient({
                 type="button"
                 variant="secondary"
                 size="md"
-                disabled={reviewingTransfer !== null || uploadingAdminReceipt}
+                disabled={
+                  reviewingTransfer !== null || uploadingReceiptSource !== null
+                }
                 loading={reviewingTransfer === "reject"}
                 onClick={() => handleReviewTransfer("reject")}
+                className="whitespace-nowrap"
               >
-                <XCircle className="h-4 w-4 text-rose-600" />
+                <XCircle className="h-4 w-4 text-rose-600 shrink-0" />
                 Reject
               </Button>
               <Button
                 type="button"
                 variant="primary"
                 size="md"
-                disabled={reviewingTransfer !== null || uploadingAdminReceipt}
+                disabled={
+                  reviewingTransfer !== null || uploadingReceiptSource !== null
+                }
                 loading={reviewingTransfer === "approve"}
                 onClick={() => handleReviewTransfer("approve")}
+                className="whitespace-nowrap"
               >
-                <CheckCircle2 className="h-4 w-4" />
-                Approve Settlement
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                Approve
               </Button>
             </div>
           </div>
         </div>
       </Modal>
+      <CameraCaptureModal
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={(file) => {
+          void handleAdminReceiptUpload(file, "camera");
+        }}
+        title="Capture Physical Receipt"
+      />
     </div>
   );
 }

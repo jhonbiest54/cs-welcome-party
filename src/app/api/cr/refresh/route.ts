@@ -62,7 +62,7 @@ export async function GET() {
       (passRows ?? []).map(async (p) => {
         if (p.revoked) return;
         let signedUrl: string | null = null;
-        if (p.card_path) {
+        if (p.card_path && settings?.cr_passes_enabled) {
           const reg = (recentEntries ?? []).find((e) => e.id === p.registration_id);
           const safeName = (reg?.full_name ?? "student").replace(/[^a-zA-Z0-9_-]+/g, "_");
           const { data: signed } = await admin.storage

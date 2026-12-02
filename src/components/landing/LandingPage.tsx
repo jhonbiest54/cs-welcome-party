@@ -89,19 +89,19 @@ const GALLERY_PHOTOS: GalleryPhoto[] = [
 const FAQ_ITEMS: FaqItem[] = [
   {
     q: "Do I need my university roll number to register?",
-    a: "No. You only need your full name, active mobile number, program (BSCS, BSAI, BSSE, or BSCYS), semester, section, and a clear portrait photo.",
+    a: "No. Your Class Representative (CR) only needs your full name, active mobile number, program (BSCS, BSAI, BSSE, or BSCYS), semester, section, and a clear portrait photo.",
   },
   {
-    q: "How simple is paying the entry fee online?",
-    a: "Super simple: pick Easypaisa or Bank Transfer on /register, tap to copy the official account number, paste your TRX ID, and upload your receipt screenshot.",
+    q: "How do I register and pay the entry fee?",
+    a: "All student registrations are processed through your Class Representative (CR). Submit your entry fee to your CR, who records your entry in the CR portal and settles it with Admin.",
   },
   {
-    q: "What if I paid cash to my CR?",
-    a: "Your Class Representative (CR) records your entry and submits it to Admin. Once approved, visit /status or get your verified QR pass from your CR.",
+    q: "What happens after I pay my CR?",
+    a: "Your CR submits your entry and hands over the class collection to Admin. Once approved, visit /status or get your verified QR pass directly from your CR.",
   },
   {
     q: "When do I receive my QR entry pass?",
-    a: "Once your payment is verified by the organizing team and your portrait photo is on file, your 800×1200 cryptographic QR pass becomes ready to download on /status.",
+    a: "Once your CR settlement is verified by the organizing team and your portrait photo is on file, your 800×1200 cryptographic QR pass becomes ready to download on /status.",
   },
   {
     q: "Can one QR pass be shared or used twice at the gate?",
@@ -109,7 +109,7 @@ const FAQ_ITEMS: FaqItem[] = [
   },
   {
     q: "Who do I contact if I have a payment or registration issue?",
-    a: "You can contact the event organizing desk directly at 03341043109 with your Registration ID or payment screenshot.",
+    a: "Please reach out to your Class Representative (CR) first, or contact the event organizing desk at 03341043109 with your Registration ID.",
   },
 ];
 
@@ -373,8 +373,8 @@ export function LandingPage({
                 {[
                   {
                     step: "01",
-                    title: "Fill Simple Details",
-                    desc: "Enter your name, mobile, program, semester, and upload a quick portrait photo.",
+                    title: "CR Records Details",
+                    desc: "Your Class Representative (CR) enters your name, mobile, program, semester, and portrait photo.",
                     Svg: StepRegisterSvg,
                   },
                   {
@@ -386,7 +386,7 @@ export function LandingPage({
                   {
                     step: "03",
                     title: "Admin Verification",
-                    desc: "Organizers verify your receipt and lock your cryptographic QR pass.",
+                    desc: "Organizers verify your CR settlement and lock your cryptographic QR pass.",
                     Svg: StepVerifySvg,
                   },
                   {

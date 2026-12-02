@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { requireAdminApi } from "@/lib/admin/auth";
 import { getSuperAdminActivityLog } from "@/lib/admin/activity-log";
+import { applyOrangeSheetTheme } from "@/lib/admin/excel-theme";
+import { stripRoleFromName } from "@/lib/format/author";
 
 export async function GET() {
   const auth = await requireAdminApi({ superAdminOnly: true });
@@ -10,6 +12,9 @@ export async function GET() {
   const rows = await getSuperAdminActivityLog(2000);
 
   const wb = new ExcelJS.Workbook();
+  wb.creator = "AWKUM CS Party Portal";
+  wb.created = new Date();
+
   const ws = wb.addWorksheet("Activity Log");
 
   ws.columns = [
@@ -23,8 +28,6 @@ export async function GET() {
     { header: "Details", key: "details", width: 52 },
   ];
 
-  ws.getRow(1).font = { bold: true };
-
   for (const r of rows) {
     const atPkt = new Date(r.at).toLocaleString("en-PK", {
       timeZone: "Asia/Karachi",
@@ -34,12 +37,27 @@ export async function GET() {
       atPkt,
       category: r.category.toUpperCase(),
       action: r.action,
-      actorName: r.actorName,
-      actorRole: r.actorRole,
+      actorName: stripRoleFromName(r.actorName, "System"),
+      actorRole: r.actorRole === "SUPER_ADMIN" ? "ADMIN" : r.actorRole,
       summary: r.summary,
       details: r.details,
     });
   }
+
+  const generatedPkt = new Date().toLocaleString("en-PK", {
+    timeZone: "Asia/Karachi",
+  });
+  applyOrangeSheetTheme(ws, {
+    reportTitle: "AWKUM CS PARTY 2026 — ACTIVITY AUDIT LOG",
+    subtitle: `Scope: Full Audit Log · ${rows.length} Events · Generated ${generatedPkt} PKT`,
+    totalsRow: {
+      labelCol: 1,
+      label: "TOTAL EVENTS",
+      formulas: {
+        4: (a, b, c) => `COUNTA(${c}${a}:${c}${b})`,
+      },
+    },
+  });
 
   const buffer = await wb.xlsx.writeBuffer();
   const stamp = new Date().toISOString().slice(0, 10);

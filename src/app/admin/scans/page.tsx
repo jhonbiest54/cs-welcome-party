@@ -1,4 +1,6 @@
+import { requireStaffPage } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { stripRoleFromName } from "@/lib/format/author";
 import {
   AdminScansClient,
   type ScanLogViewItem,
@@ -8,6 +10,8 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function AdminScansPage() {
+  const profile = await requireStaffPage(["admin", "super_admin"]);
+  const isSuperAdmin = profile.role === "super_admin";
   const admin = createSupabaseAdminClient();
 
   const [
@@ -37,7 +41,9 @@ export default async function AdminScansPage() {
   ]);
 
   const regMap = new Map((regs ?? []).map((r) => [r.id, r]));
-  const staffMap = new Map((staff ?? []).map((s) => [s.user_id, s.full_name]));
+  const staffMap = new Map(
+    (staff ?? []).map((s) => [s.user_id, stripRoleFromName(s.full_name, "Staff")])
+  );
 
   const items: ScanLogViewItem[] = (logs ?? []).map((l) => {
     const reg = l.registration_id ? regMap.get(l.registration_id) : undefined;
@@ -59,8 +65,8 @@ export default async function AdminScansPage() {
   for (const s of (staff ?? []).filter((x) => x.role === "scanner")) {
     breakdownMap.set(s.user_id, {
       staffId: s.user_id,
-      staffName: s.full_name,
-      email: s.email,
+      staffName: stripRoleFromName(s.full_name, "Scanner"),
+      email: isSuperAdmin ? s.email : "",
       valid: 0,
       duplicate: 0,
       rejected: 0,

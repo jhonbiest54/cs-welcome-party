@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
+import { checkStaffSession } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { enforceRateLimit, hashClientIp } from "@/lib/redis/ratelimit";
 import { detectImageMagicBytes } from "@/lib/validation/upload";
@@ -11,6 +12,16 @@ const LIMITS = {
 
 export async function POST(request: NextRequest) {
   try {
+    const session = await checkStaffSession({
+      allowedRoles: ["cr", "gr", "admin", "super_admin"],
+      requireAdminAal2: false,
+    });
+    if (!session.ok) {
+      return NextResponse.json(
+        { error: "Authentication required to upload files." },
+        { status: session.code === "UNAUTHENTICATED" ? 401 : 403 }
+      );
+    }
     const ipHash = hashClientIp(request.headers.get("x-forwarded-for"));
     const rl = await enforceRateLimit("uploadUrl", ipHash);
     if (!rl.allowed) {

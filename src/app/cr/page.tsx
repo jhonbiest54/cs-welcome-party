@@ -4,6 +4,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCrStats } from "@/lib/cr/stats";
 import { getCrOwnFeeStates } from "@/lib/cr/own-fee";
+import { listActiveAnnouncements } from "@/lib/notifications/service";
 import { CrCashDesk } from "@/components/cr/CrCashDesk";
 
 export const metadata: Metadata = {
@@ -25,11 +26,12 @@ export default async function CrCashPortalPage() {
     { data: recentEntries },
     { data: transfers },
     ownFeeMap,
+    initialAnnouncements,
   ] = await Promise.all([
     supabase.auth.getUser(),
     admin
       .from("event_settings")
-      .select("fee_amount, registration_open, cash_submissions_open, cr_passes_enabled")
+      .select("fee_amount, registration_open, cash_submissions_open, cr_passes_enabled, admin_contact_phone")
       .eq("id", 1)
       .maybeSingle(),
     getCrStats(profile.user_id),
@@ -50,6 +52,7 @@ export default async function CrCashPortalPage() {
       .order("created_at", { ascending: false })
       .limit(100),
     getCrOwnFeeStates([profile.user_id]),
+    listActiveAnnouncements(profile.user_id),
   ]);
 
   const approvedIds = (recentEntries ?? [])
@@ -67,7 +70,7 @@ export default async function CrCashPortalPage() {
       (passRows ?? []).map(async (p) => {
         if (p.revoked) return;
         let signedUrl: string | null = null;
-        if (p.card_path) {
+        if (p.card_path && settings?.cr_passes_enabled) {
           const reg = (recentEntries ?? []).find((e) => e.id === p.registration_id);
           const safeName = (reg?.full_name ?? "student").replace(/[^a-zA-Z0-9_-]+/g, "_");
           const { data: signed } = await admin.storage
@@ -136,11 +139,13 @@ export default async function CrCashPortalPage() {
       feeAmount={settings?.fee_amount ?? 2000}
       cashOpen={(settings?.registration_open ?? true) && (settings?.cash_submissions_open ?? true)}
       crPassesEnabled={settings?.cr_passes_enabled ?? false}
+      adminContactPhone={settings?.admin_contact_phone ?? "03341043109"}
       mustChangePassword={mustChangePassword}
       initialShowOnboarding={!mustChangePassword && !onboardingSeen}
       initialOwnFeeStatus={ownFeeState.status}
       initialOwnRegistrationId={ownFeeState.ownRegistrationId}
       initialOwnFeeRemindUntil={ownFeeRemindUntil}
+      initialAnnouncements={initialAnnouncements}
       initialCount={stats.count}
       initialTotalCash={stats.totalCash}
       paymentAccounts={paymentAccounts ?? []}

@@ -55,13 +55,17 @@ export function AdminScansClient({
 
   useEffect(() => {
     const supabase = createSupabaseBrowserClient();
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const channel = supabase
       .channel("admin-scan-logs")
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "scan_logs" },
         () => {
-          router.refresh();
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => {
+            router.refresh();
+          }, 250);
         }
       )
       .subscribe((status) => {
@@ -69,6 +73,7 @@ export function AdminScansClient({
       });
 
     return () => {
+      if (timer) clearTimeout(timer);
       supabase.removeChannel(channel);
     };
   }, [router]);
@@ -173,7 +178,7 @@ export function AdminScansClient({
           {paginatedScans.map((s) => (
             <div
               key={s.id}
-              className="p-4 flex flex-wrap items-center justify-between gap-3 text-sm"
+              className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] p-4 flex flex-wrap items-center justify-between gap-3 text-sm bg-white"
             >
               <div className="min-w-0">
                 <p className="font-bold text-slate-900">
@@ -186,7 +191,11 @@ export function AdminScansClient({
                 </p>
                 <p className="text-xs text-slate-500">
                   Mode: {s.scan_mode} · Scanner: {s.staff_name ?? "Gate"} ·
-                  Scanned: {new Date(s.scanned_at).toLocaleString()}
+                  Scanned:{" "}
+                  {new Date(s.scanned_at).toLocaleString("en-PK", {
+                    timeZone: "Asia/Karachi",
+                  })}{" "}
+                  PKT
                 </p>
               </div>
 

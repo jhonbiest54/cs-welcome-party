@@ -130,7 +130,8 @@ export async function POST(request: NextRequest) {
     );
     let availableCredit = Math.max(0, totalHandedOver - alreadyApprovedTotal);
 
-    // Prioritize specific students tagged in [Students: REG-01, REG-02] and CR own_registration_id
+    // Only approve the exact student entries tagged in [Students: REG-01, ...]
+    // so unchecked students (or an unchecked CR own fee) stay pending/due.
     const taggedMatch = existing.notes?.match(/\[Students:\s*([^\]]+)\]/i);
     const taggedRegIds = new Set(
       (taggedMatch?.[1] ?? "")
@@ -140,17 +141,18 @@ export async function POST(request: NextRequest) {
     );
     const crOwnRegId = crProf?.own_registration_id ?? null;
 
-    const orderedPending = [...(pendingRegs ?? [])].sort((a, b) => {
-      const aOwn = crOwnRegId && a.id === crOwnRegId ? -1 : 0;
-      const bOwn = crOwnRegId && b.id === crOwnRegId ? -1 : 0;
-      if (aOwn !== bOwn) return aOwn - bOwn;
-      const aTagged = taggedRegIds.has(a.reg_id) ? 0 : 1;
-      const bTagged = taggedRegIds.has(b.reg_id) ? 0 : 1;
-      return aTagged - bTagged;
-    });
+    const candidatePending =
+      taggedRegIds.size > 0
+        ? (pendingRegs ?? []).filter((r) => taggedRegIds.has(r.reg_id))
+        : [...(pendingRegs ?? [])].sort((a, b) => {
+            if (!isOwnFeeTransfer || !crOwnRegId) return 0;
+            const aOwn = a.id === crOwnRegId ? -1 : 0;
+            const bOwn = b.id === crOwnRegId ? -1 : 0;
+            return aOwn - bOwn;
+          });
 
     const idsToApprove: string[] = [];
-    for (const r of orderedPending) {
+    for (const r of candidatePending) {
       if (r.amount <= availableCredit) {
         idsToApprove.push(r.id);
         availableCredit -= r.amount;
@@ -181,7 +183,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    if (isOwnFeeTransfer || ownFeeVerifiedNow) {
+    if (ownFeeVerifiedNow || (taggedRegIds.size === 0 && isOwnFeeTransfer)) {
       await writeAuditLog({
         staffId: auth.userId,
         action: "CR_OWN_FEE_VERIFIED",

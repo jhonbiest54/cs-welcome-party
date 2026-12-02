@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { requireStaffPage } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { CrDetailAdminClient } from "@/components/admin/CrDetailAdminClient";
 
@@ -9,6 +10,8 @@ export default async function AdminCrDetailPage({
 }: {
   params: Promise<{ crId: string }>;
 }) {
+  const profile = await requireStaffPage(["admin", "super_admin"]);
+  const isSuperAdmin = profile.role === "super_admin";
   const { crId } = await params;
   const admin = createSupabaseAdminClient();
 
@@ -58,7 +61,7 @@ export default async function AdminCrDetailPage({
         userId: crProfile.user_id,
         fullName: crProfile.full_name,
         role: crProfile.role as "cr" | "gr",
-        email: crProfile.email,
+        email: isSuperAdmin ? crProfile.email : "",
         phone: crProfile.phone,
         classLabel: `${(crProfile.assigned_program ?? "").toUpperCase()} · Sem ${crProfile.assigned_semester ?? ""} · Sec ${crProfile.assigned_section ?? ""}`,
         totalCollected,
