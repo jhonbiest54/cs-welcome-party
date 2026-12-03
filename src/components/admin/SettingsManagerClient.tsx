@@ -270,17 +270,17 @@ export function SettingsManagerClient({
                 set: setRegistrationOpen,
               },
               {
-                label: "CR Intake Open",
+                label: "CR & GR Intake Open",
                 checked: cashSubmissionsOpen,
                 set: setCashSubmissionsOpen,
               },
               {
-                label: "CR Pass Downloads Open",
+                label: "CR & GR Pass Downloads Open",
                 checked: crPassesEnabled,
                 set: setCrPassesEnabled,
               },
               {
-                label: "CR Applications Open (/cr/apply)",
+                label: "CR & GR Applications Open (/cr/apply)",
                 checked: crApplicationsOpen,
                 set: setCrApplicationsOpen,
               },

@@ -249,16 +249,16 @@ export function RegistrationsManager({
               <option value="all">All Pay</option>
               <option value="easypaisa">Easypaisa</option>
               <option value="bank">Bank</option>
-              <option value="cash">CR Cash</option>
+              <option value="cash">CR / GR Cash</option>
             </select>
 
             <select
               value={crFilter}
               onChange={(e) => setCrFilter(e.target.value)}
-              aria-label="Filter by CR"
+              aria-label="Filter by CR or GR"
               className="min-h-[38px] rounded-xl border border-[#dfd7cb] bg-white px-2 text-[11px] sm:text-xs font-medium text-slate-900 truncate"
             >
-              <option value="all">All CRs</option>
+              <option value="all">All CR / GRs</option>
               {crCollectors.map((c) => (
                 <option key={c.user_id} value={c.user_id}>
                   {c.full_name}

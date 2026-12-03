@@ -46,7 +46,6 @@ import {
 } from "@/components/notifications/RichAnnouncementBody";
 import {
   CR_ONBOARDING_STEPS,
-  CrFirstLoginPasswordGate,
   CrOnboardingGuideBanner,
 } from "@/components/cr/CrFirstLoginAndGuide";
 import { compressImageClient } from "@/lib/client/compress-image";
@@ -169,7 +168,6 @@ function CashDeskInner({
   cashOpen,
   crPassesEnabled,
   adminContactPhone = "03341043109",
-  mustChangePassword = false,
   initialShowOnboarding = false,
   initialOwnFeeStatus = "due",
   initialOwnRegistrationId = null,
@@ -184,7 +182,6 @@ function CashDeskInner({
   const router = useRouter();
   const { pushToast } = useToast();
 
-  const [mustChangePw, setMustChangePw] = useState(mustChangePassword);
   const [showOnboarding, setShowOnboarding] = useState(initialShowOnboarding);
   const [onboardingStep, setOnboardingStep] = useState(0);
   const [activeTab, setActiveTab] = useState<"collect" | "transfer" | "passes">("collect");
@@ -225,11 +222,9 @@ function CashDeskInner({
     );
   }, []);
 
-  // Automatically record exact first-view timestamp (`seen_at`) when CR sees the announcement popup
+  // Automatically record exact first-view timestamp (`seen_at`) when CR/GR sees the announcement popup
   const activeAnnouncementId =
-    !mustChangePw && unackAnnouncements.length > 0
-      ? unackAnnouncements[0]?.id ?? null
-      : null;
+    unackAnnouncements.length > 0 ? unackAnnouncements[0]?.id ?? null : null;
 
   useEffect(() => {
     if (!activeAnnouncementId) return;
@@ -341,9 +336,9 @@ function CashDeskInner({
     setLiveCrPassesEnabled(crPassesEnabled);
   }, [crPassesEnabled]);
 
-  // Show CR Own Fee popup when due, after password gate, and outside 18h snooze window
+  // Show CR/GR Own Fee popup when due and outside 18h snooze window
   useEffect(() => {
-    if (mustChangePw || ownFeeStatus !== "due") {
+    if (ownFeeStatus !== "due") {
       setShowOwnFeeModal(false);
       return;
     }
@@ -358,7 +353,7 @@ function CashDeskInner({
     if (Date.now() >= effectiveUntil) {
       setShowOwnFeeModal(true);
     }
-  }, [mustChangePw, ownFeeStatus, initialOwnFeeRemindUntil, staffUserId]);
+  }, [ownFeeStatus, initialOwnFeeRemindUntil, staffUserId]);
 
   function handleRemindOwnFeeLater() {
     const until = Date.now() + 18 * 60 * 60 * 1000;
@@ -1005,20 +1000,6 @@ function CashDeskInner({
     ? CR_ONBOARDING_STEPS[onboardingStep]?.pointsTo
     : null;
 
-  if (mustChangePw) {
-    return (
-      <CrFirstLoginPasswordGate
-        staffName={staffName}
-        onCompleted={() => {
-          setMustChangePw(false);
-          setShowOnboarding(true);
-          goToOnboardingStep(0);
-          router.refresh();
-        }}
-      />
-    );
-  }
-
   return (
     <div className="min-h-[100dvh] bg-[#faf8f5] bg-pass-grid text-slate-900 pb-10">
       <header className="sticky top-0 z-30 border-b border-[#e8e0d4] bg-[#faf8f5]/98">
@@ -1038,7 +1019,13 @@ function CashDeskInner({
                 <p className="text-sm font-bold text-slate-900 truncate">
                   {staffName}
                 </p>
-                <span className="rounded-md bg-orange-100 border border-orange-200 px-1.5 py-0.5 font-mono-code text-[10px] font-bold uppercase text-orange-700 shrink-0">
+                <span
+                  className={`rounded-md border px-1.5 py-0.5 font-mono-code text-[10px] font-bold uppercase shrink-0 ${
+                    role === "gr"
+                      ? "bg-fuchsia-50 border-fuchsia-200 text-fuchsia-700"
+                      : "bg-orange-100 border-orange-200 text-orange-700"
+                  }`}
+                >
                   {role}
                 </span>
               </div>
@@ -1118,7 +1105,7 @@ function CashDeskInner({
               href={`https://wa.me/${adminContactPhone
                 .replace(/\D/g, "")
                 .replace(/^0/, "92")}?text=${encodeURIComponent(
-                `Assalam-o-Alaikum, I am ${staffName} (${assignedProgram.toUpperCase()} · Sem ${assignedSemester} · Sec ${assignedSection}). My question: `
+                `Assalam-o-Alaikum, I am ${staffName} (${role.toUpperCase()} · ${assignedProgram.toUpperCase()} · Sem ${assignedSemester} · Sec ${assignedSection}). My question: `
               )}`}
               target="_blank"
               rel="noopener noreferrer"
@@ -2197,7 +2184,6 @@ function CashDeskInner({
 
       <Modal
         open={
-          !mustChangePw &&
           announcementsLoaded &&
           unackAnnouncements.length === 0 &&
           showOwnFeeModal &&
@@ -2274,7 +2260,7 @@ function CashDeskInner({
       </Modal>
 
       <Modal
-        open={!mustChangePw && unackAnnouncements.length > 0}
+        open={unackAnnouncements.length > 0}
         onClose={() => {
           if (unackAnnouncements[0]) {
             handleAcknowledgeAnnouncement(unackAnnouncements[0].id);

@@ -102,11 +102,11 @@ export default async function CrStatusPage() {
         {stage === "pending_approval" && (
           <div className="space-y-2.5">
             <h1 className="text-2xl font-bold text-slate-900">
-              You Are on the CR Waiting List
+              You Are on the CR &amp; GR Waiting List
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
               Your details have been received. To prevent unauthorized students
-              from opening CR portals, an administrator must manually verify and
+              from opening CR/GR portals, an administrator must manually verify and
               approve your account.
             </p>
           </div>

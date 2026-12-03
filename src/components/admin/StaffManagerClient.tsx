@@ -48,17 +48,18 @@ export function StaffManagerClient({
   const [newRole, setNewRole] = useState<"scanner" | "admin">("scanner");
   const [creating, setCreating] = useState(false);
 
-  // Allowlist form
+  // Allowlist form (CR & GR)
   const [alEmail, setAlEmail] = useState("");
   const [alPhone, setAlPhone] = useState("");
   const [alPassword, setAlPassword] = useState("Awkum123");
   const [alName, setAlName] = useState("");
-  const alRole = "cr" as const;
+  const [alRole, setAlRole] = useState<"cr" | "gr">("cr");
   const [alProgram, setAlProgram] = useState<"bscs" | "bsai" | "bsse" | "bscys">("bscs");
   const [alSemester, setAlSemester] = useState("3");
   const [alSection, setAlSection] = useState<"A" | "B" | "C">("A");
   const [addingAllow, setAddingAllow] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [crRoleFilter, setCrRoleFilter] = useState<"all" | "cr" | "gr">("all");
 
   // Super-Admin-only password reveal & reset modal
   const [pwTarget, setPwTarget] = useState<StaffProfileRow | null>(null);
@@ -82,6 +83,12 @@ export function StaffManagerClient({
   const crApplicants = staffList.filter(
     (s) => s.role === "cr" || s.role === "gr"
   );
+  const crOnlyCount = crApplicants.filter((s) => s.role === "cr").length;
+  const grOnlyCount = crApplicants.filter((s) => s.role === "gr").length;
+  const filteredCrAccounts =
+    crRoleFilter === "all"
+      ? crApplicants
+      : crApplicants.filter((s) => s.role === crRoleFilter);
   const coreStaff = staffList.filter(
     (s) => s.role !== "cr" && s.role !== "gr"
   );
@@ -156,7 +163,7 @@ export function StaffManagerClient({
           assignedSemester: Number(alSemester),
           assignedSection: alSection,
         },
-        `CR account created & allowlisted for ${alEmail}.`
+        `${alRole.toUpperCase()} account created & allowlisted for ${alEmail}.`
       );
       if (res.ok) {
         if (res.userId) {
@@ -176,11 +183,11 @@ export function StaffManagerClient({
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900">
-          Staff &amp; CR Management
+          Staff, CR &amp; GR Management
         </h1>
         <p className="text-sm text-slate-600">
-          Approve CR applications, manage allowlists, create scanner/admin
-          accounts, or deactivate staff (`active = false`).
+          Approve CR &amp; GR applications, add CR/GR accounts via allowlist,
+          create scanner/admin accounts, or deactivate staff (`active = false`).
         </p>
       </div>
 
@@ -190,13 +197,13 @@ export function StaffManagerClient({
             [
               {
                 id: "cr",
-                shortLabel: `CRs (${crApplicants.length})`,
-                label: `CR Accounts (${crApplicants.length})`,
+                shortLabel: `CR/GR (${crApplicants.length})`,
+                label: `CR & GR Accounts (${crApplicants.length})`,
               },
               {
                 id: "allowlist",
                 shortLabel: `Allow (${allowlist.length})`,
-                label: `CR Allowlist (${allowlist.length})`,
+                label: `CR & GR Allowlist (${allowlist.length})`,
               },
               {
                 id: "staff",
@@ -225,26 +232,57 @@ export function StaffManagerClient({
         </div>
       )}
 
-      {/* 1. CR Onboarding & Active Accounts — flat standalone cards prevent mobile Chrome scroll mix-up */}
+      {/* 1. CR & GR Onboarding & Active Accounts — flat standalone cards prevent mobile Chrome scroll mix-up */}
       {(!isSuperAdmin || activeTab === "cr") && (
       <div className="space-y-3">
-        <div className="flex items-center justify-between px-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
             <UserCheck className="h-4 w-4 text-orange-600" />
-            CR Onboarding &amp; Accounts ({crApplicants.length})
+            CR &amp; GR Onboarding &amp; Accounts ({filteredCrAccounts.length})
           </h2>
+          <div className="inline-flex items-center gap-1 rounded-xl border border-[#e7dfd4] bg-white p-1 text-xs font-bold">
+            {(
+              [
+                { id: "all", label: `All (${crApplicants.length})` },
+                { id: "cr", label: `CR (${crOnlyCount})` },
+                { id: "gr", label: `GR (${grOnlyCount})` },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setCrRoleFilter(opt.id);
+                  setCrVisible(PAGE_STEP);
+                }}
+                className={`rounded-lg px-2.5 py-1 transition-colors cursor-pointer ${
+                  crRoleFilter === opt.id
+                    ? "bg-orange-600 text-white"
+                    : "text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="space-y-2.5">
-          {crApplicants.slice(0, crVisible).map((cr) => (
+          {filteredCrAccounts.slice(0, crVisible).map((cr) => (
             <div
               key={cr.user_id}
               className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] w-full rounded-2xl border border-[#e7dfd4] bg-white p-3.5 sm:p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
               <div className="min-w-0 w-full sm:w-auto">
-                <p className="font-bold text-slate-900 break-words">
-                  {cr.full_name}{" "}
-                  <span className="font-mono-code text-xs text-orange-700 uppercase">
-                    ({cr.role})
+                <p className="font-bold text-slate-900 break-words flex flex-wrap items-center gap-1.5">
+                  <span>{cr.full_name}</span>
+                  <span
+                    className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase ${
+                      cr.role === "gr"
+                        ? "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700"
+                        : "border-orange-200 bg-orange-50 text-orange-700"
+                    }`}
+                  >
+                    {cr.role.toUpperCase()}
                   </span>
                 </p>
                 <p className="text-xs text-slate-600 break-all sm:break-words">
@@ -315,9 +353,9 @@ export function StaffManagerClient({
                             const ok = await copyToClipboard(
                               mergedPasswords[cr.user_id]
                             );
-                            if (ok) pushToast("CR password copied", "success");
+                            if (ok) pushToast("Account password copied", "success");
                           }}
-                          aria-label="Copy CR password"
+                          aria-label="Copy account password"
                           className="p-0.5 text-slate-500 hover:text-orange-700 cursor-pointer"
                         >
                           <Copy className="h-3 w-3" />
@@ -494,15 +532,17 @@ export function StaffManagerClient({
               </div>
             </div>
           ))}
-          {crApplicants.length === 0 && (
-            <p className="text-xs text-slate-500">No CR accounts yet.</p>
+          {filteredCrAccounts.length === 0 && (
+            <p className="text-xs text-slate-500">
+              No {crRoleFilter === "all" ? "CR or GR" : crRoleFilter.toUpperCase()} accounts found.
+            </p>
           )}
           <LoadMoreControls
-            totalItems={crApplicants.length}
+            totalItems={filteredCrAccounts.length}
             visibleCount={crVisible}
             step={PAGE_STEP}
             onLoadMore={() => setCrVisible((v) => v + PAGE_STEP)}
-            onShowAll={() => setCrVisible(crApplicants.length)}
+            onShowAll={() => setCrVisible(filteredCrAccounts.length)}
           />
         </div>
       </div>
@@ -679,13 +719,23 @@ export function StaffManagerClient({
       </div>
       )}
 
-      {/* 3. CR Email Allowlist (Super Admin Only) */}
+      {/* 3. CR & GR Email Allowlist (Super Admin Only) */}
       {isSuperAdmin && activeTab === "allowlist" && (
         <div className="max-w-2xl">
         <Card className="p-5 space-y-4">
-          <h2 className="text-base font-extrabold text-slate-900">
-            CR Email Allowlist
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-extrabold text-slate-900">
+              Add CR / GR Account &amp; Allowlist
+            </h2>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold">
+              <span className="rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 text-orange-700">
+                CR
+              </span>
+              <span className="rounded-full border border-fuchsia-200 bg-fuchsia-50 px-2 py-0.5 text-fuchsia-700">
+                GR
+              </span>
+            </span>
+          </div>
           <form onSubmit={handleAddAllowlist} className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input
@@ -720,7 +770,15 @@ export function StaffManagerClient({
               placeholder="Awkum123"
               required
             />
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <Select
+                label="Role"
+                value={alRole}
+                onChange={(e) => setAlRole(e.target.value as "cr" | "gr")}
+              >
+                <option value="cr">CR (Class Rep)</option>
+                <option value="gr">GR (Girls Rep)</option>
+              </Select>
               <Select
                 label="Program"
                 value={alProgram}
@@ -762,7 +820,7 @@ export function StaffManagerClient({
               className="w-full"
               loading={addingAllow}
             >
-              Add to Allowlist
+              Add {alRole.toUpperCase()} to Allowlist
             </Button>
           </form>
 
@@ -780,8 +838,17 @@ export function StaffManagerClient({
                   className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] w-full rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
                 >
                   <div className="min-w-0 space-y-1">
-                    <p className="font-bold text-slate-900 truncate">
-                      {a.full_name} ({a.role.toUpperCase()})
+                    <p className="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
+                      <span className="truncate">{a.full_name}</span>
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase shrink-0 ${
+                          a.role === "gr"
+                            ? "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700"
+                            : "border-orange-200 bg-orange-50 text-orange-700"
+                        }`}
+                      >
+                        {a.role.toUpperCase()}
+                      </span>
                     </p>
                     <p className="text-slate-600 break-all">
                       {a.email}
@@ -819,7 +886,7 @@ export function StaffManagerClient({
                             type="button"
                             onClick={async () => {
                               const ok = await copyToClipboard(knownPw);
-                              if (ok) pushToast("CR password copied", "success");
+                              if (ok) pushToast("Account password copied", "success");
                             }}
                             aria-label="Copy password"
                             className="p-0.5 text-slate-500 hover:text-orange-700 cursor-pointer"

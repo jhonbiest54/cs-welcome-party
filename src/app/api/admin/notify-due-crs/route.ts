@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
 
   if (parsed.data.mode === "single" && targetProfiles.length === 0) {
     return NextResponse.json(
-      { ok: false, error: "CR account not found or inactive." },
+      { ok: false, error: "CR/GR account not found or inactive." },
       { status: 404 }
     );
   }
@@ -80,6 +80,7 @@ export async function POST(request: NextRequest) {
   const dueCrs: Array<{
     userId: string;
     fullName: string;
+    role: string;
     outstanding: number;
     ownFeeDue: boolean;
     totalDue: number;
@@ -109,6 +110,7 @@ export async function POST(request: NextRequest) {
       dueCrs.push({
         userId: p.user_id,
         fullName: p.full_name,
+        role: p.role,
         outstanding,
         ownFeeDue,
         totalDue,
@@ -119,14 +121,14 @@ export async function POST(request: NextRequest) {
   if (dueCrs.length === 0) {
     if (parsed.data.mode === "single") {
       return NextResponse.json(
-        { ok: false, error: "This CR has no pending dues." },
+        { ok: false, error: "This CR/GR has no pending dues." },
         { status: 400 }
       );
     }
     return NextResponse.json({
       ok: true,
       notifiedCount: 0,
-      message: "All active CRs are already cleared.",
+      message: "All active CRs & GRs are already cleared.",
     });
   }
 
@@ -160,7 +162,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        error: `All due CRs are in 6-hour cooldown. Next notify in ${rem}.`,
+        error: `All due CRs & GRs are in 6-hour cooldown. Next notify in ${rem}.`,
         cooldownUntilByCr: activeCooldowns,
       },
       { status: 429 }
@@ -169,10 +171,11 @@ export async function POST(request: NextRequest) {
 
   await Promise.all(
     eligibleDueCrs.map((cr) => {
+      const roleLabel = cr.role.toUpperCase();
       const msg =
         cr.ownFeeDue && cr.outstanding <= feeAmount
-          ? `Your CR fee (${cr.totalDue.toLocaleString()} PKR) is due. Please submit payment via Cash or Online Transfer ASAP.`
-          : `You have ${cr.totalDue.toLocaleString()} PKR pending in CR collections/dues. Please settle via Cash or Online Transfer ASAP.`;
+          ? `Your ${roleLabel} fee (${cr.totalDue.toLocaleString()} PKR) is due. Please submit payment via Cash or Online Transfer ASAP.`
+          : `You have ${cr.totalDue.toLocaleString()} PKR pending in ${roleLabel} collections/dues. Please settle via Cash or Online Transfer ASAP.`;
       return writeAuditLog({
         staffId: auth.userId,
         action: "CR_DUE_PAYMENT_REMINDER",

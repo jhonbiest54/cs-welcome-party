@@ -38,7 +38,7 @@ export function CrApplyForm({
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const role = "cr" as const;
+  const [role, setRole] = useState<"cr" | "gr">("cr");
   const [program, setProgram] = useState("bscs");
   const [semester, setSemester] = useState<number>(1);
   const [section, setSection] = useState<"A" | "B" | "C">("A");
@@ -112,7 +112,7 @@ export function CrApplyForm({
               </div>
               <div>
                 <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
-                  Class Representative (CR) Registration
+                  Class &amp; Girls Representative (CR / GR) Registration
                 </h1>
                 <p className="text-xs text-slate-500">
                   Department of Computer Science · AWKUM Welcome &amp; Farewell 2026
@@ -161,7 +161,7 @@ export function CrApplyForm({
                 Step 3 · Cash Desk Opens
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
-                After fee confirmation, your CR Portal opens so you can register
+                After fee confirmation, your CR / GR Portal opens so you can register
                 classmates and track settlements.
               </p>
             </div>
@@ -272,8 +272,31 @@ export function CrApplyForm({
                 <span className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-2">
                   Role
                 </span>
-                <div className="min-h-[48px] rounded-xl border border-orange-500 bg-orange-600 text-white shadow-sm flex items-center justify-center text-sm font-bold uppercase">
-                  CR (Class Rep)
+                <div className="grid grid-cols-2 gap-1.5 min-h-[48px] rounded-xl border border-[#dfd7cb] bg-[#faf8f5] p-1">
+                  {(
+                    [
+                      { id: "cr", label: "CR (Class Rep)" },
+                      { id: "gr", label: "GR (Girls Rep)" },
+                    ] as const
+                  ).map((opt) => {
+                    const active = role === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setRole(opt.id)}
+                        className={`rounded-lg px-2 text-xs font-bold transition-colors cursor-pointer ${
+                          active
+                            ? opt.id === "gr"
+                              ? "bg-fuchsia-600 text-white shadow-sm"
+                              : "bg-orange-600 text-white shadow-sm"
+                            : "text-slate-600 hover:bg-white"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

@@ -117,7 +117,6 @@ export default async function CrCashPortalPage() {
   const userMeta =
     (authUserRes?.user?.user_metadata as Record<string, unknown> | undefined) ??
     {};
-  const mustChangePassword = Boolean(userMeta.must_change_password);
   const onboardingSeen = Boolean(userMeta.onboarding_seen);
   const ownFeeRemindUntil =
     typeof userMeta.own_fee_remind_until === "number"
@@ -140,8 +139,7 @@ export default async function CrCashPortalPage() {
       cashOpen={(settings?.registration_open ?? true) && (settings?.cash_submissions_open ?? true)}
       crPassesEnabled={settings?.cr_passes_enabled ?? false}
       adminContactPhone={settings?.admin_contact_phone ?? "03341043109"}
-      mustChangePassword={mustChangePassword}
-      initialShowOnboarding={!mustChangePassword && !onboardingSeen}
+      initialShowOnboarding={!onboardingSeen}
       initialOwnFeeStatus={ownFeeState.status}
       initialOwnRegistrationId={ownFeeState.ownRegistrationId}
       initialOwnFeeRemindUntil={ownFeeRemindUntil}

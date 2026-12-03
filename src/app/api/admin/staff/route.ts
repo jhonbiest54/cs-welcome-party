@@ -125,7 +125,7 @@ export async function POST(request: NextRequest) {
         password: data.password,
         email_confirm: true,
         user_metadata: {
-          must_change_password: true,
+          must_change_password: false,
           onboarding_seen: false,
         },
       });
@@ -136,13 +136,13 @@ export async function POST(request: NextRequest) {
           password: data.password,
           email_confirm: true,
           user_metadata: {
-            must_change_password: true,
+            must_change_password: false,
             onboarding_seen: false,
           },
         });
       if (createErr || !created.user) {
         return NextResponse.json(
-          { error: createErr?.message ?? "Could not create CR login account." },
+          { error: createErr?.message ?? "Could not create CR/GR login account." },
           { status: 400 }
         );
       }
@@ -167,7 +167,7 @@ export async function POST(request: NextRequest) {
 
     if (profErr) {
       return NextResponse.json(
-        { error: "Allowlist saved, but failed to activate CR profile." },
+        { error: "Allowlist saved, but failed to activate CR/GR profile." },
         { status: 500 }
       );
     }

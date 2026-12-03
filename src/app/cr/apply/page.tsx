@@ -46,10 +46,10 @@ export default async function CrApplyPage() {
               Self-Application Closed
             </span>
             <h1 className="text-xl font-extrabold text-slate-900">
-              CR Applications Are Closed
+              CR &amp; GR Applications Are Closed
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
-              CR self-applications are currently closed by the Administrator.
+              CR &amp; GR self-applications are currently closed by the Administrator.
               Please contact the Administrator directly for manual application
               and account creation.
             </p>
@@ -58,7 +58,7 @@ export default async function CrApplyPage() {
           <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3.5 text-xs text-slate-700">
             <a
               href={`https://wa.me/${waDigits}?text=${encodeURIComponent(
-                "Assalam-o-Alaikum, I would like to request manual CR account creation for AWKUM CS Party 2026."
+                "Assalam-o-Alaikum, I would like to request manual CR/GR account creation for AWKUM CS Party 2026."
               )}`}
               target="_blank"
               rel="noopener noreferrer"
@@ -74,7 +74,7 @@ export default async function CrApplyPage() {
               href="/cr/login"
               className="min-h-[44px] flex-1 inline-flex items-center justify-center rounded-xl bg-orange-600 hover:bg-orange-500 px-4 text-sm font-bold text-white"
             >
-              CR Portal Login
+              CR / GR Portal Login
             </Link>
             <Link
               href="/"

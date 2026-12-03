@@ -165,7 +165,7 @@ export default async function AdminDashboardPage() {
             </p>
           </div>
           <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-4">
-            <p className="text-xs text-slate-500">CR Cash Collected</p>
+            <p className="text-xs text-slate-500">CR &amp; GR Cash Collected</p>
             <p className="mt-1 text-lg sm:text-xl font-extrabold text-slate-900">
               {cashCollected.toLocaleString()} PKR
             </p>
@@ -206,11 +206,11 @@ export default async function AdminDashboardPage() {
           <Card className="p-5 hover:border-orange-300 transition-colors flex items-center justify-between gap-4">
             <div>
               <p className="font-bold text-slate-900">
-                CR Cash Handover Reconciliation
+                CR &amp; GR Cash Handover Reconciliation
               </p>
               <p className="text-xs text-slate-600 mt-1">
-                Record cash received from CRs and batch-approve photo-complete
-                cash students.
+                Record cash received from CRs &amp; GRs and batch-approve
+                photo-complete cash students.
               </p>
             </div>
             <ArrowRight className="h-5 w-5 text-orange-600 shrink-0" />

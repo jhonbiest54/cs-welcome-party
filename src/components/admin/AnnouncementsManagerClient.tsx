@@ -152,7 +152,7 @@ export function AnnouncementsManagerClient({
       setTitle("");
       setMessage("");
       setPriority("normal");
-      pushToast("Announcement sent to all CR portals!", "success");
+      pushToast("Announcement sent to all CR & GR portals!", "success");
       router.refresh();
     } finally {
       setPublishing(false);
@@ -219,11 +219,11 @@ export function AnnouncementsManagerClient({
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900">
-          CR Announcements
+          CR &amp; GR Announcements
         </h1>
         <p className="text-sm text-slate-600">
-          Broadcast notices that pop up immediately on every CR&apos;s screen
-          and stay stored inside their Notification Bell.
+          Broadcast notices that pop up immediately on every CR &amp; GR&apos;s
+          screen and stay stored inside their Notification Bell.
         </p>
       </div>
 
@@ -231,7 +231,7 @@ export function AnnouncementsManagerClient({
         <Card className="lg:col-span-5 p-5 space-y-4">
           <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
             <Megaphone className="h-4 w-4 text-orange-600" />
-            New Announcement for CRs
+            New Announcement for CRs &amp; GRs
           </h2>
           <form onSubmit={handlePublish} className="space-y-3">
             <Input
@@ -327,7 +327,7 @@ export function AnnouncementsManagerClient({
                   required
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
-                  placeholder="Write instructions for CRs. Pasted links become clickable; WhatsApp group links become a clean 'Join Group' button."
+                  placeholder="Write instructions for CRs & GRs. Pasted links become clickable; WhatsApp group links become a clean 'Join Group' button."
                   className="w-full rounded-xl border border-[#dfd7cb] bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-orange-500 focus:outline-none"
                 />
               )}
@@ -345,7 +345,7 @@ export function AnnouncementsManagerClient({
               loading={publishing}
             >
               <Send className="h-4 w-4" />
-              Send Announcement to CRs
+              Send Announcement to CRs &amp; GRs
             </Button>
           </form>
         </Card>
@@ -396,8 +396,8 @@ export function AnnouncementsManagerClient({
                         <button
                           type="button"
                           onClick={() => setViewTarget(a)}
-                          aria-label="View CRs who saw this announcement"
-                          title="View CRs who read this notice"
+                          aria-label="View CRs & GRs who saw this announcement"
+                          title="View CRs & GRs who read this notice"
                           className="inline-flex items-center gap-1 rounded-full border border-[#dfd7cb] bg-white hover:border-orange-300 px-2.5 py-0.5 font-mono-code text-[11px] font-bold text-slate-700 hover:text-orange-700 cursor-pointer"
                         >
                           <Eye className="h-3.5 w-3.5 text-slate-500" />

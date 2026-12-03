@@ -191,7 +191,7 @@ export async function listActiveAnnouncements(
           const info = staffMetaMap.get(sid);
           return {
             staffId: sid,
-            fullName: info?.fullName ?? "CR Member",
+            fullName: info?.fullName ?? "CR / GR Member",
             classLabel: info?.classLabel ?? "",
             seenAt,
           };
@@ -331,7 +331,7 @@ export async function getNotificationsFeedForUser(params: {
         items.push({
           id: `ann-${row.target_id}`,
           kind: "announcement",
-          title: `Sent to CRs: ${title}`,
+          title: `Sent to CRs & GRs: ${title}`,
           body: message,
           authorName: annObj?.createdByName ?? formatDisplayAuthor(typeof meta.createdByName === "string" ? meta.createdByName : ""),
           createdAt: row.at,
@@ -432,7 +432,7 @@ export async function getNotificationsFeedForUser(params: {
       items.push({
         id: `audit-${row.id}`,
         kind: "own_fee",
-        title: "Your CR Own Fee Is Verified!",
+        title: "Your Own Fee Is Verified!",
         body: "Admin verified your own registration payment. Your status is now Verified.",
         createdAt: row.at,
         read,
@@ -445,7 +445,7 @@ export async function getNotificationsFeedForUser(params: {
       const message =
         typeof meta.message === "string"
           ? meta.message
-          : "Please settle your pending CR dues via Cash or Online Transfer ASAP.";
+          : "Please settle your pending dues via Cash or Online Transfer ASAP.";
       items.push({
         id: `audit-${row.id}`,
         kind: "transfer",

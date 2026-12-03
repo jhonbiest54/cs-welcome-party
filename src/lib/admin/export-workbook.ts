@@ -181,11 +181,11 @@ export async function generateAdminWorkbookBuffer(options?: {
     cell.numFmt = '#,##0 "PKR"';
   }
 
-  // 2. CR Cash Summary
-  const crWs = wb.addWorksheet("CR Cash Summary");
+  // 2. CR & GR Cash Summary
+  const crWs = wb.addWorksheet("CR & GR Cash Summary");
   crWs.columns = isSuperAdmin
     ? [
-        { header: "CR Name", key: "name", width: 24 },
+        { header: "Name", key: "name", width: 24 },
         { header: "Role", key: "role", width: 10 },
         { header: "Email", key: "email", width: 28 },
         { header: "Assigned Class", key: "cls", width: 22 },
@@ -197,7 +197,7 @@ export async function generateAdminWorkbookBuffer(options?: {
         { header: "Outstanding (PKR)", key: "outstanding", width: 22 },
       ]
     : [
-        { header: "CR Name", key: "name", width: 24 },
+        { header: "Name", key: "name", width: 24 },
         { header: "Role", key: "role", width: 10 },
         { header: "Assigned Class", key: "cls", width: 24 },
         { header: "Students", key: "submitted", width: 14 },
@@ -234,8 +234,8 @@ export async function generateAdminWorkbookBuffer(options?: {
   }
 
   applyOrangeSheetTheme(crWs, {
-    reportTitle: "AWKUM CS PARTY 2026 — CR CASH SUMMARY",
-    subtitle: `${scopeLabel} · ${crStaff.length} CR Accounts · Generated ${generatedPkt} PKT`,
+    reportTitle: "AWKUM CS PARTY 2026 — CR & GR CASH SUMMARY",
+    subtitle: `${scopeLabel} · ${crStaff.length} CR & GR Accounts · Generated ${generatedPkt} PKT`,
     totalsRow: {
       labelCol: 1,
       label: "TOTALS",

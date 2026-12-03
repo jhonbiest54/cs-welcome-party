@@ -140,8 +140,8 @@ export function AdminShell({
     },
     {
       href: "/admin/staff",
-      label: isSuperAdmin ? "Staff" : "CRs",
-      fullLabel: isSuperAdmin ? "Staff & CRs" : "CR Accounts",
+      label: isSuperAdmin ? "Staff" : "CR/GR",
+      fullLabel: isSuperAdmin ? "Staff & CR/GR" : "CR & GR Accounts",
       icon: Users,
     },
     {

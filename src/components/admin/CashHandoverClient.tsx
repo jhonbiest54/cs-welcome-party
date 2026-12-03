@@ -205,12 +205,12 @@ export function CashHandoverClient({
         return;
       }
       if (mode === "single") {
-        pushToast(`Due payment reminder sent to ${crName ?? "CR"}.`, "success");
+        pushToast(`Due payment reminder sent to ${crName ?? "account"}.`, "success");
       } else if ((json.notifiedCount ?? 0) === 0) {
-        pushToast(json.message ?? "All CRs are already cleared.", "info");
+        pushToast(json.message ?? "All CRs & GRs are already cleared.", "info");
       } else {
         pushToast(
-          `Payment due reminder sent to ${json.notifiedCount} CR${
+          `Payment due reminder sent to ${json.notifiedCount} CR/GR account${
             json.notifiedCount === 1 ? "" : "s"
           }.`,
           "success"
@@ -350,8 +350,8 @@ export function CashHandoverClient({
       setCrPassesEnabled(next);
       pushToast(
         next
-          ? "CR Pass downloads unlocked for all CR portals!"
-          : "CR Pass downloads locked.",
+          ? "Pass downloads unlocked for all CR & GR portals!"
+          : "Pass downloads locked.",
         "success"
       );
       router.refresh();
@@ -365,11 +365,11 @@ export function CashHandoverClient({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">
-            CR Cash Handover &amp; Settlement Ledger
+            CR &amp; GR Cash Handover &amp; Settlement Ledger
           </h1>
           <p className="text-sm text-slate-600">
-            Track collected cash vs handed over amounts per CR, approve CR
-            settlements with return receipts, and verify CR students.
+            Track collected cash vs handed over amounts per CR/GR, approve
+            settlements with return receipts, and verify collected students.
           </p>
         </div>
 
@@ -388,10 +388,10 @@ export function CashHandoverClient({
             disabled={eligibleDueRows.length === 0}
             title={
               dueCrCount === 0
-                ? "All CRs are cleared"
+                ? "All CRs & GRs are cleared"
                 : eligibleDueRows.length === 0 && bulkCooldownRemaining
                   ? `6h cooldown active · Next due notify in ${bulkCooldownRemaining}`
-                  : `Notify ${eligibleDueRows.length} due CR${eligibleDueRows.length === 1 ? "" : "s"}`
+                  : `Notify ${eligibleDueRows.length} due CR/GR${eligibleDueRows.length === 1 ? "" : "s"}`
             }
             onClick={() => handleNotifyDueCrs("all_due")}
             className="w-full sm:w-auto px-2.5 sm:px-4 text-xs sm:text-sm whitespace-nowrap shrink-0"
@@ -412,7 +412,7 @@ export function CashHandoverClient({
             >
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span className="truncate">
-                {crPassesEnabled ? "Passes: Unlocked" : "Unlock CR Passes"}
+                {crPassesEnabled ? "Passes: Unlocked" : "Unlock Passes"}
               </span>
             </Button>
           )}
@@ -425,8 +425,8 @@ export function CashHandoverClient({
           [
             {
               id: "cards",
-              shortLabel: `CR Cards (${rows.length})`,
-              label: `CR Cards (${rows.length})`,
+              shortLabel: `CR/GR (${rows.length})`,
+              label: `CR & GR Cards (${rows.length})`,
             },
             {
               id: "requests",
@@ -677,13 +677,21 @@ export function CashHandoverClient({
                 href={`/admin/cash/${r.userId}`}
                 className="group min-w-0 flex-1"
               >
-                <p className="font-bold text-slate-900 group-hover:text-orange-700 transition-colors inline-flex items-center gap-1 break-words">
-                  {r.fullName}
+                <p className="font-bold text-slate-900 group-hover:text-orange-700 transition-colors inline-flex items-center gap-1.5 flex-wrap break-words">
+                  <span>{r.fullName}</span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase ${
+                      r.role === "gr"
+                        ? "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700"
+                        : "border-orange-200 bg-orange-50 text-orange-700"
+                    }`}
+                  >
+                    {r.role.toUpperCase()}
+                  </span>
                   <ArrowUpRight className="h-3.5 w-3.5 text-orange-600 shrink-0" />
                 </p>
                 <p className="text-xs text-slate-500 break-words">
-                  {r.role.toUpperCase()} · {r.classLabel} · {r.totalStudents}{" "}
-                  students
+                  {r.classLabel} · {r.totalStudents} students
                 </p>
               </Link>
               <div className="flex flex-col items-end gap-1.5 shrink-0">
@@ -726,7 +734,7 @@ export function CashHandoverClient({
                   const tooltip = cooldownRem
                     ? `Cooldown active · Next notify in ${cooldownRem}`
                     : hasDues
-                      ? "Send payment due reminder to this CR"
+                      ? `Send payment due reminder to this ${r.role.toUpperCase()}`
                       : "Cleared — no dues pending";
                   return (
                     <button
