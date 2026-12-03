@@ -29,8 +29,27 @@ export interface RegistrationListItem {
   status: RegStatus;
   collected_by_staff_id: string | null;
   collector_name: string | null;
+  collector_role?: "cr" | "gr" | null;
+  own_staff_role?: "cr" | "gr" | null;
   payment_verified: boolean;
   created_at: string;
+}
+
+export interface CrGrDirectoryItem {
+  user_id: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  role: "cr" | "gr";
+  assigned_program: ProgramType | null;
+  assigned_semester: number | null;
+  assigned_section: "A" | "B" | "C" | null;
+  onboarding_status: string;
+  active: boolean;
+  own_registration_id: string | null;
+  own_reg_id_code: string | null;
+  own_reg_status: RegStatus | null;
+  collected_count: number;
 }
 
 const STATUS_BADGE: Record<RegStatus, string> = {
@@ -44,10 +63,12 @@ export function RegistrationsManager({
   items,
   initialStatus = "all",
   crCollectors,
+  crDirectory = [],
 }: {
   items: RegistrationListItem[];
   initialStatus?: string;
-  crCollectors: Array<{ user_id: string; full_name: string }>;
+  crCollectors: Array<{ user_id: string; full_name: string; role?: "cr" | "gr" }>;
+  crDirectory?: CrGrDirectoryItem[];
 }) {
   const router = useRouter();
   const { pushToast } = useToast();
@@ -74,13 +95,44 @@ export function RegistrationsManager({
         return false;
       if (dupOnly && !item.duplicate_warning) return false;
       if (q) {
+        const ownRoleText =
+          item.own_staff_role === "gr"
+            ? "gr girls representative"
+            : item.own_staff_role === "cr"
+              ? "cr class representative"
+              : "";
+        const collectorRoleText =
+          item.collector_role === "gr"
+            ? "gr girls representative"
+            : item.collector_role === "cr"
+              ? "cr class representative"
+              : "";
         const hay =
-          `${item.reg_id} ${item.full_name} ${item.phone} ${item.trx_id ?? ""}`.toLowerCase();
+          `${item.reg_id} ${item.full_name} ${item.phone} ${item.trx_id ?? ""} ${item.program} sem ${item.semester} semester ${item.semester} sec ${item.section} section ${item.section} ${item.collector_name ?? ""} ${collectorRoleText} ${ownRoleText}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [items, statusFilter, methodFilter, crFilter, dupOnly, query]);
+
+  const matchedCrGr = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q && crFilter === "all") return [];
+    return crDirectory.filter((c) => {
+      if (crFilter !== "all" && c.user_id !== crFilter) return false;
+      if (!q) return true;
+      const roleWords =
+        c.role === "gr"
+          ? "gr girls representative"
+          : "cr class representative";
+      const cls = c.assigned_program
+        ? `${c.assigned_program} sem ${c.assigned_semester ?? ""} semester ${c.assigned_semester ?? ""} sec ${c.assigned_section ?? ""} section ${c.assigned_section ?? ""}`
+        : "";
+      const hay =
+        `${c.full_name} ${c.email} ${c.phone ?? ""} ${roleWords} ${cls} ${c.own_reg_id_code ?? ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [crDirectory, query, crFilter]);
 
   const approvableIds = useMemo(
     () =>
@@ -221,7 +273,7 @@ export function RegistrationsManager({
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search name, Reg ID, phone..."
+              placeholder="Search student or CR/GR name, role, Reg ID, phone, class..."
               className="w-full min-h-[38px] rounded-xl border border-[#dfd7cb] bg-white pl-9 pr-3 text-xs sm:text-sm text-slate-900 focus:outline-none focus:border-orange-500"
             />
           </div>
@@ -261,7 +313,7 @@ export function RegistrationsManager({
               <option value="all">All CR / GRs</option>
               {crCollectors.map((c) => (
                 <option key={c.user_id} value={c.user_id}>
-                  {c.full_name}
+                  {c.full_name} ({(c.role ?? "cr").toUpperCase()})
                 </option>
               ))}
             </select>
@@ -296,6 +348,84 @@ export function RegistrationsManager({
         </div>
       </Card>
 
+      {/* Matched CR & GR Directory Cards (covers registered & not-yet-registered CR/GRs) */}
+      {matchedCrGr.length > 0 && (
+        <Card className="p-3.5 sm:p-4 space-y-2.5 border-orange-200 bg-orange-50/40">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-orange-800">
+              Matching CR &amp; GR Accounts ({matchedCrGr.length})
+            </p>
+            <span className="text-[11px] text-slate-600">
+              Includes CR/GRs even before their own registration entry is submitted
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {matchedCrGr.map((c) => {
+              const cls = c.assigned_program
+                ? `${c.assigned_program.toUpperCase()} · Sem ${c.assigned_semester ?? "?"} (${c.assigned_section ?? "?"})`
+                : "No class assigned";
+              return (
+                <div
+                  key={c.user_id}
+                  className="rounded-2xl border border-[#e7dfd4] bg-white p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-bold text-slate-900 truncate">
+                        {c.full_name}
+                      </span>
+                      <span
+                        className={`rounded-full border px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase ${
+                          c.role === "gr"
+                            ? "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700"
+                            : "border-orange-200 bg-orange-50 text-orange-700"
+                        }`}
+                      >
+                        {c.role.toUpperCase()}
+                      </span>
+                      {c.own_reg_id_code ? (
+                        <span
+                          className={`rounded-full border px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase ${
+                            c.own_reg_status
+                              ? STATUS_BADGE[c.own_reg_status]
+                              : "border-slate-200 bg-slate-100 text-slate-700"
+                          }`}
+                        >
+                          {c.own_reg_id_code} · {(c.own_reg_status ?? "registered").toUpperCase()}
+                        </span>
+                      ) : (
+                        <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono-code text-[10px] font-semibold text-slate-600">
+                          Not Registered Yet
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-slate-600 break-words">
+                      {cls} · {c.phone ?? c.email} · {c.collected_count} collected
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {c.own_registration_id && (
+                      <Link
+                        href={`/admin/registrations/${c.own_registration_id}`}
+                        className="min-h-[32px] inline-flex items-center rounded-lg bg-slate-900 hover:bg-slate-800 px-2.5 text-[11px] font-bold text-white"
+                      >
+                        Inspect Own
+                      </Link>
+                    )}
+                    <Link
+                      href={`/admin/cash/${c.user_id}`}
+                      className="min-h-[32px] inline-flex items-center rounded-lg border border-[#dfd7cb] bg-white hover:border-orange-300 px-2.5 text-[11px] font-semibold text-slate-700 hover:text-orange-700"
+                    >
+                      Cash Desk
+                    </Link>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
       {/* Mobile Stacked Cards */}
       <div className="md:hidden space-y-3">
         {paginated.map((r) => {
@@ -321,8 +451,19 @@ export function RegistrationsManager({
                     <p className="font-mono-code text-xs font-semibold text-slate-500">
                       {r.reg_id}
                     </p>
-                    <p className="font-bold text-slate-900 truncate">
-                      {r.full_name}
+                    <p className="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
+                      <span className="truncate">{r.full_name}</span>
+                      {r.own_staff_role && (
+                        <span
+                          className={`rounded-full border px-1.5 py-0.5 font-mono-code text-[10px] font-bold uppercase shrink-0 ${
+                            r.own_staff_role === "gr"
+                              ? "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700"
+                              : "border-orange-200 bg-orange-50 text-orange-700"
+                          }`}
+                        >
+                          {r.own_staff_role.toUpperCase()}
+                        </span>
+                      )}
                     </p>
                     <p className="text-xs text-slate-600">
                       {r.program.toUpperCase()} · Sem {r.semester} ({r.section}) ·{" "}
@@ -342,8 +483,14 @@ export function RegistrationsManager({
                   {r.pay_method} · {r.amount} PKR
                 </span>
                 {r.collector_name && (
-                  <span className="rounded-lg bg-orange-50 border border-orange-200 px-2 py-1 font-semibold text-orange-800">
-                    CR: {r.collector_name}
+                  <span
+                    className={`rounded-lg border px-2 py-1 font-semibold ${
+                      r.collector_role === "gr"
+                        ? "bg-fuchsia-50 border-fuchsia-200 text-fuchsia-800"
+                        : "bg-orange-50 border-orange-200 text-orange-800"
+                    }`}
+                  >
+                    {(r.collector_role ?? "cr").toUpperCase()}: {r.collector_name}
                   </span>
                 )}
                 {!r.payment_verified && r.status !== "approved" && (
@@ -402,7 +549,20 @@ export function RegistrationsManager({
                       ) : null}
                     </td>
                     <td className="py-3 px-4">
-                      <p className="font-bold text-slate-900">{r.full_name}</p>
+                      <p className="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
+                        <span>{r.full_name}</span>
+                        {r.own_staff_role && (
+                          <span
+                            className={`rounded-full border px-1.5 py-0.5 font-mono-code text-[10px] font-bold uppercase ${
+                              r.own_staff_role === "gr"
+                                ? "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700"
+                                : "border-orange-200 bg-orange-50 text-orange-700"
+                            }`}
+                          >
+                            {r.own_staff_role.toUpperCase()}
+                          </span>
+                        )}
+                      </p>
                       <p className="font-mono-code text-xs text-slate-500">
                         {r.reg_id} · {r.phone}
                       </p>
@@ -416,7 +576,7 @@ export function RegistrationsManager({
                       </p>
                       <p className="font-mono-code text-slate-500">
                         {r.collector_name
-                          ? `CR: ${r.collector_name}`
+                          ? `${(r.collector_role ?? "cr").toUpperCase()}: ${r.collector_name}`
                           : r.trx_id ?? "—"}
                       </p>
                     </td>
@@ -456,6 +616,14 @@ export function RegistrationsManager({
           </table>
         </div>
       </Card>
+
+      {filtered.length === 0 && (
+        <Card className="p-6 text-center text-xs text-slate-500">
+          {matchedCrGr.length > 0
+            ? `No student registration rows matched directly — ${matchedCrGr.length} matching CR/GR account${matchedCrGr.length === 1 ? "" : "s"} shown above.`
+            : "No registrations matched your current search or filters."}
+        </Card>
+      )}
 
       <LoadMoreControls
         totalItems={filtered.length}

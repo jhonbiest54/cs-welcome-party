@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
 import { normalizePakPhone } from "@/lib/validation/upload";
+import { detectAccountDuplicate } from "@/lib/validation/staff-duplicates";
 import { recordStaffPasswordSnapshot } from "@/lib/security/staff-credential-vault";
 
 const staffActionSchema = z.discriminatedUnion("action", [
@@ -86,42 +87,73 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Immediate strict duplicate check across existing profiles & allowlist (Zaid Ali CR exception applies)
+    const [{ data: existingProfiles }, { data: existingAllowlist }] =
+      await Promise.all([
+        admin
+          .from("staff_profiles")
+          .select(
+            "user_id, email, full_name, role, phone, assigned_program, assigned_semester, assigned_section, onboarding_status"
+          ),
+        admin
+          .from("staff_allowlist")
+          .select(
+            "id, email, full_name, role, assigned_program, assigned_semester, assigned_section, active"
+          ),
+      ]);
+
+    const duplicateError = detectAccountDuplicate(
+      {
+        email: data.email,
+        fullName: data.fullName,
+        role: data.role,
+        phone: cleanPhone,
+        assignedProgram: data.assignedProgram,
+        assignedSemester: data.assignedSemester,
+        assignedSection: data.assignedSection,
+      },
+      existingProfiles ?? [],
+      existingAllowlist ?? []
+    );
+
+    if (duplicateError) {
+      return NextResponse.json({ error: duplicateError }, { status: 409 });
+    }
+
     const { data: row, error } = await admin
       .from("staff_allowlist")
-      .upsert(
-        {
-          email: data.email,
-          full_name: data.fullName,
-          role: data.role,
-          assigned_program: data.assignedProgram,
-          assigned_semester: data.assignedSemester,
-          assigned_section: data.assignedSection,
-          active: true,
-          added_by: auth.userId,
-        },
-        { onConflict: "email" }
-      )
+      .insert({
+        email: data.email,
+        full_name: data.fullName,
+        role: data.role,
+        assigned_program: data.assignedProgram,
+        assigned_semester: data.assignedSemester,
+        assigned_section: data.assignedSection,
+        active: true,
+        added_by: auth.userId,
+      })
       .select("*")
       .single();
 
     if (error || !row) {
+      if (error?.code === "23505") {
+        return NextResponse.json(
+          {
+            error:
+              "Duplicate CR/GR account or section assignment rejected. Only Zaid Ali (CR) may hold an exception.",
+          },
+          { status: 409 }
+        );
+      }
       return NextResponse.json(
         { error: "Could not save allowlist entry." },
         { status: 500 }
       );
     }
 
-    // Create or update the CR's active auth account + staff_profiles immediately
-    const { data: existingProf } = await admin
-      .from("staff_profiles")
-      .select("user_id")
-      .eq("email", data.email)
-      .maybeSingle();
-
-    let targetUserId = existingProf?.user_id ?? null;
-
-    if (targetUserId) {
-      await admin.auth.admin.updateUserById(targetUserId, {
+    const { data: created, error: createErr } =
+      await admin.auth.admin.createUser({
+        email: data.email,
         password: data.password,
         email_confirm: true,
         user_metadata: {
@@ -129,45 +161,47 @@ export async function POST(request: NextRequest) {
           onboarding_seen: false,
         },
       });
-    } else {
-      const { data: created, error: createErr } =
-        await admin.auth.admin.createUser({
-          email: data.email,
-          password: data.password,
-          email_confirm: true,
-          user_metadata: {
-            must_change_password: false,
-            onboarding_seen: false,
-          },
-        });
-      if (createErr || !created.user) {
-        return NextResponse.json(
-          { error: createErr?.message ?? "Could not create CR/GR login account." },
-          { status: 400 }
-        );
-      }
-      targetUserId = created.user.id;
+    if (createErr || !created.user) {
+      await admin.from("staff_allowlist").delete().eq("id", row.id);
+      const isEmailDup = createErr?.message?.toLowerCase().includes("already");
+      return NextResponse.json(
+        {
+          error: isEmailDup
+            ? `Duplicate account blocked: email "${data.email}" is already registered.`
+            : createErr?.message ?? "Could not create CR/GR login account.",
+        },
+        { status: isEmailDup ? 409 : 400 }
+      );
     }
+    const targetUserId = created.user.id;
 
-    const { error: profErr } = await admin.from("staff_profiles").upsert(
-      {
-        user_id: targetUserId,
-        email: data.email,
-        phone: cleanPhone,
-        full_name: data.fullName,
-        role: data.role,
-        assigned_program: data.assignedProgram,
-        assigned_semester: data.assignedSemester,
-        assigned_section: data.assignedSection,
-        onboarding_status: "active",
-        active: true,
-      },
-      { onConflict: "user_id" }
-    );
+    const { error: profErr } = await admin.from("staff_profiles").insert({
+      user_id: targetUserId,
+      email: data.email,
+      phone: cleanPhone,
+      full_name: data.fullName,
+      role: data.role,
+      assigned_program: data.assignedProgram,
+      assigned_semester: data.assignedSemester,
+      assigned_section: data.assignedSection,
+      onboarding_status: "active",
+      active: true,
+    });
 
     if (profErr) {
+      await admin.auth.admin.deleteUser(targetUserId).catch(() => null);
+      await admin.from("staff_allowlist").delete().eq("id", row.id);
+      if (profErr.code === "23505") {
+        return NextResponse.json(
+          {
+            error:
+              "Duplicate CR/GR account rejected. Each CR/GR can only hold one account (except Zaid Ali CR).",
+          },
+          { status: 409 }
+        );
+      }
       return NextResponse.json(
-        { error: "Allowlist saved, but failed to activate CR/GR profile." },
+        { error: "Failed to activate CR/GR profile." },
         { status: 500 }
       );
     }
@@ -181,6 +215,7 @@ export async function POST(request: NextRequest) {
       meta: { email: data.email, role: data.role, userId: targetUserId },
     });
     revalidatePath("/admin/staff");
+    revalidatePath("/admin/registrations");
     return NextResponse.json({ ok: true, allowlist: row, userId: targetUserId });
   }
 
@@ -280,15 +315,52 @@ export async function POST(request: NextRequest) {
   }
 
   if (data.action === "create_staff") {
+    const [{ data: existingProfiles }, { data: existingAllowlist }] =
+      await Promise.all([
+        admin
+          .from("staff_profiles")
+          .select("user_id, email, full_name, role, onboarding_status"),
+        admin.from("staff_allowlist").select("id, email, full_name, role, active"),
+      ]);
+
+    const duplicateError = detectAccountDuplicate(
+      {
+        email: data.email,
+        fullName: data.fullName,
+        role: data.role,
+      },
+      existingProfiles ?? [],
+      existingAllowlist ?? []
+    );
+
+    if (duplicateError) {
+      return NextResponse.json({ error: duplicateError }, { status: 409 });
+    }
+
+    const assignedAt = new Date();
+    const assignedAtMs = assignedAt.getTime();
+
     const { data: created, error: authErr } = await admin.auth.admin.createUser({
       email: data.email,
       password: data.password,
       email_confirm: true,
+      user_metadata:
+        data.role === "admin"
+          ? {
+              notifications_since_ms: assignedAtMs,
+              notifications_last_read_at: assignedAtMs,
+            }
+          : undefined,
     });
     if (authErr || !created.user) {
+      const isEmailDup = authErr?.message?.toLowerCase().includes("already");
       return NextResponse.json(
-        { error: authErr?.message ?? "Failed to create auth account." },
-        { status: 400 }
+        {
+          error: isEmailDup
+            ? `Duplicate account blocked: email "${data.email}" is already registered.`
+            : authErr?.message ?? "Failed to create auth account.",
+        },
+        { status: isEmailDup ? 409 : 400 }
       );
     }
 
@@ -299,6 +371,7 @@ export async function POST(request: NextRequest) {
       role: data.role,
       onboarding_status: "active",
       active: true,
+      created_at: assignedAt.toISOString(),
     });
 
     if (profErr) {
@@ -321,6 +394,7 @@ export async function POST(request: NextRequest) {
       targetId: created.user.id,
       meta: { email: data.email, role: data.role },
     });
+    revalidatePath("/admin/staff");
     return NextResponse.json({ ok: true, userId: created.user.id });
   }
 

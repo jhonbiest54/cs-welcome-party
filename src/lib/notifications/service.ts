@@ -231,6 +231,8 @@ export async function getNotificationsFeedForUser(params: {
   userId: string;
   role: StaffRole;
   lastReadAtMs?: number;
+  notificationsSinceMs?: number;
+  profileCreatedAtMs?: number;
 }): Promise<{
   items: AppNotificationItem[];
   unreadCount: number;
@@ -241,7 +243,14 @@ export async function getNotificationsFeedForUser(params: {
   const lastReadMs = params.lastReadAtMs ?? 0;
 
   if (isAdmin) {
-    const { data: logs } = await admin
+    // Isolate non-super admin inboxes so newly created admins only receive notifications
+    // generated at or after their account creation/assignment timestamp.
+    const adminSinceMs =
+      params.role === "admin"
+        ? Math.max(params.notificationsSinceMs ?? 0, params.profileCreatedAtMs ?? 0)
+        : 0;
+
+    let logsQuery = admin
       .from("audit_log")
       .select("id, at, action, target_id, staff_id, meta")
       .in("action", [
@@ -254,14 +263,30 @@ export async function getNotificationsFeedForUser(params: {
       .order("at", { ascending: false })
       .limit(50);
 
-    const announcements = await listActiveAnnouncements(params.userId);
+    if (adminSinceMs > 0) {
+      logsQuery = logsQuery.gte("at", new Date(adminSinceMs).toISOString());
+    }
+
+    const [{ data: logs }, allAnnouncements] = await Promise.all([
+      logsQuery,
+      listActiveAnnouncements(params.userId),
+    ]);
+
+    const announcements =
+      adminSinceMs > 0
+        ? allAnnouncements.filter(
+            (a) => new Date(a.createdAt).getTime() >= adminSinceMs
+          )
+        : allAnnouncements;
     const activeAnnMap = new Map(announcements.map((a) => [a.id, a]));
 
     const items: AppNotificationItem[] = [];
     const seenTransferTargets = new Set<string>();
     for (const row of logs ?? []) {
+      const rowAtMs = new Date(row.at).getTime();
+      if (adminSinceMs > 0 && rowAtMs < adminSinceMs) continue;
       const meta = (row.meta as Record<string, unknown> | null) ?? {};
-      const read = new Date(row.at).getTime() <= lastReadMs;
+      const read = rowAtMs <= lastReadMs;
       if (row.action === "CR_TRANSFER_SUBMITTED") {
         if (row.target_id) {
           if (seenTransferTargets.has(row.target_id)) continue;

@@ -45,11 +45,21 @@ export async function GET() {
     typeof meta.notifications_last_read_at === "number"
       ? meta.notifications_last_read_at
       : 0;
+  const notificationsSinceMs =
+    typeof meta.notifications_since_ms === "number"
+      ? meta.notifications_since_ms
+      : undefined;
+  const parsedProfileCreatedMs = Date.parse(session.profile.created_at);
+  const profileCreatedAtMs = Number.isFinite(parsedProfileCreatedMs)
+    ? parsedProfileCreatedMs
+    : undefined;
 
   const feed = await getNotificationsFeedForUser({
     userId: session.userId,
     role: session.profile.role,
     lastReadAtMs,
+    notificationsSinceMs,
+    profileCreatedAtMs,
   });
 
   return NextResponse.json({

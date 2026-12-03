@@ -4,6 +4,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { enforceRateLimit, hashClientIp } from "@/lib/redis/ratelimit";
 import { normalizePakPhone } from "@/lib/validation/upload";
+import { detectAccountDuplicate } from "@/lib/validation/staff-duplicates";
 import { getCrApplicationsOpen } from "@/lib/settings/app-toggles";
 
 const applySchema = z
@@ -101,38 +102,37 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Check existing profile by email or phone before creating auth user
-    const { data: existingEmail } = await admin
-      .from("staff_profiles")
-      .select("user_id")
-      .eq("email", normalizedEmail)
-      .maybeSingle();
+    // Strict duplicate prevention across email, phone, person+role & class section (Zaid Ali CR exception applies)
+    const [{ data: existingProfiles }, { data: existingAllowlist }] =
+      await Promise.all([
+        admin
+          .from("staff_profiles")
+          .select(
+            "user_id, email, full_name, role, phone, assigned_program, assigned_semester, assigned_section, onboarding_status"
+          ),
+        admin
+          .from("staff_allowlist")
+          .select(
+            "id, email, full_name, role, assigned_program, assigned_semester, assigned_section, active"
+          ),
+      ]);
 
-    if (existingEmail) {
-      return NextResponse.json(
-        {
-          error:
-            "An account with this email already exists. Please sign in to view your waiting list or approval status.",
-        },
-        { status: 409 }
-      );
-    }
+    const duplicateError = detectAccountDuplicate(
+      {
+        email: normalizedEmail,
+        fullName: parsed.data.fullName,
+        role: parsed.data.role,
+        phone: normalizedPhone,
+        assignedProgram: parsed.data.program,
+        assignedSemester: parsed.data.semester,
+        assignedSection: parsed.data.section,
+      },
+      existingProfiles ?? [],
+      existingAllowlist ?? []
+    );
 
-    const { data: existingPhone } = await admin
-      .from("staff_profiles")
-      .select("user_id")
-      .eq("phone", normalizedPhone)
-      .neq("onboarding_status", "rejected")
-      .maybeSingle();
-
-    if (existingPhone) {
-      return NextResponse.json(
-        {
-          error:
-            "An application with this mobile number is already registered. Sign in with your email to check status.",
-        },
-        { status: 409 }
-      );
+    if (duplicateError) {
+      return NextResponse.json({ error: duplicateError }, { status: 409 });
     }
 
     // Create auth user via service_role (bypasses built-in email confirmation rate limits)

@@ -1,13 +1,15 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
+  AlertCircle,
   CheckCircle2,
   Copy,
   Eye,
   EyeOff,
   KeyRound,
+  ShieldCheck,
   Trash2,
   UserCheck,
   UserPlus,
@@ -15,6 +17,10 @@ import {
 } from "lucide-react";
 import { Button, Card, Input, LoadMoreControls, Modal, Select, useToast } from "@/components/ui";
 import { copyToClipboard } from "@/components/ui/motion-kit";
+import {
+  detectAccountDuplicate,
+  isZaidAliCrException,
+} from "@/lib/validation/staff-duplicates";
 import type { Database } from "@/types/database";
 
 type StaffProfileRow = Database["public"]["Tables"]["staff_profiles"]["Row"];
@@ -93,6 +99,62 @@ export function StaffManagerClient({
     (s) => s.role !== "cr" && s.role !== "gr"
   );
 
+  // Immediate live duplicate checks on both account creation forms
+  const staffDuplicateError = useMemo(() => {
+    if (!newName.trim() && !newEmail.trim()) return null;
+    return detectAccountDuplicate(
+      {
+        email: newEmail,
+        fullName: newName,
+        role: newRole,
+      },
+      staffList,
+      allowlist
+    );
+  }, [newEmail, newName, newRole, staffList, allowlist]);
+
+  const allowlistDuplicateError = useMemo(() => {
+    if (!alName.trim() && !alEmail.trim() && !alPhone.trim()) {
+      return detectAccountDuplicate(
+        {
+          email: "",
+          fullName: "",
+          role: alRole,
+          assignedProgram: alProgram,
+          assignedSemester: Number(alSemester),
+          assignedSection: alSection,
+        },
+        staffList,
+        allowlist
+      );
+    }
+    return detectAccountDuplicate(
+      {
+        email: alEmail,
+        fullName: alName,
+        role: alRole,
+        phone: alPhone,
+        assignedProgram: alProgram,
+        assignedSemester: Number(alSemester),
+        assignedSection: alSection,
+      },
+      staffList,
+      allowlist
+    );
+  }, [
+    alEmail,
+    alName,
+    alRole,
+    alPhone,
+    alProgram,
+    alSemester,
+    alSection,
+    staffList,
+    allowlist,
+  ]);
+
+  const isAllowZaidException = isZaidAliCrException(alName, alRole);
+
   async function postStaff(
     payload: Record<string, unknown>,
     successMsg: string,
@@ -122,6 +184,10 @@ export function StaffManagerClient({
 
   async function handleCreateStaff(e: FormEvent) {
     e.preventDefault();
+    if (staffDuplicateError) {
+      pushToast(staffDuplicateError, "error");
+      return;
+    }
     setCreating(true);
     try {
       const res = await postStaff(
@@ -149,6 +215,10 @@ export function StaffManagerClient({
 
   async function handleAddAllowlist(e: FormEvent) {
     e.preventDefault();
+    if (allowlistDuplicateError) {
+      pushToast(allowlistDuplicateError, "error");
+      return;
+    }
     setAddingAllow(true);
     try {
       const res = await postStaff(
@@ -587,12 +657,22 @@ export function StaffManagerClient({
                 <option value="admin">Admin</option>
               </Select>
             </div>
+            {staffDuplicateError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800"
+              >
+                <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{staffDuplicateError}</span>
+              </div>
+            )}
             <Button
               type="submit"
               variant="primary"
               size="md"
               className="w-full"
               loading={creating}
+              disabled={Boolean(staffDuplicateError)}
             >
               Create Account
             </Button>
@@ -813,12 +893,30 @@ export function StaffManagerClient({
                 <option value="C">C</option>
               </Select>
             </div>
+            {isAllowZaidException && !allowlistDuplicateError && (
+              <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
+                <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>
+                  Zaid Ali (CR) exception active — multiple CR accounts/section capacity permitted (login email must still be unique).
+                </span>
+              </div>
+            )}
+            {allowlistDuplicateError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800"
+              >
+                <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{allowlistDuplicateError}</span>
+              </div>
+            )}
             <Button
               type="submit"
               variant="secondary"
               size="md"
               className="w-full"
               loading={addingAllow}
+              disabled={Boolean(allowlistDuplicateError)}
             >
               Add {alRole.toUpperCase()} to Allowlist
             </Button>
