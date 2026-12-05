@@ -15,6 +15,8 @@ import type {
   ScopedAiSnapshot,
 } from "@/lib/ai/types";
 
+export const maxDuration = 30;
+
 const MAX_CHAT_BODY_BYTES = 64 * 1024;
 
 const chatHistoryItemSchema = z.object({
@@ -232,6 +234,8 @@ export async function POST(request: NextRequest) {
         messages,
         maxOutputTokens: 900,
         temperature: 0.2,
+        timeoutMs: 3200,
+        providerOrder: ["groq", "openrouter", "gemini"],
       });
       replyText = result.text.trim();
       usedProvider = result.provider;

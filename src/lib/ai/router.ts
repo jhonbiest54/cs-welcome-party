@@ -75,8 +75,8 @@ export const DEFAULT_AI_COOLDOWNS_MS: AiCooldownConfig = {
   transient: 30_000,
 };
 
-export const DEFAULT_TEXT_TIMEOUT_MS = 12_000;
-export const DEFAULT_VISION_TIMEOUT_MS = 25_000;
+export const DEFAULT_TEXT_TIMEOUT_MS = 4_000;
+export const DEFAULT_VISION_TIMEOUT_MS = 20_000;
 
 const BLOCKED_FINISH_REASONS = new Set([
   "SAFETY",
@@ -177,6 +177,8 @@ function buildGeminiPayload(req: AiCompletionRequest, useJsonMode: boolean) {
   };
   if (useJsonMode) {
     generationConfig.responseMimeType = "application/json";
+  } else if (!req.image) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
   }
 
   return {
@@ -471,41 +473,56 @@ export function createAiRouter(deps: AiRouterDeps = {}) {
           : DEFAULT_TEXT_TIMEOUT_MS;
 
     const candidates: ProviderCandidate[] = [];
+    const order =
+      req.providerOrder && req.providerOrder.length > 0
+        ? req.providerOrder
+        : (["gemini", "openrouter", "groq"] as const);
 
-    if (geminiKeys.length > 0) {
-      const start = geminiCursor % geminiKeys.length;
-      for (let offset = 0; offset < geminiKeys.length; offset++) {
-        const idx = (start + offset) % geminiKeys.length;
-        candidates.push({
-          provider: "gemini",
-          keyId: `gemini:${idx}`,
-          apiKey: geminiKeys[idx],
-          model: models.gemini,
-        });
+    for (const provider of order) {
+      if (provider === "gemini" && geminiKeys.length > 0) {
+        const start = geminiCursor % geminiKeys.length;
+        for (let offset = 0; offset < geminiKeys.length; offset++) {
+          const idx = (start + offset) % geminiKeys.length;
+          candidates.push({
+            provider: "gemini",
+            keyId: `gemini:${idx}`,
+            apiKey: geminiKeys[idx],
+            model: models.gemini,
+          });
+        }
+      } else if (provider === "openrouter") {
+        for (let idx = 0; idx < openrouterKeys.length; idx++) {
+          candidates.push({
+            provider: "openrouter",
+            keyId: `openrouter:${idx}`,
+            apiKey: openrouterKeys[idx],
+            model: models.openrouter,
+          });
+        }
+      } else if (provider === "groq") {
+        for (let idx = 0; idx < groqKeys.length; idx++) {
+          candidates.push({
+            provider: "groq",
+            keyId: `groq:${idx}`,
+            apiKey: groqKeys[idx],
+            model: models.groq,
+          });
+        }
       }
     }
 
-    for (let idx = 0; idx < openrouterKeys.length; idx++) {
-      candidates.push({
-        provider: "openrouter",
-        keyId: `openrouter:${idx}`,
-        apiKey: openrouterKeys[idx],
-        model: models.openrouter,
-      });
-    }
-
-    for (let idx = 0; idx < groqKeys.length; idx++) {
-      candidates.push({
-        provider: "groq",
-        keyId: `groq:${idx}`,
-        apiKey: groqKeys[idx],
-        model: models.groq,
-      });
-    }
-
     let attempts = 0;
+    const providerFailures: Record<AiProviderName, number> = {
+      gemini: 0,
+      openrouter: 0,
+      groq: 0,
+    };
 
     for (const candidate of candidates) {
+      if (providerFailures[candidate.provider] >= 2) {
+        continue;
+      }
+
       const now = nowFn();
       if (isInCooldown(candidate.keyId, now)) {
         continue;
@@ -535,6 +552,7 @@ export function createAiRouter(deps: AiRouterDeps = {}) {
       }
 
       if (outcome.kind === "fail") {
+        providerFailures[candidate.provider] += 1;
         setCooldown(candidate.keyId, outcome.cooldownMs, nowFn());
       }
     }

@@ -64,12 +64,23 @@ const LOCKOUT_DURATION_MS = 5 * 60 * 1000;
 const SNOOZE_IDLE_MS = 10_000;
 
 function renderInlineFormatted(text: string) {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  const parts = text.split(/(\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*|`[^`]+`)/g);
   return parts.map((part, idx) => {
-    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+    if (
+      ((part.startsWith("**") && part.endsWith("**")) ||
+        (part.startsWith("__") && part.endsWith("__"))) &&
+      part.length > 4
+    ) {
       return (
         <strong key={idx} className="font-semibold text-[#181410]">
-          {part.slice(2, -2)}
+          {part.slice(2, -2).replace(/\*/g, "")}
+        </strong>
+      );
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return (
+        <strong key={idx} className="font-semibold text-[#181410]">
+          {part.slice(1, -1).replace(/\*/g, "")}
         </strong>
       );
     }
@@ -83,7 +94,7 @@ function renderInlineFormatted(text: string) {
         </code>
       );
     }
-    return <span key={idx}>{part}</span>;
+    return <span key={idx}>{part.replace(/\*/g, "")}</span>;
   });
 }
 
@@ -95,6 +106,10 @@ function renderFormattedAiContent(content: string) {
         const line = rawLine.trim();
         if (!line) {
           return <div key={idx} className="h-1" />;
+        }
+
+        if (/^[-*_]{3,}$/.test(line)) {
+          return <hr key={idx} className="my-1.5 border-[#efe7dc]" />;
         }
 
         const headingMatch = line.match(/^#{1,6}\s+(.+)$/);

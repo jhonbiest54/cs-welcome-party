@@ -18,6 +18,7 @@ export interface AiCompletionRequest {
   maxOutputTokens?: number;
   temperature?: number;
   timeoutMs?: number;
+  providerOrder?: AiProviderName[];
 }
 
 export interface AiCompletionResult {
