@@ -21,8 +21,8 @@ function buildCrOfflineReply(
     : `Here is the latest update for your **CR** desk (**${classLabel}**):`;
 
   const passesNote = snapshot.event.crPassesEnabled
-    ? "The **Passes** tab is currently **OPEN** — once a student's payment is approved, you can download their QR pass from the **Passes** tab or `/cr/status`."
-    : "Please note that the **Passes tab is currently OFF by the Admin** and will be opened once **registrations are completed**. Until then, you can check who is approved or pending on `/cr/status`.";
+    ? "The **Passes tab** is currently **OPEN** — once a student's payment is approved, you can download their QR pass from the **Passes tab** or the **Check Status** page."
+    : "Please note that the **Passes tab is currently OFF by the Admin** and will be opened once **registrations are completed**. Until then, you can check who is approved or pending on the **Check Status** page.";
 
   const lines: string[] = [greeting, ""];
 
@@ -33,7 +33,7 @@ function buildCrOfflineReply(
     lines.push(
       `- Approved students in your class: **${snapshot.summary.paidVerifiedCount}** of **${snapshot.summary.totalStudents}**`
     );
-    lines.push("- Use **Check Registration Status** (`/cr/status`) to view individual student approval statuses.");
+    lines.push("- Open the **Check Status** page to view individual student approval statuses.");
     if (snapshot.summary.pendingUnpaidCount > 0) {
       lines.push(
         `- You still have **${snapshot.summary.pendingUnpaidCount}** pending student(s) and **${formatPkr(snapshot.summary.remainingDuePkr)}** remaining due.`

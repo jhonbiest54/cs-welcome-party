@@ -221,11 +221,14 @@ export async function setAiBotNudgesEnabled(
   staffId: string
 ): Promise<boolean> {
   const supabase = createSupabaseAdminClient();
-  await supabase.from("audit_log").insert({
+  const { error } = await supabase.from("audit_log").insert({
     staff_id: staffId,
     action: "AI_BOT_NUDGE_SETTING",
-    target_id: "ai-bot-nudges",
+    target_id: null,
     meta: { enabled },
   });
+  if (error) {
+    throw new Error(`Failed to persist nudge setting: ${error.message}`);
+  }
   return enabled;
 }

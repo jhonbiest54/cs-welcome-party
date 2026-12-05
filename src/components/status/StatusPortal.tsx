@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Turnstile } from "@marsidev/react-turnstile";
 import {
@@ -9,11 +9,9 @@ import {
   CheckCircle2,
   Clock,
   HelpCircle,
-  Megaphone,
   MessageSquarePlus,
   Phone,
   RefreshCw,
-  Rocket,
   Search,
   Send,
   ShieldCheck,
@@ -118,24 +116,7 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
   const [recoverError, setRecoverError] = useState<string | null>(null);
   const [recoveredId, setRecoveredId] = useState<string | null>(null);
 
-  // Student campaign, announcements & feedback state
-  const [campaign, setCampaign] = useState<{
-    active: boolean;
-    headline: string;
-    message: string;
-    deadlineText: string;
-    targetLabel: string;
-    ctaLabel: string;
-  } | null>(null);
-  const [studentNotices, setStudentNotices] = useState<
-    Array<{
-      id: string;
-      title: string;
-      message: string;
-      priority: "normal" | "urgent";
-      createdAt: string;
-    }>
-  >([]);
+  // Student feedback state
   const [fbName, setFbName] = useState("");
   const [fbRegId, setFbRegId] = useState("");
   const [fbCategory, setFbCategory] = useState<
@@ -144,31 +125,6 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
   const [fbMessage, setFbMessage] = useState("");
   const [fbSubmitting, setFbSubmitting] = useState(false);
   const [fbDone, setFbDone] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/student-portal", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then(
-        (
-          data: {
-            ok?: boolean;
-            campaign?: typeof campaign;
-            announcements?: typeof studentNotices;
-          } | null
-        ) => {
-          if (cancelled || !data?.ok) return;
-          if (data.campaign?.active) setCampaign(data.campaign);
-          if (Array.isArray(data.announcements)) {
-            setStudentNotices(data.announcements);
-          }
-        }
-      )
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   async function handleFeedbackSubmit(e: FormEvent) {
     e.preventDefault();
@@ -356,62 +312,6 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
             Home
           </Link>
         </div>
-
-        {/* Active Registration Campaign Banner */}
-        {campaign?.active && (
-          <Card className="p-4 sm:p-5 border-2 border-orange-300 bg-gradient-to-r from-[#fff7ed] via-white to-[#faf8f5] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full bg-orange-600 text-white px-2.5 py-0.5 text-[10.5px] font-extrabold uppercase">
-                  <Rocket className="w-3 h-3" />
-                  {campaign.deadlineText}
-                </span>
-                <span className="text-xs font-semibold text-orange-800">
-                  {campaign.targetLabel}
-                </span>
-              </div>
-              <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
-                {campaign.headline}
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                {campaign.message}
-              </p>
-            </div>
-            <Link
-              href="/register"
-              className="min-h-[42px] inline-flex items-center justify-center rounded-xl bg-orange-600 hover:bg-orange-500 px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-xs shrink-0"
-            >
-              {campaign.ctaLabel}
-            </Link>
-          </Card>
-        )}
-
-        {/* Active Student Announcements */}
-        {studentNotices.length > 0 && (
-          <Card className="p-4 sm:p-5 space-y-2.5">
-            <p className="text-xs font-bold uppercase tracking-wider text-orange-700 flex items-center gap-1.5">
-              <Megaphone className="w-3.5 h-3.5" />
-              <span>Latest Student Announcements</span>
-            </p>
-            <div className="space-y-2">
-              {studentNotices.slice(0, 3).map((n) => (
-                <div
-                  key={n.id}
-                  className={`rounded-xl border p-3 text-xs sm:text-sm space-y-0.5 ${
-                    n.priority === "urgent"
-                      ? "border-rose-200 bg-rose-50/70"
-                      : "border-[#ede4d8] bg-[#faf8f5]"
-                  }`}
-                >
-                  <p className="font-bold text-slate-900">{n.title}</p>
-                  <p className="text-slate-700 whitespace-pre-wrap break-words">
-                    {n.message}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </Card>
-        )}
 
         {/* Page Header + Lookup Card */}
         <Card className="p-5 sm:p-7 space-y-5">

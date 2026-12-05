@@ -175,12 +175,16 @@ export async function updateRegistrationCampaign(
   input: Omit<RegistrationCampaignState, "updatedAt">
 ): Promise<RegistrationCampaignState> {
   const now = new Date().toISOString();
-  await writeAuditLog({
-    staffId,
+  const admin = createSupabaseAdminClient();
+  const { error } = await admin.from("audit_log").insert({
+    staff_id: staffId,
     action: "REGISTRATION_CAMPAIGN_UPDATED",
-    targetId: "registration-campaign",
+    target_id: null,
     meta: { ...input },
   });
+  if (error) {
+    throw new Error(`Failed to save campaign: ${error.message}`);
+  }
   return { ...input, updatedAt: now };
 }
 
