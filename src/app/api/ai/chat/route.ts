@@ -25,7 +25,7 @@ const chatHistoryItemSchema = z.object({
     .string()
     .trim()
     .min(1, "History message cannot be empty.")
-    .max(1200, "History message must be 1,200 characters or fewer."),
+    .max(3500, "History message must be 3,500 characters or fewer."),
 });
 
 const chatRequestSchema = z.object({

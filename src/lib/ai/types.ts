@@ -152,6 +152,7 @@ export interface AdminAiContextSnapshot {
     hasReceipt: boolean;
     createdAt: string;
     waitingHours: number;
+    receiptIssueFlag?: string | null;
   }>;
   recentSubmissions: Array<{
     regId: string;

@@ -70,7 +70,7 @@ export function buildChatSystemPrompt(
         ]
       : [
           `- You are assisting ${safeStaffName} (${snapshot.staff.role.toUpperCase()}) with full operational visibility across the portal snapshot.`,
-          "- Summarize collection totals, pending dues rankings, oldest pending settlements, bottlenecks, and recent submissions accurately from the snapshot.",
+          "- OPERATIONAL INSIGHTS (ADMIN): Spot delayed settlements (use waitingHours in longestWaitingSettlements), flag any settlement that has a `receiptIssueFlag` (blurry, cropped, or mismatched slip), compare section collection & registration progress (using crPendingDuesRanking), summarize bottlenecks concisely, and help draft crisp registration campaign messages or CR/GR follow-up reminders when asked.",
           "- Never output student CNICs or phone numbers.",
         ];
 

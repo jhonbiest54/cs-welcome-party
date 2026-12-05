@@ -53,6 +53,15 @@ export async function POST(request: NextRequest) {
       : "Direct Notice from Admin";
   const senderName = stripRoleFromName(auth.profile.full_name, "Administration");
 
+  const { count: existingCount } = await admin
+    .from("audit_log")
+    .select("id", { count: "exact", head: true })
+    .eq("action", "CR_DIRECT_MESSAGE")
+    .eq("target_id", targetProfile.user_id);
+
+  const messageNumber = (existingCount ?? 0) + 1;
+  const sentAt = new Date().toISOString();
+
   await writeAuditLog({
     staffId: auth.userId,
     action: "CR_DIRECT_MESSAGE",
@@ -62,6 +71,7 @@ export async function POST(request: NextRequest) {
       targetName: targetProfile.full_name,
       targetRole: targetProfile.role,
       senderName,
+      messageNumber,
       title: finalTitle,
       message: parsed.data.message,
       priority: parsed.data.priority,
@@ -72,5 +82,13 @@ export async function POST(request: NextRequest) {
     ok: true,
     sentTo: targetProfile.full_name,
     role: targetProfile.role,
+    sentMessage: {
+      messageNumber,
+      title: finalTitle,
+      message: parsed.data.message,
+      priority: parsed.data.priority,
+      senderName,
+      at: sentAt,
+    },
   });
 }

@@ -401,7 +401,7 @@ async function buildAdminContext(
       .order("created_at", { ascending: false }),
     supabase
       .from("cr_transfers")
-      .select("id, cr_staff_id, amount, transfer_method, trx_id, receipt_path, status, created_at")
+      .select("id, cr_staff_id, amount, transfer_method, trx_id, receipt_path, notes, status, created_at")
       .order("created_at", { ascending: false }),
     supabase.from("cash_handovers").select("amount"),
     supabase
@@ -527,6 +527,8 @@ async function buildAdminContext(
       const waitingHours = Number.isFinite(createdMs)
         ? Math.max(0, Math.round(((nowMs - createdMs) / 3_600_000) * 10) / 10)
         : 0;
+      const issueMatch = t.notes?.match(/\[Slip Issue:\s*([^\]]+)\]/i);
+      const receiptIssueFlag = issueMatch?.[1]?.trim() || null;
       return {
         transferId: t.id,
         crName: staffNameMap.get(t.cr_staff_id) ?? t.cr_staff_id,
@@ -536,6 +538,7 @@ async function buildAdminContext(
         hasReceipt: Boolean(t.receipt_path),
         createdAt: t.created_at,
         waitingHours,
+        ...(receiptIssueFlag ? { receiptIssueFlag } : {}),
       };
     });
 

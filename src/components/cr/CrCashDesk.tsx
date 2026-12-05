@@ -365,6 +365,7 @@ function CashDeskInner({
     base64: string;
     mimeType: ReceiptMimeType;
   } | null>(null);
+  const [trReceiptIssueFlag, setTrReceiptIssueFlag] = useState<string | null>(null);
   const [trUploadingReceipt, setTrUploadingReceipt] = useState(false);
   const [trNotes, setTrNotes] = useState("");
   const [trSubmitting, setTrSubmitting] = useState(false);
@@ -985,6 +986,7 @@ function CashDeskInner({
           transferMethod: trMethod,
           trxId: trMethod === "cash" ? null : trTrxId.trim(),
           receiptPath: trMethod === "cash" ? null : trReceiptPath,
+          receiptIssueFlag: trMethod === "cash" ? null : trReceiptIssueFlag,
           notes: trNotes.trim() || null,
           isOwnFee: includesOwnFee,
           selectedRegistrationIds: hasSelectable
@@ -1040,6 +1042,7 @@ function CashDeskInner({
       setTrTrxId("");
       setTrReceiptPath(null);
       setTrReceiptImageData(null);
+      setTrReceiptIssueFlag(null);
       setTrNotes("");
       if (includesOwnFee) {
         setOwnFeeStatus("pending_verification");
@@ -1991,6 +1994,7 @@ function CashDeskInner({
                             onClick={() => {
                               setTrReceiptPath(null);
                               setTrReceiptImageData(null);
+                              setTrReceiptIssueFlag(null);
                             }}
                             className="text-[11px] font-semibold text-slate-500 hover:text-rose-700 underline cursor-pointer"
                           >
@@ -2016,6 +2020,11 @@ function CashDeskInner({
                           claimedTrxId={trTrxId}
                           transferMethod={trMethod}
                           autoScan={true}
+                          onQualityResult={(report) =>
+                            setTrReceiptIssueFlag(
+                              report.hasIssue ? report.issueSummary : null
+                            )
+                          }
                         />
                       )}
                     </div>

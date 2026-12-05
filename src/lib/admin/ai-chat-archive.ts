@@ -194,3 +194,38 @@ export async function getRecurringQuestionPatterns(
     return [];
   }
 }
+
+export async function getAiBotNudgesEnabled(): Promise<boolean> {
+  try {
+    const supabase = createSupabaseAdminClient();
+    const { data } = await supabase
+      .from("audit_log")
+      .select("meta")
+      .eq("action", "AI_BOT_NUDGE_SETTING")
+      .order("at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const meta = (data?.meta as Record<string, unknown> | null) ?? null;
+    if (meta && typeof meta.enabled === "boolean") {
+      return meta.enabled;
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export async function setAiBotNudgesEnabled(
+  enabled: boolean,
+  staffId: string
+): Promise<boolean> {
+  const supabase = createSupabaseAdminClient();
+  await supabase.from("audit_log").insert({
+    staff_id: staffId,
+    action: "AI_BOT_NUDGE_SETTING",
+    target_id: "ai-bot-nudges",
+    meta: { enabled },
+  });
+  return enabled;
+}

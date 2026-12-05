@@ -9,9 +9,12 @@ import {
   Bell,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   FileCheck2,
   Loader2,
   MessageSquare,
+  Search,
   Send,
   Upload,
   XCircle,
@@ -24,6 +27,16 @@ import { compressImageClient } from "@/lib/client/compress-image";
 import { parseTransferNotes } from "@/lib/format/transfer-notes";
 import { compareByLatestRequestDesc } from "@/lib/admin/sort-cr-requests";
 import { formatCooldownRemaining } from "@/lib/notifications/cooldown";
+
+export interface DirectMessageHistoryItem {
+  id: string;
+  messageNumber: number;
+  title: string;
+  message: string;
+  priority: "normal" | "urgent";
+  senderName: string;
+  at: string;
+}
 
 export interface CrCashSummaryItem {
   userId: string;
@@ -44,6 +57,7 @@ export interface CrCashSummaryItem {
     transferMethod: "cash" | "easypaisa" | "bank";
     trxId: string | null;
   }>;
+  sentMessages?: DirectMessageHistoryItem[];
 }
 
 export interface AdminCrTransferItem {
@@ -67,6 +81,12 @@ export interface AdminCrTransferItem {
     cnic: string | null;
     amount: number;
   }>;
+}
+
+function extractSlipIssueFlag(notes: string | null | undefined): string | null {
+  if (!notes) return null;
+  const match = notes.match(/\[Slip Issue:\s*([^\]]+)\]/i);
+  return match?.[1]?.trim() || null;
 }
 
 function formatPktDateTime(iso: string): string {
@@ -203,6 +223,9 @@ export function CashHandoverClient({
   const [dmMessage, setDmMessage] = useState("");
   const [dmPriority, setDmPriority] = useState<"normal" | "urgent">("normal");
   const [dmSending, setDmSending] = useState(false);
+  const [cardSearch, setCardSearch] = useState("");
+  const [expandedDmCards, setExpandedDmCards] = useState<Record<string, boolean>>({});
+  const [extraDmByCr, setExtraDmByCr] = useState<Record<string, DirectMessageHistoryItem[]>>({});
 
   function openDirectMessageModal(target: CrCashSummaryItem) {
     setDmTarget(target);
@@ -242,6 +265,14 @@ export function CashHandoverClient({
       const json = (await res.json().catch(() => null)) as {
         ok?: boolean;
         error?: string;
+        sentMessage?: {
+          messageNumber: number;
+          title: string;
+          message: string;
+          priority: "normal" | "urgent";
+          senderName: string;
+          at: string;
+        };
       } | null;
 
       if (!res.ok || !json?.ok) {
@@ -249,8 +280,20 @@ export function CashHandoverClient({
         return;
       }
 
+      if (json.sentMessage) {
+        const createdItem: DirectMessageHistoryItem = {
+          id: `local-${Date.now()}`,
+          ...json.sentMessage,
+        };
+        setExtraDmByCr((prev) => ({
+          ...prev,
+          [dmTarget.userId]: [createdItem, ...(prev[dmTarget.userId] ?? [])],
+        }));
+        setExpandedDmCards((prev) => ({ ...prev, [dmTarget.userId]: true }));
+      }
+
       pushToast(
-        `Direct message sent privately to ${dmTarget.fullName}.`,
+        `Direct message #${json.sentMessage?.messageNumber ?? ""} sent privately to ${dmTarget.fullName}.`,
         "success"
       );
       setDmTarget(null);
@@ -283,6 +326,25 @@ export function CashHandoverClient({
       ),
     [rows]
   );
+
+  const filteredCardRows = useMemo(() => {
+    const q = cardSearch.trim().toLowerCase();
+    if (!q) return sortedRows;
+    return sortedRows.filter(
+      (r) =>
+        r.fullName.toLowerCase().includes(q) ||
+        r.classLabel.toLowerCase().includes(q) ||
+        r.role.toLowerCase().includes(q) ||
+        r.userId.toLowerCase().includes(q)
+    );
+  }, [sortedRows, cardSearch]);
+
+  function getCardSentMessages(row: CrCashSummaryItem): DirectMessageHistoryItem[] {
+    const extras = extraDmByCr[row.userId] ?? [];
+    const base = row.sentMessages ?? [];
+    const seenNums = new Set(extras.map((m) => m.messageNumber));
+    return [...extras, ...base.filter((m) => !seenNums.has(m.messageNumber))];
+  }
 
   const pendingCount = transfers.filter((t) => t.status === "pending").length;
   const dueRows = rows.filter(
@@ -664,11 +726,17 @@ export function CashHandoverClient({
                   )}
                   {(() => {
                     const parsed = parseTransferNotes(t.notes);
+                    const slipIssue = extractSlipIssueFlag(t.notes);
                     return (
                       <>
+                        {slipIssue && (
+                          <div className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-900">
+                            <span>Slip Issue Flagged: {slipIssue}</span>
+                          </div>
+                        )}
                         {parsed.cleanNote && (
                           <p className="text-slate-600 break-words">
-                            {parsed.cleanNote}
+                            {parsed.cleanNote.replace(/\[Slip Issue:\s*[^\]]+\]/gi, "").trim()}
                           </p>
                         )}
                         {parsed.studentCodes.length > 0 && (
@@ -802,8 +870,27 @@ export function CashHandoverClient({
 
       {/* Per-CR Reconciliation Cards */}
       {activeTab === "cards" && (
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {sortedRows.map((r) => (
+      <div className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="relative flex-1 max-w-md">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            <Input
+              placeholder="Search CR/GR by name, section, program, or ID..."
+              value={cardSearch}
+              onChange={(e) => setCardSearch(e.target.value)}
+              className="pl-10"
+            />
+          </div>
+          <p className="text-xs font-medium text-slate-500">
+            Showing {filteredCardRows.length} of {sortedRows.length} CR/GR accounts · Sorted by latest request
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {filteredCardRows.map((r) => {
+          const sentMessages = getCardSentMessages(r);
+          const dmExpanded = Boolean(expandedDmCards[r.userId]);
+          return (
           <Card
             key={r.userId}
             className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] p-5 space-y-4"
@@ -1020,14 +1107,90 @@ export function CashHandoverClient({
                 </Button>
               )}
             </div>
-          </Card>
-        ))}
 
-        {rows.length === 0 && (
+            {/* Numbered Direct Messages History Inside Card */}
+            <div className="rounded-xl border border-[#ede4d8] bg-[#faf8f5] px-3 py-2 space-y-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setExpandedDmCards((prev) => ({
+                    ...prev,
+                    [r.userId]: !prev[r.userId],
+                  }))
+                }
+                className="w-full flex items-center justify-between gap-2 text-xs font-bold text-slate-700 hover:text-orange-700 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <MessageSquare className="h-3.5 w-3.5 text-orange-600" />
+                  <span>Sent Messages ({sentMessages.length})</span>
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                  <span>{dmExpanded ? "Hide" : "View history"}</span>
+                  {dmExpanded ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </span>
+              </button>
+
+              {dmExpanded && (
+                <div className="space-y-1.5 pt-1 border-t border-[#e7dfd4]">
+                  {sentMessages.length === 0 ? (
+                    <p className="text-[11px] text-slate-500">
+                      No direct messages sent yet. Use the Message button above to send #1.
+                    </p>
+                  ) : (
+                    <>
+                      <p className="text-[10px] text-slate-500">
+                        Stored in Admin Cash Desk &amp; Super Admin Activity Log.
+                      </p>
+                      <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                        {sentMessages.map((dm) => (
+                          <div
+                            key={dm.id}
+                            className="rounded-lg border border-[#e7dfd4] bg-white px-2.5 py-2 text-[11.5px] space-y-0.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-slate-900">
+                                #{dm.messageNumber} · {dm.title}
+                              </span>
+                              <span
+                                className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-bold uppercase ${
+                                  dm.priority === "urgent"
+                                    ? "bg-rose-50 text-rose-700 border border-rose-200"
+                                    : "bg-slate-100 text-slate-600"
+                                }`}
+                              >
+                                {dm.priority}
+                              </span>
+                            </div>
+                            <p className="text-slate-600 break-words leading-snug">
+                              {dm.message}
+                            </p>
+                            <p className="text-[10px] text-slate-400">
+                              By {dm.senderName} · {formatPktDateTime(dm.at)} PKT
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </Card>
+          );
+        })}
+
+        {filteredCardRows.length === 0 && (
           <Card className="p-6 text-sm text-slate-500 md:col-span-2">
-            No CR accounts found yet.
+            {rows.length === 0
+              ? "No CR/GR accounts found yet."
+              : "No CR/GR accounts match your search."}
           </Card>
         )}
+        </div>
       </div>
       )}
 
@@ -1060,10 +1223,18 @@ export function CashHandoverClient({
               )}
               {reviewTransfer?.notes && (() => {
                 const parsed = parseTransferNotes(reviewTransfer.notes);
+                const slipIssue = extractSlipIssueFlag(reviewTransfer.notes);
                 return (
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
+                    {slipIssue && (
+                      <div className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-800">
+                        AI Pre-Check Flagged Slip Issue: {slipIssue}
+                      </div>
+                    )}
                     {parsed.cleanNote && (
-                      <p className="text-slate-600 break-words">{parsed.cleanNote}</p>
+                      <p className="text-slate-600 break-words">
+                        {parsed.cleanNote.replace(/\[Slip Issue:\s*[^\]]+\]/gi, "").trim()}
+                      </p>
                     )}
                     {parsed.studentCodes.length > 0 && (
                       <p className="font-mono-code text-[11px] text-slate-600">

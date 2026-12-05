@@ -23,6 +23,10 @@ export interface ReceiptSlipCheckCardProps {
   claimedTrxId?: string;
   transferMethod?: "easypaisa" | "bank" | "cash";
   autoScan?: boolean;
+  onQualityResult?: (report: {
+    hasIssue: boolean;
+    issueSummary: string | null;
+  }) => void;
 }
 
 function normalizeTrx(raw: string | null | undefined): string {
@@ -38,6 +42,7 @@ export function ReceiptSlipCheckCard({
   claimedTrxId,
   transferMethod,
   autoScan = false,
+  onQualityResult,
 }: ReceiptSlipCheckCardProps) {
   const [scanning, setScanning] = useState(false);
   const [extraction, setExtraction] = useState<AiReceiptExtraction | null>(null);
@@ -194,13 +199,36 @@ export function ReceiptSlipCheckCard({
     return { amountMatch, trxMatch };
   }, [extraction, expectedAmount, claimedTrxId]);
 
+  // Notify parent when extraction or match status reveals a quality/clarity/mismatch issue
+  useEffect(() => {
+    if (!onQualityResult) return;
+    if (!extraction) {
+      onQualityResult({ hasIssue: false, issueSummary: null });
+      return;
+    }
+    const issues: string[] = [];
+    if (extraction.blurryWarning) issues.push("Blurry image");
+    if (extraction.croppedWarning) issues.push("Cropped slip");
+    if (!extraction.qualityOk && !extraction.blurryWarning && !extraction.croppedWarning) {
+      issues.push("Unclear or incomplete slip");
+    }
+    if (effectiveMatches.amountMatch === "mismatch") issues.push("Amount mismatch");
+    if (effectiveMatches.trxMatch === "mismatch") issues.push("TRX ID mismatch");
+
+    onQualityResult({
+      hasIssue: issues.length > 0,
+      issueSummary: issues.length > 0 ? issues.join(", ") : null,
+    });
+  }, [extraction, effectiveMatches, onQualityResult]);
+
   if (!imageBase64 || !mimeType) {
     return null;
   }
 
   const hasWarnings = Boolean(
     extraction &&
-      (extraction.blurryWarning ||
+      (!extraction.qualityOk ||
+        extraction.blurryWarning ||
         extraction.croppedWarning ||
         effectiveMatches.amountMatch === "mismatch" ||
         effectiveMatches.trxMatch === "mismatch")
@@ -216,7 +244,11 @@ export function ReceiptSlipCheckCard({
   return (
     <div
       aria-live="polite"
-      className="rounded-2xl border border-[#e7dfd4] bg-white p-3.5 space-y-2.5 shadow-2xs"
+      className={`rounded-2xl border p-3.5 space-y-2.5 shadow-2xs transition-colors ${
+        hasWarnings
+          ? "border-amber-300 bg-gradient-to-br from-[#fffaf5] to-white"
+          : "border-[#e7dfd4] bg-white"
+      }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -360,6 +392,11 @@ export function ReceiptSlipCheckCard({
           {extraction.summary && (
             <p className="text-[11px] text-slate-600 leading-snug">
               {extraction.summary}
+            </p>
+          )}
+          {hasWarnings && (
+            <p className="text-[10.5px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+              Slip quality issue flagged — you can re-upload a clearer image or submit anyway (this flag will be shown to Admin).
             </p>
           )}
         </div>

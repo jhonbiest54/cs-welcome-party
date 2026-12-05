@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Turnstile } from "@marsidev/react-turnstile";
 import {
@@ -9,13 +9,17 @@ import {
   CheckCircle2,
   Clock,
   HelpCircle,
+  Megaphone,
+  MessageSquarePlus,
   Phone,
   RefreshCw,
+  Rocket,
   Search,
+  Send,
   ShieldCheck,
   XCircle,
 } from "lucide-react";
-import { Button, Card, Input, Modal, ToastProvider, useToast } from "@/components/ui";
+import { Button, Card, Input, Modal, Select, ToastProvider, useToast } from "@/components/ui";
 import { compressImageClient } from "@/lib/client/compress-image";
 import type { PublicStatusPayload } from "@/lib/status/lookup";
 import { ApprovedPassPreview } from "./ApprovedPassPreview";
@@ -113,6 +117,91 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
   const [recoverLoading, setRecoverLoading] = useState(false);
   const [recoverError, setRecoverError] = useState<string | null>(null);
   const [recoveredId, setRecoveredId] = useState<string | null>(null);
+
+  // Student campaign, announcements & feedback state
+  const [campaign, setCampaign] = useState<{
+    active: boolean;
+    headline: string;
+    message: string;
+    deadlineText: string;
+    targetLabel: string;
+    ctaLabel: string;
+  } | null>(null);
+  const [studentNotices, setStudentNotices] = useState<
+    Array<{
+      id: string;
+      title: string;
+      message: string;
+      priority: "normal" | "urgent";
+      createdAt: string;
+    }>
+  >([]);
+  const [fbName, setFbName] = useState("");
+  const [fbRegId, setFbRegId] = useState("");
+  const [fbCategory, setFbCategory] = useState<
+    "registration" | "payment" | "pass" | "general"
+  >("registration");
+  const [fbMessage, setFbMessage] = useState("");
+  const [fbSubmitting, setFbSubmitting] = useState(false);
+  const [fbDone, setFbDone] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/student-portal", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            ok?: boolean;
+            campaign?: typeof campaign;
+            announcements?: typeof studentNotices;
+          } | null
+        ) => {
+          if (cancelled || !data?.ok) return;
+          if (data.campaign?.active) setCampaign(data.campaign);
+          if (Array.isArray(data.announcements)) {
+            setStudentNotices(data.announcements);
+          }
+        }
+      )
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleFeedbackSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!fbName.trim() || fbMessage.trim().length < 8) return;
+    setFbSubmitting(true);
+    try {
+      const res = await fetch("/api/student-feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: fbName.trim(),
+          regId: (fbRegId || result?.regId || "").trim() || undefined,
+          category: fbCategory,
+          message: fbMessage.trim(),
+        }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (!res.ok || !json?.ok) {
+        pushToast(json?.error ?? "Could not submit feedback.", "error");
+        return;
+      }
+      setFbDone(true);
+      setFbMessage("");
+      pushToast("Feedback sent to Administration!", "success");
+    } catch {
+      pushToast("Network error submitting feedback.", "error");
+    } finally {
+      setFbSubmitting(false);
+    }
+  }
 
   function syncResubmitDefaults(payload: PublicStatusPayload) {
     setResubmitTrxId(payload.trxId ?? "");
@@ -266,27 +355,77 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
             <ArrowLeft className="h-4 w-4" />
             Home
           </Link>
-          <Link
-            href="/register"
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-orange-600 hover:bg-orange-500 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors"
-          >
-            Register New Pass
-          </Link>
         </div>
+
+        {/* Active Registration Campaign Banner */}
+        {campaign?.active && (
+          <Card className="p-4 sm:p-5 border-2 border-orange-300 bg-gradient-to-r from-[#fff7ed] via-white to-[#faf8f5] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full bg-orange-600 text-white px-2.5 py-0.5 text-[10.5px] font-extrabold uppercase">
+                  <Rocket className="w-3 h-3" />
+                  {campaign.deadlineText}
+                </span>
+                <span className="text-xs font-semibold text-orange-800">
+                  {campaign.targetLabel}
+                </span>
+              </div>
+              <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+                {campaign.headline}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                {campaign.message}
+              </p>
+            </div>
+            <Link
+              href="/register"
+              className="min-h-[42px] inline-flex items-center justify-center rounded-xl bg-orange-600 hover:bg-orange-500 px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-xs shrink-0"
+            >
+              {campaign.ctaLabel}
+            </Link>
+          </Card>
+        )}
+
+        {/* Active Student Announcements */}
+        {studentNotices.length > 0 && (
+          <Card className="p-4 sm:p-5 space-y-2.5">
+            <p className="text-xs font-bold uppercase tracking-wider text-orange-700 flex items-center gap-1.5">
+              <Megaphone className="w-3.5 h-3.5" />
+              <span>Latest Student Announcements</span>
+            </p>
+            <div className="space-y-2">
+              {studentNotices.slice(0, 3).map((n) => (
+                <div
+                  key={n.id}
+                  className={`rounded-xl border p-3 text-xs sm:text-sm space-y-0.5 ${
+                    n.priority === "urgent"
+                      ? "border-rose-200 bg-rose-50/70"
+                      : "border-[#ede4d8] bg-[#faf8f5]"
+                  }`}
+                >
+                  <p className="font-bold text-slate-900">{n.title}</p>
+                  <p className="text-slate-700 whitespace-pre-wrap break-words">
+                    {n.message}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
 
         {/* Page Header + Lookup Card */}
         <Card className="p-5 sm:p-7 space-y-5">
           <div className="space-y-1.5">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 font-mono-code text-xs font-semibold text-orange-700">
               <Search className="h-3.5 w-3.5" />
-              PASS STATUS &amp; DOWNLOAD
+              PASS STATUS &amp; VERIFICATION
             </span>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
               Check Your Registration Status
             </h1>
             <p className="text-sm text-slate-600">
-              Enter your Registration ID and registered mobile number to view
-              approval status, upload a missing portrait photo, or download your
+              Enter your Registration ID and registered mobile number to check
+              your verification status, payment confirmation, or download your
               event pass.
             </p>
           </div>
@@ -647,6 +786,92 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
             </div>
           </div>
         )}
+
+        {/* Student Feedback & Issue Submission Card */}
+        <Card className="p-5 sm:p-6 space-y-4">
+          <div className="space-y-1">
+            <h2 className="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">
+              <MessageSquarePlus className="w-5 h-5 text-orange-600" />
+              <span>Need Help? Submit Feedback or Report an Issue</span>
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600">
+              Facing trouble with registration, payment verification, or pass status? Send a quick note to the Administration team.
+            </p>
+          </div>
+
+          {fbDone ? (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Thank you! Your message has been received by the Admin team.
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => setFbDone(false)}
+              >
+                Send Another
+              </Button>
+            </div>
+          ) : (
+            <form onSubmit={handleFeedbackSubmit} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Input
+                  label="Your Full Name"
+                  value={fbName}
+                  onChange={(e) => setFbName(e.target.value)}
+                  placeholder="e.g. Ayesha Khan"
+                  required
+                />
+                <Input
+                  label="Reg ID (Optional)"
+                  value={fbRegId}
+                  onChange={(e) => setFbRegId(e.target.value.toUpperCase())}
+                  placeholder="AWKUM-CS-2026-..."
+                />
+                <Select
+                  label="Category"
+                  value={fbCategory}
+                  onChange={(e) =>
+                    setFbCategory(
+                      e.target.value as
+                        | "registration"
+                        | "payment"
+                        | "pass"
+                        | "general"
+                    )
+                  }
+                >
+                  <option value="registration">Registration Issue</option>
+                  <option value="payment">Payment / Verification</option>
+                  <option value="pass">Pass / Entry Query</option>
+                  <option value="general">General Feedback</option>
+                </Select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Message / Issue Details
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  minLength={8}
+                  maxLength={800}
+                  value={fbMessage}
+                  onChange={(e) => setFbMessage(e.target.value)}
+                  placeholder="Describe your issue or question clearly..."
+                  className="w-full rounded-xl border border-[#dfd7cb] bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-orange-500 focus:outline-none"
+                />
+              </div>
+
+              <Button type="submit" variant="primary" loading={fbSubmitting}>
+                <Send className="w-4 h-4" />
+                Submit to Administration
+              </Button>
+            </form>
+          )}
+        </Card>
       </div>
 
       {/* Forgot Reg ID Modal */}

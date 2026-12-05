@@ -21,6 +21,7 @@ const createTransferSchema = z
     notes: z.string().trim().max(300).optional().nullable(),
     selectedRegistrationIds: z.array(z.string().uuid()).optional(),
     isOwnFee: z.boolean().optional(),
+    receiptIssueFlag: z.string().trim().max(240).optional().nullable(),
   })
   .superRefine((val, ctx) => {
     if (val.transferMethod !== "cash") {
@@ -169,6 +170,16 @@ export async function POST(request: NextRequest) {
     finalNotes = finalNotes ? `[CR_OWN_FEE] ${finalNotes}` : "[CR_OWN_FEE] CR Own Fee Settlement";
   }
 
+  const cleanIssueFlag =
+    parsed.data.transferMethod !== "cash" && parsed.data.receiptIssueFlag
+      ? parsed.data.receiptIssueFlag.replace(/[\[\]]/g, "").trim()
+      : "";
+  if (cleanIssueFlag) {
+    finalNotes = finalNotes
+      ? `${finalNotes} [Slip Issue: ${cleanIssueFlag}]`
+      : `[Slip Issue: ${cleanIssueFlag}]`;
+  }
+
   if (effectiveAmount <= 0 || effectiveAmount > remaining) {
     return NextResponse.json(
       {
@@ -222,6 +233,7 @@ export async function POST(request: NextRequest) {
         amount: inserted.amount,
         method: inserted.transfer_method,
         isOwnFee: includesOwnFee,
+        ...(cleanIssueFlag ? { receiptIssueFlag: cleanIssueFlag } : {}),
       },
     }),
     recordInstantPaymentConfirmation({

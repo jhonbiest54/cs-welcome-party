@@ -25,6 +25,7 @@ export default async function AdminCashPage() {
     { data: cashRegs },
     { data: handovers },
     { data: crTransfers },
+    { data: dmRows },
   ] = await Promise.all([
     admin
       .from("event_settings")
@@ -52,7 +53,51 @@ export default async function AdminCashPage() {
       .from("cr_transfers")
       .select("*")
       .order("created_at", { ascending: false }),
+    admin
+      .from("audit_log")
+      .select("id, at, target_id, meta")
+      .eq("action", "CR_DIRECT_MESSAGE")
+      .order("at", { ascending: true })
+      .limit(500),
   ]);
+
+  const directMessagesByCr = new Map<
+    string,
+    Array<{
+      id: string;
+      messageNumber: number;
+      title: string;
+      message: string;
+      priority: "normal" | "urgent";
+      senderName: string;
+      at: string;
+    }>
+  >();
+  for (const row of dmRows ?? []) {
+    if (!row.target_id) continue;
+    const list = directMessagesByCr.get(row.target_id) ?? [];
+    const meta = (row.meta as Record<string, unknown> | null) ?? {};
+    const msgNum =
+      typeof meta.messageNumber === "number" && meta.messageNumber > 0
+        ? meta.messageNumber
+        : list.length + 1;
+    list.push({
+      id: String(row.id),
+      messageNumber: msgNum,
+      title:
+        typeof meta.title === "string" && meta.title.trim()
+          ? meta.title.trim()
+          : "Direct Notice from Admin",
+      message: typeof meta.message === "string" ? meta.message : "",
+      priority: meta.priority === "urgent" ? "urgent" : "normal",
+      senderName:
+        typeof meta.senderName === "string" && meta.senderName.trim()
+          ? meta.senderName.trim()
+          : "Administration",
+      at: row.at,
+    });
+    directMessagesByCr.set(row.target_id, list);
+  }
 
   const latestRequestByCr = buildLatestRequestMap(crTransfers ?? []);
   const staffMap = new Map((crList ?? []).map((c) => [c.user_id, c.full_name]));
@@ -101,6 +146,7 @@ export default async function AdminCashPage() {
         ownFeeStatus: ownFeeStates[cr.user_id]?.status ?? "due",
         latestRequestAt: latestRequestByCr.get(cr.user_id) ?? null,
         pendingTransfers,
+        sentMessages: [...(directMessagesByCr.get(cr.user_id) ?? [])].reverse(),
       };
     })
     .sort((a, b) =>

@@ -253,6 +253,10 @@ export function AiCopilotDrawer({
   const [isBlinking, setIsBlinking] = useState(false);
   const [isSleepy, setIsSleepy] = useState(false);
   const [isPoked, setIsPoked] = useState(false);
+  const [nudgeQuotes, setNudgeQuotes] = useState<
+    Array<{ label: string; prompt: string }>
+  >([]);
+  const [nudgeIndex, setNudgeIndex] = useState(0);
   const [pupilOffset, setPupilOffset] = useState<{ x: number; y: number }>({
     x: 0,
     y: 0,
@@ -386,6 +390,66 @@ export function AiCopilotDrawer({
       releaseSafeBodyOverflowIfUnmodal();
     };
   }, [abortActiveRequest]);
+
+  // Fetch data-driven floating bot nudges (respecting Super Admin ON/OFF toggle)
+  useEffect(() => {
+    let cancelled = false;
+    let lastFetchAt = 0;
+
+    const loadNudges = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastFetchAt < 12_000) return;
+      lastFetchAt = now;
+      fetch("/api/ai/chat-meta", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then(
+          (
+            data: {
+              ok?: boolean;
+              nudgesEnabled?: boolean;
+              nudgeQuotes?: Array<{ label: string; prompt: string }>;
+            } | null
+          ) => {
+            if (cancelled || !data?.ok) return;
+            if (data.nudgesEnabled && Array.isArray(data.nudgeQuotes)) {
+              setNudgeQuotes(data.nudgeQuotes);
+              setNudgeIndex(0);
+            } else {
+              setNudgeQuotes([]);
+            }
+          }
+        )
+        .catch(() => undefined);
+    };
+
+    loadNudges(true);
+    const onFocus = () => loadNudges(false);
+    const onNudgesUpdated = () => loadNudges(true);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("awkum:nudges-updated", onNudgesUpdated);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("awkum:nudges-updated", onNudgesUpdated);
+    };
+  }, []);
+
+  // Randomly cycle through shuffled data-driven nudge quotes every 5.5s
+  useEffect(() => {
+    if (open || isSleepy || nudgeQuotes.length <= 1) return;
+    const id = window.setInterval(() => {
+      setNudgeIndex((prev) => {
+        if (nudgeQuotes.length <= 1) return 0;
+        let next = Math.floor(Math.random() * nudgeQuotes.length);
+        if (next === prev) {
+          next = (prev + 1) % nudgeQuotes.length;
+        }
+        return next;
+      });
+    }, 5500);
+    return () => window.clearInterval(id);
+  }, [open, isSleepy, nudgeQuotes.length]);
 
   // Subtle natural eye blink while trigger or header avatar is visible
   useEffect(() => {
@@ -744,7 +808,11 @@ export function AiCopilotDrawer({
       const priorHistory: AiChatMessage[] = messages
         .filter((m) => m.variant !== "warning" && m.variant !== "offtopic")
         .slice(-MAX_HISTORY_TURNS)
-        .map((m) => ({ role: m.role, content: m.content }));
+        .map((m) => ({
+          role: m.role,
+          content: m.content.trim().slice(0, MAX_PROMPT_CHARS),
+        }))
+        .filter((m) => m.content.length > 0);
 
       setMessages((prev) => [...prev, userItem]);
       setInput("");
@@ -775,6 +843,8 @@ export function AiCopilotDrawer({
         if (controller.signal.aborted) return;
 
         if (!res.ok || !data || !("ok" in data) || !data.ok) {
+          setMessages((prev) => prev.filter((m) => m.id !== userItem.id));
+          setInput(trimmed);
           if (res.status === 429) {
             setErrorMsg(
               data?.error ||
@@ -874,6 +944,10 @@ export function AiCopilotDrawer({
     const positionStyle = dragPos
       ? { left: `${dragPos.left}px`, top: `${dragPos.top}px` }
       : undefined;
+    const activeNudge =
+      !isSleepy && !isDragging && nudgeQuotes.length > 0
+        ? nudgeQuotes[nudgeIndex % nudgeQuotes.length]
+        : null;
 
     return (
       <div
@@ -882,6 +956,22 @@ export function AiCopilotDrawer({
         }`}
         style={positionStyle}
       >
+        {/* Clickable Data-Driven Nudge Bubble (opens AI & immediately asks) */}
+        {activeNudge && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpen();
+              void sendMessage(activeNudge.prompt);
+            }}
+            title="Tap to ask your AI Assistant"
+            className="absolute -top-9 right-0 max-w-[225px] truncate rounded-xl bg-white hover:bg-[#fff7ed] text-[#1e1b18] hover:text-[#c2410c] border border-orange-300 hover:border-[#FF6B00] px-2.5 py-1 text-[10.5px] font-bold shadow-sm transition-colors cursor-pointer"
+          >
+            {activeNudge.label}
+          </button>
+        )}
+
         <button
           ref={triggerRef}
           type="button"
@@ -952,9 +1042,9 @@ export function AiCopilotDrawer({
             </span>
           )}
 
-          {/* Compact Hover Tooltip (Desktop) */}
-          {!isSleepy && (
-            <span className="hidden sm:inline-flex items-center gap-1 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute -top-8 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-white text-[#1e1b18] border border-[#FF6B00] px-2 py-0.5 text-[10px] font-bold shadow-sm">
+          {/* Compact Hover Tooltip (Desktop when no nudge active) */}
+          {!isSleepy && nudgeQuotes.length === 0 && (
+            <span className="hidden sm:inline-flex items-center gap-1 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute -top-8 right-0 whitespace-nowrap rounded-lg bg-white text-[#1e1b18] border border-[#FF6B00] px-2 py-0.5 text-[10px] font-bold shadow-sm">
               <Sparkles className="w-2.5 h-2.5 text-[#FF6B00]" />
               {title}
             </span>

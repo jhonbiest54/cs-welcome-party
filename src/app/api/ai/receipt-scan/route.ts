@@ -318,8 +318,9 @@ export async function POST(request: NextRequest) {
         mimeType: imageMime,
       },
       jsonMode: true,
-      maxOutputTokens: 700,
+      maxOutputTokens: 450,
       temperature: 0.1,
+      timeoutMs: 8500,
     });
 
     const extraction = normalizeReceiptExtraction(
