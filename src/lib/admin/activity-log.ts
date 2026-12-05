@@ -36,7 +36,7 @@ function classifyCategory(
   if (action.includes("REG_") || action.includes("STUDENT")) {
     return "registrations";
   }
-  if (action.includes("ANNOUNCEMENT")) {
+  if (action.includes("ANNOUNCEMENT") || action === "CR_DIRECT_MESSAGE") {
     return "notices";
   }
   if (action.includes("SETTING") || action.includes("CR_PASSES")) {
@@ -97,6 +97,12 @@ function summarizeAction(action: string, meta: Record<string, unknown>): string 
       return "CR opened/viewed announcement";
     case "CR_ANNOUNCEMENT_ACK":
       return "CR acknowledged announcement";
+    case "CR_DIRECT_MESSAGE":
+      return `Sent direct message to ${meta.targetName ?? "CR/GR"}: ${meta.title ?? ""}`;
+    case "PAYMENT_SUBMISSION_CONFIRMED":
+      return `Sent instant verification confirmation (${meta.amount ?? 0} PKR · ${String(meta.method ?? "").toUpperCase()})`;
+    case "PAYMENT_VERIFICATION_DELAY_REMINDER":
+      return `Sent 2h pending verification apology (${meta.amount ?? 0} PKR · ${String(meta.method ?? "").toUpperCase()})`;
     default:
       return action.replace(/_/g, " ");
   }

@@ -8,6 +8,7 @@ import {
   normalizeStudentName,
   stripTrxHash,
 } from "@/lib/validation/registration";
+import { recordInstantPaymentConfirmation } from "@/lib/notifications/payment-reminders";
 
 const crOwnFeeSchema = z
   .object({
@@ -172,7 +173,7 @@ export async function POST(request: NextRequest) {
     }
 
     const ipHash = hashClientIp(request.headers.get("x-forwarded-for"));
-    let created: { id: string; reg_id: string } | null = null;
+    let created: { id: string; reg_id: string; created_at: string } | null = null;
 
     for (let attempt = 0; attempt < 10; attempt++) {
       const candidateId = generateRegId(
@@ -203,7 +204,7 @@ export async function POST(request: NextRequest) {
           ip_hash: ipHash,
           status: "pending",
         })
-        .select("id, reg_id")
+        .select("id, reg_id, created_at")
         .single();
 
       if (!insErr && inserted) {
@@ -228,13 +229,25 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    await admin
-      .from("staff_profiles")
-      .update({
-        own_registration_id: created.id,
-        onboarding_status: "fee_submitted",
-      })
-      .eq("user_id", userId);
+    await Promise.all([
+      admin
+        .from("staff_profiles")
+        .update({
+          own_registration_id: created.id,
+          onboarding_status: "fee_submitted",
+        })
+        .eq("user_id", userId),
+      recordInstantPaymentConfirmation({
+        staffUserId: userId,
+        targetId: created.id,
+        submissionType: "own_fee",
+        amount: settings.fee_amount,
+        method: parsed.data.payMethod,
+        submittedAt: created.created_at,
+        regId: created.reg_id,
+        isOwnFee: true,
+      }),
+    ]);
 
     return NextResponse.json({
       ok: true,

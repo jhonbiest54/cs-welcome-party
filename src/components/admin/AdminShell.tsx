@@ -7,6 +7,7 @@ import { m } from "framer-motion";
 import {
   Activity,
   Banknote,
+  Bot,
   ClipboardList,
   Download,
   LayoutDashboard,
@@ -22,6 +23,7 @@ import { ToastProvider } from "@/components/ui";
 import { clearStuckModalScrollLock } from "@/components/ui/Modal";
 import { LogoutButton } from "@/components/auth/LogoutButton";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
+import { AiCopilotDrawer } from "@/components/ai/AiCopilotDrawer";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { safeRandomId } from "@/lib/client/safe-id";
 import type { StaffProfile } from "@/lib/auth/staff";
@@ -152,6 +154,12 @@ export function AdminShell({
     },
     ...(isSuperAdmin
       ? [
+          {
+            href: "/admin/ai-logs",
+            label: "AI Logs",
+            fullLabel: "AI Chat Archive",
+            icon: Bot,
+          },
           {
             href: "/admin/activity",
             label: "Activity",
@@ -343,6 +351,24 @@ export function AdminShell({
               })}
             </div>
           </nav>
+
+          <AiCopilotDrawer
+            roleScope="admin"
+            title={
+              profile.role === "super_admin"
+                ? "Super Admin AI Assistant"
+                : "Admin AI Assistant"
+            }
+            subtitle="AWKUM CS Welcome & Farewell Party"
+            staffName={profile.full_name}
+            staffRole={profile.role === "super_admin" ? "super_admin" : "admin"}
+            starterChips={[
+              "Summarize today's collections and pending approvals",
+              "Which CRs/GRs have the highest pending dues right now?",
+              "List settlements waiting longest for verification",
+            ]}
+            bottomOffsetClass="bottom-20 right-4 lg:bottom-6 lg:right-6"
+          />
         </div>
       </ToastProvider>
     </MotionProvider>

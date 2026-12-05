@@ -4,7 +4,7 @@ import { StatusPortal } from "@/components/status/StatusPortal";
 export const metadata: Metadata = {
   title: "Check Pass Status | AWKUM CS Party 2026",
   description:
-    "Check your AWKUM CS Welcome & Farewell Party 2026 registration status, upload a missing portrait photo, or download your verified entry pass.",
+    "Check your AWKUM CS Welcome & Farewell Party 2026 registration, payment verification status, or download your verified entry pass.",
 };
 
 export default async function StatusPage({

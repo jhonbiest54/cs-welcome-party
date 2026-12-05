@@ -6,7 +6,6 @@ import { Turnstile } from "@marsidev/react-turnstile";
 import {
   AlertTriangle,
   ArrowLeft,
-  Camera,
   CheckCircle2,
   Clock,
   HelpCircle,
@@ -14,13 +13,44 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
-  Upload,
   XCircle,
 } from "lucide-react";
 import { Button, Card, Input, Modal, ToastProvider, useToast } from "@/components/ui";
 import { compressImageClient } from "@/lib/client/compress-image";
 import type { PublicStatusPayload } from "@/lib/status/lookup";
 import { ApprovedPassPreview } from "./ApprovedPassPreview";
+
+function formatDisplayDate(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const parsed = Date.parse(raw);
+  if (!Number.isFinite(parsed)) return raw;
+  try {
+    return new Intl.DateTimeFormat("en-PK", {
+      timeZone: "Asia/Karachi",
+      dateStyle: "medium",
+    }).format(new Date(parsed));
+  } catch {
+    return raw;
+  }
+}
+
+function getPaymentSummaryText(result: PublicStatusPayload): string {
+  if (result.status === "approved") {
+    return "Payment Confirmed & Verified";
+  }
+  if (result.status === "rejected") {
+    return "Payment Not Confirmed";
+  }
+  if (result.status === "resubmit") {
+    return "Correction Required on Payment Details";
+  }
+  if (result.payMethod === "cash") {
+    return "Registration Submitted · Cash Pending CR Handover / Admin Confirmation";
+  }
+  return result.trxId
+    ? "Payment Submitted · Pending Admin Verification"
+    : "Registration Submitted · Payment Pending";
+}
 
 const TURNSTILE_SITE_KEY =
   process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || "";
@@ -58,7 +88,6 @@ export function StatusPortal({ initialRegId = "" }: { initialRegId?: string }) {
 
 function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
   const { pushToast } = useToast();
-
   // Lookup state
   const [regId, setRegId] = useState(initialRegId.toUpperCase());
   const [phone, setPhone] = useState("");
@@ -67,17 +96,10 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [result, setResult] = useState<PublicStatusPayload | null>(null);
 
-  // Missing photo upload state
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
-  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
-  const [photoUploading, setPhotoUploading] = useState(false);
-  const [photoError, setPhotoError] = useState<string | null>(null);
-
   // Resubmit state
   const [resubmitTrxId, setResubmitTrxId] = useState("");
   const [resubmitPayerName, setResubmitPayerName] = useState("");
   const [resubmitPayerRef, setResubmitPayerRef] = useState("");
-  const [resubmitPhotoFile, setResubmitPhotoFile] = useState<File | null>(null);
   const [resubmitReceiptFile, setResubmitReceiptFile] = useState<File | null>(
     null
   );
@@ -96,7 +118,6 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
     setResubmitTrxId(payload.trxId ?? "");
     setResubmitPayerName(payload.payerName ?? "");
     setResubmitPayerRef(payload.payerRef ?? "");
-    setResubmitPhotoFile(null);
     setResubmitReceiptFile(null);
     setResubmitError(null);
   }
@@ -141,53 +162,6 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
     await runStatusLookup(regId, phone);
   }
 
-  async function handlePhotoUpload(e: FormEvent) {
-    e.preventDefault();
-    if (!result || !photoFile) return;
-
-    setPhotoError(null);
-    setPhotoUploading(true);
-    try {
-      const compressed = await compressImageClient(photoFile, {
-        maxLongEdge: 720,
-        quality: 0.72,
-        centerFace: true,
-      });
-
-      const form = new FormData();
-      form.append("regId", result.regId);
-      form.append("phone", phone);
-      form.append("turnstileToken", turnstileToken);
-      form.append("file", compressed);
-
-      const res = await fetch("/api/status/photo", {
-        method: "POST",
-        body: form,
-      });
-      const json = (await res.json().catch(() => null)) as
-        | { ok?: boolean; registration?: PublicStatusPayload; error?: string }
-        | null;
-
-      if (!res.ok || !json?.ok || !json.registration) {
-        setPhotoError(json?.error ?? "Unable to upload portrait photo.");
-        return;
-      }
-
-      setResult(json.registration);
-      setPhotoFile(null);
-      if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
-      setPhotoPreviewUrl(null);
-      pushToast(
-        "Portrait uploaded! Attached for final admin approval.",
-        "success"
-      );
-    } catch {
-      setPhotoError("Network error uploading photo. Please try again.");
-    } finally {
-      setPhotoUploading(false);
-    }
-  }
-
   async function handleResubmitSubmit(e: FormEvent) {
     e.preventDefault();
     if (!result) return;
@@ -199,15 +173,6 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
       form.append("regId", result.regId);
       form.append("phone", phone);
       form.append("turnstileToken", turnstileToken);
-
-      if (resubmitPhotoFile) {
-        const compressedPhoto = await compressImageClient(resubmitPhotoFile, {
-          maxLongEdge: 720,
-          quality: 0.72,
-          centerFace: true,
-        });
-        form.append("photo", compressedPhoto);
-      }
 
       if (result.payMethod !== "cash") {
         form.append("trxId", resubmitTrxId);
@@ -439,24 +404,50 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
                     </p>
                   </div>
                   <div className="col-span-2 sm:col-span-1">
-                    <p className="text-xs text-slate-500">Portrait Photo</p>
+                    <p className="text-xs text-slate-500">Verification</p>
                     <p className="font-semibold text-slate-900">
-                      {result.hasPhoto ? "Uploaded" : "Missing"}
+                      {result.status === "approved"
+                        ? "Verified"
+                        : result.status === "rejected"
+                          ? "Not Approved"
+                          : result.status === "resubmit"
+                            ? "Needs Update"
+                            : "Pending"}
                     </p>
                   </div>
                 </div>
 
                 {/* Status-specific guidance */}
-                {result.status === "pending" && result.hasPhoto && (
-                  <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-sm text-amber-900 space-y-1">
-                    <p className="font-bold">Verification in Progress</p>
-                    <p>
-                      Your registration and portrait photo are in the admin
-                      verification queue. Once approved, your QR entry pass will
-                      appear here for download.
-                    </p>
-                  </div>
-                )}
+                {result.status === "pending" && (() => {
+                  const submittedMs = Date.parse(result.createdAt);
+                  const isDelayedOver2h =
+                    Number.isFinite(submittedMs) &&
+                    Date.now() - submittedMs >= 2 * 60 * 60 * 1000;
+                  return (
+                    <div
+                      className={`rounded-2xl border p-4 text-sm space-y-1 ${
+                        isDelayedOver2h
+                          ? "border-orange-300 bg-orange-50/80 text-orange-950"
+                          : "border-amber-200 bg-amber-50/70 text-amber-900"
+                      }`}
+                    >
+                      <p className="font-bold">
+                        {isDelayedOver2h
+                          ? "Verification In Queue · Thank You for Your Patience"
+                          : result.payMethod === "cash"
+                            ? "Registration Submitted · Awaiting Payment Confirmation"
+                            : "Payment Request Received · Verification in Progress"}
+                      </p>
+                      <p>
+                        {isDelayedOver2h
+                          ? "Thank you for your patience — your verification is still in queue and will be completed shortly."
+                          : result.payMethod === "cash"
+                            ? "Your registration is recorded. Once your cash fee is handed over through your CR/GR and confirmed by Admin, your status will update to Verified."
+                            : "Your registration and payment details have been received. Once Admin verifies your payment, your status will update to Verified."}
+                      </p>
+                    </div>
+                  );
+                })()}
 
                 {result.status === "approved" && (
                   <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-sm text-emerald-900 space-y-1">
@@ -499,84 +490,6 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
                   </div>
                 )}
               </Card>
-
-              {/* Missing Portrait Photo Card (especially for CR/GR Cash students) */}
-              {!result.hasPhoto &&
-                (result.status === "pending" ||
-                  result.status === "resubmit") && (
-                  <Card className="p-5 sm:p-6 border-2 border-orange-400/70 space-y-4">
-                    <div className="flex items-start gap-3">
-                      <div className="h-10 w-10 rounded-xl bg-orange-100 text-orange-700 flex items-center justify-center shrink-0">
-                        <Camera className="h-5 w-5" />
-                      </div>
-                      <div>
-                        <h3 className="text-base sm:text-lg font-extrabold text-slate-900">
-                          Upload Your Portrait Photo to Complete Approval
-                        </h3>
-                        <p className="text-sm text-slate-600 mt-0.5">
-                          Cash registrations require a clear portrait photo before
-                          your pass can be approved and generated.
-                        </p>
-                      </div>
-                    </div>
-
-                    <form onSubmit={handlePhotoUpload} className="space-y-4">
-                      <label className="block">
-                        <span className="sr-only">Choose Portrait Photo</span>
-                        <input
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0] ?? null;
-                            setPhotoFile(f);
-                            if (photoPreviewUrl)
-                              URL.revokeObjectURL(photoPreviewUrl);
-                            setPhotoPreviewUrl(
-                              f ? URL.createObjectURL(f) : null
-                            );
-                          }}
-                          className="block w-full text-sm text-slate-700 file:mr-4 file:min-h-[44px] file:rounded-xl file:border-0 file:bg-orange-100 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-orange-800 hover:file:bg-orange-200 cursor-pointer"
-                          required
-                        />
-                      </label>
-
-                      {photoPreviewUrl && (
-                        <div className="flex items-center gap-3 rounded-xl border border-[#e7dfd4] bg-[#faf8f5] p-3">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={photoPreviewUrl}
-                            alt="Selected portrait preview"
-                            className="h-16 w-16 rounded-xl object-cover border border-orange-300"
-                          />
-                          <p className="text-xs text-slate-600">
-                            Ready to upload ({photoFile?.name})
-                          </p>
-                        </div>
-                      )}
-
-                      {photoError && (
-                        <p
-                          role="alert"
-                          className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800"
-                        >
-                          {photoError}
-                        </p>
-                      )}
-
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        size="lg"
-                        className="w-full"
-                        loading={photoUploading}
-                        disabled={!photoFile}
-                      >
-                        <Upload className="h-4 w-4" />
-                        Upload Portrait Photo
-                      </Button>
-                    </form>
-                  </Card>
-                )}
 
               {/* Resubmit Flow */}
               {result.status === "resubmit" && (
@@ -641,23 +554,6 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
                       </>
                     )}
 
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                        {result.hasPhoto
-                          ? "Replace Portrait Photo (Optional)"
-                          : "Portrait Photo (Required)"}
-                      </label>
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        onChange={(e) =>
-                          setResubmitPhotoFile(e.target.files?.[0] ?? null)
-                        }
-                        required={!result.hasPhoto}
-                        className="block w-full text-sm text-slate-700 file:mr-4 file:min-h-[44px] file:rounded-xl file:border-0 file:bg-slate-100 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-slate-800 hover:file:bg-slate-200 cursor-pointer"
-                      />
-                    </div>
-
                     {resubmitError && (
                       <p
                         role="alert"
@@ -688,29 +584,42 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
               ) : (
                 <Card className="p-5 sm:p-6 space-y-4">
                   <p className="font-mono-code text-xs font-semibold text-orange-700 uppercase">
-                    Registration Summary
+                    Verification &amp; Registration Summary
                   </p>
-                  <div className="flex items-center gap-4">
-                    <div className="h-16 w-16 rounded-2xl border border-[#e7dfd4] bg-[#faf8f5] overflow-hidden flex items-center justify-center shrink-0">
-                      {result.photoUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={result.photoUrl}
-                          alt={result.fullName}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <Camera className="h-6 w-6 text-slate-400" />
-                      )}
+                  <div className="flex items-center gap-3.5">
+                    <div className="h-12 w-12 rounded-2xl border border-orange-200 bg-orange-50 text-orange-700 flex items-center justify-center shrink-0">
+                      <StatusIcon className="h-6 w-6" />
                     </div>
-                    <div>
-                      <p className="font-bold text-slate-900">
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-900 truncate">
                         {result.fullName}
                       </p>
                       <p className="font-mono-code text-xs text-slate-600">
                         {result.regId}
                       </p>
                     </div>
+                  </div>
+                  <div className="rounded-xl border border-[#ede4d8] bg-[#faf8f5] p-3 text-xs space-y-1.5">
+                    <p className="text-slate-700">
+                      <span className="font-semibold text-slate-900">
+                        Verification:
+                      </span>{" "}
+                      {statusMeta.label}
+                    </p>
+                    <p className="text-slate-700">
+                      <span className="font-semibold text-slate-900">
+                        Payment Status:
+                      </span>{" "}
+                      {getPaymentSummaryText(result)}
+                    </p>
+                    {formatDisplayDate(result.createdAt) && (
+                      <p className="text-slate-700">
+                        <span className="font-semibold text-slate-900">
+                          Submitted On:
+                        </span>{" "}
+                        {formatDisplayDate(result.createdAt)}
+                      </p>
+                    )}
                   </div>
                   <div className="border-t border-[#ede4d8] pt-3 text-xs text-slate-600 space-y-1">
                     <p>
@@ -724,7 +633,10 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
                         Venue &amp; Date:
                       </span>{" "}
                       {result.event.venue || result.event.eventDate
-                        ? [result.event.venue, result.event.eventDate]
+                        ? [
+                            result.event.venue,
+                            formatDisplayDate(result.event.eventDate),
+                          ]
                             .filter(Boolean)
                             .join(" · ")
                         : "Venue & date to be announced"}

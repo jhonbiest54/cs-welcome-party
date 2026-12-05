@@ -15,6 +15,43 @@ import { BlobSelect, copyToClipboard } from "@/components/ui/motion-kit";
 import { Button, Input, Select, ToastProvider, useToast } from "@/components/ui";
 import { compressImageClient } from "@/lib/client/compress-image";
 import { stripTrxHash } from "@/lib/validation/registration";
+import { ReceiptSlipCheckCard } from "@/components/ai/ReceiptSlipCheckCard";
+
+type ReceiptMimeType = "image/jpeg" | "image/png" | "image/webp";
+
+function normalizeReceiptMimeType(
+  raw: string,
+  fileName?: string
+): ReceiptMimeType | null {
+  const lower = raw.toLowerCase();
+  if (lower === "image/jpeg" || lower === "image/jpg") return "image/jpeg";
+  if (lower === "image/png") return "image/png";
+  if (lower === "image/webp") return "image/webp";
+  const nameLower = (fileName ?? "").toLowerCase();
+  if (nameLower.endsWith(".jpg") || nameLower.endsWith(".jpeg")) return "image/jpeg";
+  if (nameLower.endsWith(".png")) return "image/png";
+  if (nameLower.endsWith(".webp")) return "image/webp";
+  return null;
+}
+
+async function fileToBase64Receipt(
+  file: File
+): Promise<{ base64: string; mimeType: ReceiptMimeType } | null> {
+  const mimeType = normalizeReceiptMimeType(file.type, file.name);
+  if (!mimeType) return null;
+  const dataUrl = await new Promise<string | null>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      resolve(typeof reader.result === "string" ? reader.result : null);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
+  });
+  if (!dataUrl) return null;
+  const commaIdx = dataUrl.indexOf(",");
+  const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  if (!base64) return null;
+  return { base64, mimeType };
+}
 
 export interface CrPaymentAccount {
   id: string;
@@ -51,6 +88,10 @@ function OwnFeeInner({
   const [payerRef, setPayerRef] = useState("");
   const [receiptPath, setReceiptPath] = useState<string | null>(null);
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
+  const [receiptImageData, setReceiptImageData] = useState<{
+    base64: string;
+    mimeType: ReceiptMimeType;
+  } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -90,6 +131,8 @@ function OwnFeeInner({
       }
       setReceiptPath(json.path);
       setReceiptPreview(URL.createObjectURL(compressed));
+      const encoded = await fileToBase64Receipt(compressed);
+      setReceiptImageData(encoded);
       pushToast("Receipt uploaded", "success");
     } catch {
       setError("Network error uploading receipt.");
@@ -128,7 +171,11 @@ function OwnFeeInner({
         setError(json.error ?? "Unable to submit fee payment.");
         return;
       }
-      pushToast("Fee submitted for verification", "success");
+      setReceiptImageData(null);
+      pushToast(
+        "Your payment request has been received. Please wait while your request is being verified.",
+        "success"
+      );
       router.refresh();
     } catch {
       setError("Network error submitting payment.");
@@ -148,6 +195,7 @@ function OwnFeeInner({
         value={payMethod}
         onChange={(m) => {
           setPayMethod(m);
+          setReceiptImageData(null);
           const first = accounts.find((a) => a.method === m);
           if (first) setSelectedAccountId(first.id);
         }}
@@ -251,24 +299,55 @@ function OwnFeeInner({
           </p>
           <p className="text-[11px] text-slate-500">JPG, PNG, or WebP · Max 5 MB</p>
         </div>
-        <label className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-orange-300 bg-orange-50 px-3 text-xs font-semibold text-orange-700 cursor-pointer">
-          {uploading ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : receiptPath ? (
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-          ) : (
-            <FileImage className="h-3.5 w-3.5" />
+        <div className="flex items-center gap-1.5 shrink-0">
+          {receiptPath && (
+            <button
+              type="button"
+              onClick={() => {
+                setReceiptPath(null);
+                setReceiptPreview(null);
+                setReceiptImageData(null);
+              }}
+              className="min-h-[40px] rounded-xl border border-[#dfd7cb] bg-white px-2.5 text-xs font-semibold text-slate-600 hover:border-rose-300 hover:text-rose-700 cursor-pointer"
+            >
+              Clear
+            </button>
           )}
-          {receiptPath ? "Replace" : "Upload"}
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            disabled={uploading}
-            onChange={(e) => handleReceiptUpload(e.target.files?.[0])}
-            className="sr-only"
-          />
-        </label>
+          <label className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-orange-300 bg-orange-50 px-3 text-xs font-semibold text-orange-700 cursor-pointer">
+            {uploading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : receiptPath ? (
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+            ) : (
+              <FileImage className="h-3.5 w-3.5" />
+            )}
+            {receiptPath ? "Replace" : "Upload"}
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              disabled={uploading}
+              onChange={(e) => {
+                const selectedFile = e.target.files?.[0];
+                e.target.value = "";
+                void handleReceiptUpload(selectedFile);
+              }}
+              className="sr-only"
+            />
+          </label>
+        </div>
       </div>
+
+      {receiptImageData && (
+        <ReceiptSlipCheckCard
+          mode="cr_own_fee"
+          imageBase64={receiptImageData.base64}
+          mimeType={receiptImageData.mimeType}
+          expectedAmount={feeAmount}
+          claimedTrxId={trxId}
+          transferMethod={payMethod}
+          autoScan={true}
+        />
+      )}
 
       <Button type="submit" loading={submitting} disabled={uploading} className="w-full">
         Submit My Party Fee ({feeAmount} PKR)

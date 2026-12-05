@@ -2,6 +2,7 @@ import "server-only";
 import QRCode from "qrcode";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { normalizePakPhone } from "@/lib/validation/upload";
+import { processOverduePendingPaymentNotifications } from "@/lib/notifications/payment-reminders";
 import type { Database } from "@/types/database";
 
 type RegistrationRow = Database["public"]["Tables"]["registrations"]["Row"];
@@ -87,6 +88,14 @@ export async function buildStatusPayload(
       ? admin.storage.from("photos").createSignedUrl(reg.photo_path, 300)
       : Promise.resolve({ data: null, error: null }),
   ]);
+
+  if (reg.status === "pending") {
+    await processOverduePendingPaymentNotifications(
+      reg.collected_by_staff_id
+        ? { staffUserId: reg.collected_by_staff_id }
+        : undefined
+    ).catch(() => undefined);
+  }
 
   let passInfo: PublicStatusPayload["pass"] = null;
 

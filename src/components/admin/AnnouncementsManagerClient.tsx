@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { Button, Card, Input, LoadMoreControls, Modal, Select, useToast } from "@/components/ui";
 import { RichAnnouncementBody } from "@/components/notifications/RichAnnouncementBody";
+import { AiDraftAssistant } from "@/components/ai/AiDraftAssistant";
 import type { AnnouncementItem } from "@/lib/notifications/service";
 
 function formatPktDateTime(iso: string): string {
@@ -233,6 +234,21 @@ export function AnnouncementsManagerClient({
             <Megaphone className="h-4 w-4 text-orange-600" />
             New Announcement for CRs &amp; GRs
           </h2>
+          <AiDraftAssistant
+            target="announcement"
+            currentNotes={message || title}
+            priority={priority}
+            onInsert={({
+              title: nextTitle,
+              message: nextMessage,
+              priority: nextPriority,
+            }) => {
+              setTitle(nextTitle);
+              setMessage(nextMessage);
+              setPriority(nextPriority);
+              setPreviewMode(false);
+            }}
+          />
           <form onSubmit={handlePublish} className="space-y-3">
             <Input
               label="Headline / Title"

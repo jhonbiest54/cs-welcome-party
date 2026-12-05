@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import {
@@ -57,6 +57,9 @@ import {
 import { safeRandomId } from "@/lib/client/safe-id";
 import { parseTransferNotes } from "@/lib/format/transfer-notes";
 import { normalizePakPhone } from "@/lib/validation/upload";
+import { AiCopilotDrawer } from "@/components/ai/AiCopilotDrawer";
+import { CrAiIntroPopup } from "@/components/cr/CrAiIntroPopup";
+import { ReceiptSlipCheckCard } from "@/components/ai/ReceiptSlipCheckCard";
 import type { AnnouncementItem } from "@/lib/notifications/service";
 
 export interface CrPaymentAccount {
@@ -119,6 +122,42 @@ interface CrCashDeskProps {
   paymentAccounts: CrPaymentAccount[];
   initialEntries: CrStudentEntry[];
   initialTransfers: CrTransferItem[];
+}
+
+type ReceiptMimeType = "image/jpeg" | "image/png" | "image/webp";
+
+function normalizeReceiptMimeType(
+  raw: string,
+  fileName?: string
+): ReceiptMimeType | null {
+  const lower = raw.toLowerCase();
+  if (lower === "image/jpeg" || lower === "image/jpg") return "image/jpeg";
+  if (lower === "image/png") return "image/png";
+  if (lower === "image/webp") return "image/webp";
+  const nameLower = (fileName ?? "").toLowerCase();
+  if (nameLower.endsWith(".jpg") || nameLower.endsWith(".jpeg")) return "image/jpeg";
+  if (nameLower.endsWith(".png")) return "image/png";
+  if (nameLower.endsWith(".webp")) return "image/webp";
+  return null;
+}
+
+async function fileToBase64Receipt(
+  file: File
+): Promise<{ base64: string; mimeType: ReceiptMimeType } | null> {
+  const mimeType = normalizeReceiptMimeType(file.type, file.name);
+  if (!mimeType) return null;
+  const dataUrl = await new Promise<string | null>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      resolve(typeof reader.result === "string" ? reader.result : null);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
+  });
+  if (!dataUrl) return null;
+  const commaIdx = dataUrl.indexOf(",");
+  const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  if (!base64) return null;
+  return { base64, mimeType };
 }
 
 function formatCnicInput(value: string): string {
@@ -185,6 +224,29 @@ function CashDeskInner({
   const [showOnboarding, setShowOnboarding] = useState(initialShowOnboarding);
   const [onboardingStep, setOnboardingStep] = useState(0);
   const [activeTab, setActiveTab] = useState<"collect" | "transfer" | "passes">("collect");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const t = params.get("tab");
+    if (t === "collect" || t === "transfer" || t === "passes") {
+      setActiveTab(t);
+    }
+
+    const onTabEvent = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: string }>).detail;
+      if (
+        detail?.tab === "collect" ||
+        detail?.tab === "transfer" ||
+        detail?.tab === "passes"
+      ) {
+        setActiveTab(detail.tab);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    };
+
+    window.addEventListener("awkum:cr-tab", onTabEvent);
+    return () => window.removeEventListener("awkum:cr-tab", onTabEvent);
+  }, []);
   const [count, setCount] = useState(initialCount);
   const [totalCash, setTotalCash] = useState(initialTotalCash);
   const [liveCashOpen, setLiveCashOpen] = useState(cashOpen);
@@ -271,15 +333,25 @@ function CashDeskInner({
     studentName: string;
   } | null>(null);
 
-  const approvedEntries = entries.filter((e) => e.status === "approved");
-  const approvedTotal = approvedEntries.reduce((sum, e) => sum + e.amount, 0);
+  const approvedEntries = useMemo(
+    () => entries.filter((e) => e.status === "approved"),
+    [entries]
+  );
+  const approvedTotal = useMemo(
+    () => approvedEntries.reduce((sum, e) => sum + e.amount, 0),
+    [approvedEntries]
+  );
 
   // Transfer to Admin state
-  const settledOrPending = Math.max(
-    transfers
-      .filter((t) => t.status === "pending" || t.status === "approved")
-      .reduce((sum, t) => sum + t.amount, 0),
-    approvedTotal
+  const settledOrPending = useMemo(
+    () =>
+      Math.max(
+        transfers
+          .filter((t) => t.status === "pending" || t.status === "approved")
+          .reduce((sum, t) => sum + t.amount, 0),
+        approvedTotal
+      ),
+    [transfers, approvedTotal]
   );
   const remainingBalance = Math.max(0, totalCash - settledOrPending);
 
@@ -289,6 +361,10 @@ function CashDeskInner({
   const [trMethod, setTrMethod] = useState<"cash" | "easypaisa" | "bank">("cash");
   const [trTrxId, setTrTrxId] = useState("");
   const [trReceiptPath, setTrReceiptPath] = useState<string | null>(null);
+  const [trReceiptImageData, setTrReceiptImageData] = useState<{
+    base64: string;
+    mimeType: ReceiptMimeType;
+  } | null>(null);
   const [trUploadingReceipt, setTrUploadingReceipt] = useState(false);
   const [trNotes, setTrNotes] = useState("");
   const [trSubmitting, setTrSubmitting] = useState(false);
@@ -432,37 +508,42 @@ function CashDeskInner({
         `${row.full_name} selected for ${row.amount.toLocaleString()} PKR settlement. Submit cash or online transfer below.`,
         "success"
       );
-      router.refresh();
     } finally {
       setOwnFeeBusy(null);
     }
   }
 
   // Identify students already tagged in pending transfers ([Students: REG-01, REG-02])
-  const pendingTransferRegIds = new Set<string>();
-  for (const t of transfers) {
-    if (t.status !== "pending" || !t.notes) continue;
-    const match = t.notes.match(/\[Students:\s*([^\]]+)\]/i);
-    if (match?.[1]) {
-      for (const code of match[1].split(",")) {
-        const trimmed = code.trim();
-        if (trimmed) pendingTransferRegIds.add(trimmed);
+  const pendingTransferRegIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const t of transfers) {
+      if (t.status !== "pending" || !t.notes) continue;
+      const match = t.notes.match(/\[Students:\s*([^\]]+)\]/i);
+      if (match?.[1]) {
+        for (const code of match[1].split(",")) {
+          const trimmed = code.trim();
+          if (trimmed) ids.add(trimmed);
+        }
       }
     }
-  }
+    return ids;
+  }, [transfers]);
 
-  const pendingEntries = entries.filter(
-    (e) => e.status !== "approved" && e.status !== "rejected"
+  const pendingEntries = useMemo(
+    () => entries.filter((e) => e.status !== "approved" && e.status !== "rejected"),
+    [entries]
   );
-  const selectablePendingEntries = pendingEntries.filter(
-    (e) => !pendingTransferRegIds.has(e.regId)
+  const selectablePendingEntries = useMemo(
+    () => pendingEntries.filter((e) => !pendingTransferRegIds.has(e.regId)),
+    [pendingEntries, pendingTransferRegIds]
   );
-  const selectedPendingEntries = selectablePendingEntries.filter((e) =>
-    selectedStudentIds.includes(e.id)
+  const selectedPendingEntries = useMemo(
+    () => selectablePendingEntries.filter((e) => selectedStudentIds.includes(e.id)),
+    [selectablePendingEntries, selectedStudentIds]
   );
-  const selectedTotal = selectedPendingEntries.reduce(
-    (sum, e) => sum + e.amount,
-    0
+  const selectedTotal = useMemo(
+    () => selectedPendingEntries.reduce((sum, e) => sum + e.amount, 0),
+    [selectedPendingEntries]
   );
 
   function toggleStudentForTransfer(id: string) {
@@ -482,42 +563,52 @@ function CashDeskInner({
     }
   }
 
-  const pendingCount = entries.filter(
-    (e) => e.status !== "approved" && e.status !== "rejected"
-  ).length;
+  const pendingCount = pendingEntries.length;
 
-  const filteredEntries = entries.filter((entry) => {
-    const matchesStatus =
-      studentStatusFilter === "all"
-        ? true
-        : studentStatusFilter === "approved"
-          ? entry.status === "approved"
-          : entry.status !== "approved" && entry.status !== "rejected";
-    if (!matchesStatus) return false;
+  const filteredEntries = useMemo(() => {
     const q = studentSearch.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      entry.fullName.toLowerCase().includes(q) ||
-      entry.regId.toLowerCase().includes(q) ||
-      entry.phone.toLowerCase().includes(q) ||
-      (entry.cnic ?? "").toLowerCase().includes(q)
-    );
-  });
+    return entries.filter((entry) => {
+      const matchesStatus =
+        studentStatusFilter === "all"
+          ? true
+          : studentStatusFilter === "approved"
+            ? entry.status === "approved"
+            : entry.status !== "approved" && entry.status !== "rejected";
+      if (!matchesStatus) return false;
+      if (!q) return true;
+      return (
+        entry.fullName.toLowerCase().includes(q) ||
+        entry.regId.toLowerCase().includes(q) ||
+        entry.phone.toLowerCase().includes(q) ||
+        (entry.cnic ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [entries, studentStatusFilter, studentSearch]);
 
-  const filteredApprovedEntries = approvedEntries.filter((entry) => {
+  const filteredApprovedEntries = useMemo(() => {
     const q = passSearch.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      entry.fullName.toLowerCase().includes(q) ||
-      entry.regId.toLowerCase().includes(q) ||
-      entry.phone.toLowerCase().includes(q)
+    if (!q) return approvedEntries;
+    return approvedEntries.filter(
+      (entry) =>
+        entry.fullName.toLowerCase().includes(q) ||
+        entry.regId.toLowerCase().includes(q) ||
+        entry.phone.toLowerCase().includes(q)
     );
-  });
+  }, [approvedEntries, passSearch]);
 
   const PAGE_STEP = 8;
-  const paginatedEntries = filteredEntries.slice(0, entriesVisible);
-  const paginatedTransfers = transfers.slice(0, transfersVisible);
-  const paginatedApprovedEntries = filteredApprovedEntries.slice(0, passesVisible);
+  const paginatedEntries = useMemo(
+    () => filteredEntries.slice(0, entriesVisible),
+    [filteredEntries, entriesVisible]
+  );
+  const paginatedTransfers = useMemo(
+    () => transfers.slice(0, transfersVisible),
+    [transfers, transfersVisible]
+  );
+  const paginatedApprovedEntries = useMemo(
+    () => filteredApprovedEntries.slice(0, passesVisible),
+    [filteredApprovedEntries, passesVisible]
+  );
 
   useEffect(() => {
     setEntriesVisible(PAGE_STEP);
@@ -539,13 +630,19 @@ function CashDeskInner({
   }
 
   const syncInFlightRef = useRef(false);
+  const lastSyncedMsRef = useRef(0);
 
   const handleRefreshData = useCallback(
     async (silent = false) => {
       if (syncInFlightRef.current) return;
+      const now = Date.now();
+      if (silent && now - lastSyncedMsRef.current < 8_000) return;
       syncInFlightRef.current = true;
-      if (!silent) setRefreshing(true);
-      window.dispatchEvent(new CustomEvent("awkum-sync-notifications"));
+      lastSyncedMsRef.current = now;
+      if (!silent) {
+        setRefreshing(true);
+        window.dispatchEvent(new CustomEvent("awkum-sync-notifications"));
+      }
       try {
         const res = await fetch("/api/cr/refresh", { cache: "no-store" });
         const json = (await res.json().catch(() => null)) as {
@@ -574,8 +671,9 @@ function CashDeskInner({
           if (Array.isArray(json.entries)) setEntries(json.entries);
           if (Array.isArray(json.transfers)) setTransfers(json.transfers);
           if (!silent) pushToast("Synced latest status.", "success");
+        } else if (!silent) {
+          router.refresh();
         }
-        if (!silent) router.refresh();
       } catch {
         if (!silent) {
           router.refresh();
@@ -589,15 +687,16 @@ function CashDeskInner({
     [pushToast, router]
   );
 
-  // Live Realtime + tab-focus sync so approvals, settings toggles & announcements apply instantly
+  // Live Realtime + tab-focus sync scoped strictly to this CR/GR's events
   useEffect(() => {
     const supabase = createSupabaseBrowserClient();
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleSilentSync = () => {
+    const scheduleSilentSync = (force = false) => {
+      if (force) lastSyncedMsRef.current = 0;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         void handleRefreshData(true);
-      }, 250);
+      }, 280);
     };
 
     const channel = supabase
@@ -610,7 +709,7 @@ function CashDeskInner({
           table: "cr_transfers",
           filter: `cr_staff_id=eq.${staffUserId}`,
         },
-        scheduleSilentSync
+        () => scheduleSilentSync(true)
       )
       .on(
         "postgres_changes",
@@ -620,7 +719,7 @@ function CashDeskInner({
           table: "registrations",
           filter: `collected_by_staff_id=eq.${staffUserId}`,
         },
-        scheduleSilentSync
+        () => scheduleSilentSync(true)
       )
       .on(
         "postgres_changes",
@@ -629,7 +728,7 @@ function CashDeskInner({
           schema: "public",
           table: "event_settings",
         },
-        scheduleSilentSync
+        () => scheduleSilentSync(true)
       )
       .on(
         "postgres_changes",
@@ -638,22 +737,42 @@ function CashDeskInner({
           schema: "public",
           table: "audit_log",
         },
-        scheduleSilentSync
+        (payload) => {
+          const row = (payload.new ?? {}) as {
+            action?: string;
+            staff_id?: string | null;
+            target_id?: string | null;
+          };
+          const act = row.action ?? "";
+          if (
+            act === "CR_ANNOUNCEMENT" ||
+            act === "CR_ANNOUNCEMENT_DELETED" ||
+            act === "CR_ANNOUNCEMENT_PINNED" ||
+            act === "TOGGLE_CR_PASSES" ||
+            row.target_id === staffUserId ||
+            ((act === "CR_TRANSFER_APPROVED" ||
+              act === "CR_TRANSFER_REJECTED" ||
+              act === "STAFF_TOGGLE_ACTIVE") &&
+              row.staff_id !== staffUserId)
+          ) {
+            scheduleSilentSync(true);
+          }
+        }
       )
       .subscribe();
 
-    const onFocusOrVisible = () => {
+    const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        scheduleSilentSync();
+        scheduleSilentSync(false);
       }
     };
-    window.addEventListener("focus", onFocusOrVisible);
-    document.addEventListener("visibilitychange", onFocusOrVisible);
+    window.addEventListener("focus", onVisibility);
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       if (timer) clearTimeout(timer);
-      window.removeEventListener("focus", onFocusOrVisible);
-      document.removeEventListener("visibilitychange", onFocusOrVisible);
+      window.removeEventListener("focus", onVisibility);
+      document.removeEventListener("visibilitychange", onVisibility);
       void supabase.removeChannel(channel);
     };
   }, [handleRefreshData, staffUserId]);
@@ -682,7 +801,8 @@ function CashDeskInner({
     file: File | undefined,
     onDone: (path: string) => void,
     setBusy: (b: boolean) => void,
-    setErr: (e: string | null) => void
+    setErr: (e: string | null) => void,
+    onCompressed?: (compressedFile: File) => void | Promise<void>
   ) {
     if (!file) return;
     setErr(null);
@@ -715,6 +835,9 @@ function CashDeskInner({
       }
 
       onDone(json.path);
+      if (onCompressed) {
+        await onCompressed(compressed);
+      }
       pushToast("Receipt uploaded", "success");
     } catch {
       setErr("Network error uploading receipt.");
@@ -797,15 +920,18 @@ function CashDeskInner({
       setPhone("");
       setCnic("");
       setEmail("");
-      pushToast(`Recorded ${json.regId}`, "success");
+      pushToast(
+        `Recorded ${json.regId}. Your cash submission is awaiting verification.`,
+        "success"
+      );
+      window.dispatchEvent(new CustomEvent("awkum-sync-notifications"));
       if (getBrowserNotificationPref(`awkum_browser_notify_cr_${staffUserId}`)) {
         sendBrowserNotification(
-          "Student Entry Recorded",
-          `${createdEntry.fullName} (${json.regId}) submitted.`,
+          "Payment Request Received",
+          `Your cash submission for ${createdEntry.fullName} (${json.regId}) has been received. Please wait while your request is being verified.`,
           `cr-reg-${json.regId}`
         );
       }
-      router.refresh();
     } catch {
       setError("Network error submitting entry.");
     } finally {
@@ -913,15 +1039,20 @@ function CashDeskInner({
       setTrAmount("");
       setTrTrxId("");
       setTrReceiptPath(null);
+      setTrReceiptImageData(null);
       setTrNotes("");
       if (includesOwnFee) {
         setOwnFeeStatus("pending_verification");
       }
-      pushToast("Transfer submitted to Admin for approval.", "success");
+      pushToast(
+        "Your payment request has been received. Please wait while your request is being verified.",
+        "success"
+      );
+      window.dispatchEvent(new CustomEvent("awkum-sync-notifications"));
       if (getBrowserNotificationPref(`awkum_browser_notify_cr_${staffUserId}`)) {
         sendBrowserNotification(
-          "Settlement Request Submitted",
-          `${t.amount.toLocaleString()} PKR sent to Admin for verification.`,
+          "Payment Request Received",
+          `Your payment request (${t.amount.toLocaleString()} PKR) has been received. Please wait while your request is being verified.`,
           `cr-tr-${t.id}`
         );
       }
@@ -1001,7 +1132,7 @@ function CashDeskInner({
     : null;
 
   return (
-    <div className="min-h-[100dvh] bg-[#faf8f5] bg-pass-grid text-slate-900 pb-10">
+    <div className="min-h-[100dvh] bg-[#faf8f5] bg-pass-grid text-slate-900 pb-20">
       <header className="sticky top-0 z-30 border-b border-[#e8e0d4] bg-[#faf8f5]/98">
         <div className="mx-auto max-w-2xl px-4 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1100,7 +1231,7 @@ function CashDeskInner({
               </button>
             )}
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <a
               href={`https://wa.me/${adminContactPhone
                 .replace(/\D/g, "")
@@ -1109,7 +1240,7 @@ function CashDeskInner({
               )}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[32px] inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 transition-colors shadow-2xs"
+              className="min-h-[34px] inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 transition-colors shadow-2xs"
             >
               <MessageCircle className="h-3.5 w-3.5 shrink-0" />
               WhatsApp Query
@@ -1120,7 +1251,7 @@ function CashDeskInner({
                 setShowOnboarding(true);
                 goToOnboardingStep(0);
               }}
-              className="min-h-[32px] inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-white px-3 text-[11px] font-bold text-orange-700 hover:bg-orange-50 transition-colors cursor-pointer shadow-2xs"
+              className="min-h-[34px] inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-white px-3 text-[11px] font-bold text-orange-700 hover:bg-orange-50 transition-colors cursor-pointer shadow-2xs"
             >
               <Compass className="h-3.5 w-3.5 shrink-0" />
               Portal Guide
@@ -1505,7 +1636,7 @@ function CashDeskInner({
                     variant="primary"
                     loading={ownFeeBusy === "pay"}
                     onClick={handlePayOwnFeeNow}
-                    className="shrink-0 bg-purple-700 hover:bg-purple-800"
+                    className="max-w-full shrink-0 bg-purple-700 hover:bg-purple-800 whitespace-normal text-center leading-tight sm:whitespace-nowrap"
                   >
                     Select {staffName} ({feeAmount.toLocaleString()} PKR)
                   </Button>
@@ -1641,9 +1772,13 @@ function CashDeskInner({
                     <Select
                       label="Transfer Method"
                       value={trMethod}
-                      onChange={(e) =>
-                        setTrMethod(e.target.value as "cash" | "easypaisa" | "bank")
-                      }
+                      onChange={(e) => {
+                        const nextMethod = e.target.value as "cash" | "easypaisa" | "bank";
+                        setTrMethod(nextMethod);
+                        if (nextMethod === "cash") {
+                          setTrReceiptImageData(null);
+                        }
+                      }}
                     >
                       <option value="cash">Cash Handover to Admin</option>
                       <option value="easypaisa">Online · Easypaisa Transfer</option>
@@ -1832,16 +1967,57 @@ function CashDeskInner({
                           accept="image/*"
                           className="sr-only"
                           disabled={trUploadingReceipt}
-                          onChange={(e) =>
-                            uploadReceiptFile(
-                              e.target.files?.[0],
+                          onChange={(e) => {
+                            const selectedFile = e.target.files?.[0];
+                            e.target.value = "";
+                            void uploadReceiptFile(
+                              selectedFile,
                               setTrReceiptPath,
                               setTrUploadingReceipt,
-                              setTrError
-                            )
-                          }
+                              setTrError,
+                              async (compressedFile) => {
+                                const encoded = await fileToBase64Receipt(compressedFile);
+                                setTrReceiptImageData(encoded);
+                              }
+                            );
+                          }}
                         />
                       </label>
+
+                      {trReceiptPath && (
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTrReceiptPath(null);
+                              setTrReceiptImageData(null);
+                            }}
+                            className="text-[11px] font-semibold text-slate-500 hover:text-rose-700 underline cursor-pointer"
+                          >
+                            Clear attached receipt
+                          </button>
+                        </div>
+                      )}
+
+                      {trReceiptImageData && (
+                        <ReceiptSlipCheckCard
+                          mode="cr_precheck"
+                          imageBase64={trReceiptImageData.base64}
+                          mimeType={trReceiptImageData.mimeType}
+                          expectedAmount={
+                            selectablePendingEntries.length > 0
+                              ? selectedTotal > 0
+                                ? selectedTotal
+                                : undefined
+                              : Number(trAmount) > 0
+                                ? Number(trAmount)
+                                : undefined
+                          }
+                          claimedTrxId={trTrxId}
+                          transferMethod={trMethod}
+                          autoScan={true}
+                        />
+                      )}
                     </div>
                   )}
 
@@ -1901,7 +2077,7 @@ function CashDeskInner({
                     return (
                       <div
                         key={t.id}
-                        className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3.5 space-y-2 text-xs"
+                        className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] min-w-0 max-w-full rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3.5 space-y-2 text-xs"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -1931,7 +2107,7 @@ function CashDeskInner({
                         </p>
 
                       {t.trxId && (
-                        <p className="font-mono-code text-slate-600">
+                        <p className="font-mono-code text-slate-600 break-all">
                           TRX: {t.trxId}
                         </p>
                       )}
@@ -1962,13 +2138,13 @@ function CashDeskInner({
                             href={t.receiptUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-white px-2.5 py-1 font-semibold text-slate-700 hover:border-orange-300"
+                            className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-white px-2.5 py-1 font-semibold text-slate-700 hover:border-orange-300"
                           >
                             Your Receipt
                             <ArrowUpRight className="h-3 w-3" />
                           </a>
                         ) : t.transferMethod === "cash" ? (
-                          <label className="inline-flex items-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 px-2.5 py-1 font-bold text-orange-800 hover:bg-orange-100 cursor-pointer">
+                          <label className="min-h-[34px] inline-flex items-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 px-2.5 py-1 font-bold text-orange-800 hover:bg-orange-100 cursor-pointer">
                             {uploadingCashReceiptId === t.id ? (
                               <>
                                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -2036,7 +2212,7 @@ function CashDeskInner({
                             href={t.adminReceiptUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-bold text-emerald-800 hover:bg-emerald-100"
+                            className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-bold text-emerald-800 hover:bg-emerald-100"
                           >
                             View Admin Return Receipt
                             <ArrowUpRight className="h-3 w-3" />
@@ -2130,7 +2306,7 @@ function CashDeskInner({
                       {paginatedApprovedEntries.map((entry) => (
                         <div
                           key={entry.id}
-                          className="py-3.5 space-y-2 text-xs"
+                          className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] min-w-0 py-3.5 space-y-2 text-xs"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <p className="font-bold text-slate-900 text-sm truncate">
@@ -2342,6 +2518,27 @@ function CashDeskInner({
           );
         })()}
       </Modal>
+
+      <CrAiIntroPopup
+        staffUserId={staffUserId}
+        staffName={staffName}
+        role={role}
+        pausedByHigherModal={Boolean(activeAnnouncementId)}
+      />
+
+      <AiCopilotDrawer
+        roleScope="cr_gr"
+        title={role === "gr" ? "GR AI Assistant" : "CR AI Assistant"}
+        subtitle="AWKUM CS Welcome & Farewell Party"
+        staffName={staffName}
+        staffRole={role}
+        starterChips={[
+          "How much fee is still pending from my class?",
+          "Show my students with unpaid dues",
+          "What is the EasyPaisa or Bank account number?",
+          "How does my role work step by step?",
+        ]}
+      />
     </div>
   );
 }

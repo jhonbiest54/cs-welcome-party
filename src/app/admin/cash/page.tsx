@@ -8,6 +8,10 @@ import {
   type CrCashSummaryItem,
 } from "@/components/admin/CashHandoverClient";
 import { getDueReminderCooldowns } from "@/lib/notifications/service";
+import {
+  buildLatestRequestMap,
+  compareByLatestRequestDesc,
+} from "@/lib/admin/sort-cr-requests";
 
 export const dynamic = "force-dynamic";
 
@@ -30,10 +34,9 @@ export default async function AdminCashPage() {
     admin
       .from("staff_profiles")
       .select(
-        "user_id, full_name, role, assigned_program, assigned_semester, assigned_section"
+        "user_id, full_name, role, assigned_program, assigned_semester, assigned_section, created_at"
       )
-      .in("role", ["cr", "gr"])
-      .order("full_name", { ascending: true }),
+      .in("role", ["cr", "gr"]),
     admin
       .from("registrations")
       .select("id, reg_id, full_name, phone, cnic, collected_by_staff_id, amount, status, created_at")
@@ -48,56 +51,64 @@ export default async function AdminCashPage() {
     admin
       .from("cr_transfers")
       .select("*")
-      .order("created_at", { ascending: false })
-      .limit(50),
+      .order("created_at", { ascending: false }),
   ]);
 
+  const latestRequestByCr = buildLatestRequestMap(crTransfers ?? []);
   const staffMap = new Map((crList ?? []).map((c) => [c.user_id, c.full_name]));
   const [ownFeeStates, initialDueCooldowns] = await Promise.all([
     getCrOwnFeeStates((crList ?? []).map((c) => c.user_id)),
     getDueReminderCooldowns(),
   ]);
 
-  const rows: CrCashSummaryItem[] = (crList ?? []).map((cr) => {
-    const entries = (cashRegs ?? []).filter(
-      (r) => r.collected_by_staff_id === cr.user_id
+  const rows: CrCashSummaryItem[] = (crList ?? [])
+    .map((cr) => {
+      const entries = (cashRegs ?? []).filter(
+        (r) => r.collected_by_staff_id === cr.user_id
+      );
+      const collected = entries.reduce((acc, r) => acc + r.amount, 0);
+      const approvedTotal = entries
+        .filter((r) => r.status === "approved")
+        .reduce((acc, r) => acc + r.amount, 0);
+      const handedOver = (crTransfers ?? [])
+        .filter((t) => t.cr_staff_id === cr.user_id && t.status === "approved")
+        .reduce((acc, t) => acc + t.amount, 0);
+      const availableCredit = Math.max(0, handedOver - approvedTotal);
+      const photoReadyPendingIds = entries
+        .filter((r) => r.status === "pending")
+        .map((r) => r.id);
+
+      const pendingTransfers = (crTransfers ?? [])
+        .filter((t) => t.cr_staff_id === cr.user_id && t.status === "pending")
+        .map((t) => ({
+          id: t.id,
+          amount: t.amount,
+          transferMethod: t.transfer_method,
+          trxId: t.trx_id,
+        }));
+
+      return {
+        userId: cr.user_id,
+        fullName: cr.full_name,
+        role: cr.role as "cr" | "gr",
+        classLabel: `${(cr.assigned_program ?? "").toUpperCase()} Sem ${cr.assigned_semester ?? ""} (${cr.assigned_section ?? ""})`,
+        totalStudents: entries.length,
+        photoReadyPendingIds,
+        collected,
+        handedOver,
+        availableCredit,
+        outstanding: Math.max(0, collected - handedOver),
+        ownFeeStatus: ownFeeStates[cr.user_id]?.status ?? "due",
+        latestRequestAt: latestRequestByCr.get(cr.user_id) ?? null,
+        pendingTransfers,
+      };
+    })
+    .sort((a, b) =>
+      compareByLatestRequestDesc(
+        { latestRequestAt: a.latestRequestAt, fullName: a.fullName },
+        { latestRequestAt: b.latestRequestAt, fullName: b.fullName }
+      )
     );
-    const collected = entries.reduce((acc, r) => acc + r.amount, 0);
-    const approvedTotal = entries
-      .filter((r) => r.status === "approved")
-      .reduce((acc, r) => acc + r.amount, 0);
-    const handedOver = (crTransfers ?? [])
-      .filter((t) => t.cr_staff_id === cr.user_id && t.status === "approved")
-      .reduce((acc, t) => acc + t.amount, 0);
-    const availableCredit = Math.max(0, handedOver - approvedTotal);
-    const photoReadyPendingIds = entries
-      .filter((r) => r.status === "pending")
-      .map((r) => r.id);
-
-    const pendingTransfers = (crTransfers ?? [])
-      .filter((t) => t.cr_staff_id === cr.user_id && t.status === "pending")
-      .map((t) => ({
-        id: t.id,
-        amount: t.amount,
-        transferMethod: t.transfer_method,
-        trxId: t.trx_id,
-      }));
-
-    return {
-      userId: cr.user_id,
-      fullName: cr.full_name,
-      role: cr.role as "cr" | "gr",
-      classLabel: `${(cr.assigned_program ?? "").toUpperCase()} Sem ${cr.assigned_semester ?? ""} (${cr.assigned_section ?? ""})`,
-      totalStudents: entries.length,
-      photoReadyPendingIds,
-      collected,
-      handedOver,
-      availableCredit,
-      outstanding: Math.max(0, collected - handedOver),
-      ownFeeStatus: ownFeeStates[cr.user_id]?.status ?? "due",
-      pendingTransfers,
-    };
-  });
 
   const recentHandovers = (handovers ?? []).map((h) => ({
     id: h.id,
@@ -108,7 +119,7 @@ export default async function AdminCashPage() {
   }));
 
   const transfers: AdminCrTransferItem[] = await Promise.all(
-    (crTransfers ?? []).map(async (t) => {
+    (crTransfers ?? []).slice(0, 50).map(async (t) => {
       const [receiptSigned, adminReceiptSigned] = await Promise.all([
         t.receipt_path
           ? admin.storage.from("receipts").createSignedUrl(t.receipt_path, 300)

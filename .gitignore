@@ -21,6 +21,8 @@ yarn-error.log*
 .env
 .env.*
 !.env.example
+api keys.txt
+*api*keys*.txt
 
 # TypeScript
 *.tsbuildinfo

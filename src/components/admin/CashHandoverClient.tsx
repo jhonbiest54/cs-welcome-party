@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -11,14 +11,18 @@ import {
   CheckCircle2,
   FileCheck2,
   Loader2,
+  MessageSquare,
   Send,
   Upload,
   XCircle,
 } from "lucide-react";
 import { Button, Card, Input, LoadMoreControls, Modal, useToast } from "@/components/ui";
 import { CameraCaptureModal } from "@/components/ui/CameraCaptureModal";
+import { AdminReceiptReadout } from "@/components/ai/AdminReceiptReadout";
+import { AiDraftAssistant } from "@/components/ai/AiDraftAssistant";
 import { compressImageClient } from "@/lib/client/compress-image";
 import { parseTransferNotes } from "@/lib/format/transfer-notes";
+import { compareByLatestRequestDesc } from "@/lib/admin/sort-cr-requests";
 import { formatCooldownRemaining } from "@/lib/notifications/cooldown";
 
 export interface CrCashSummaryItem {
@@ -33,6 +37,7 @@ export interface CrCashSummaryItem {
   availableCredit: number;
   outstanding: number;
   ownFeeStatus?: "due" | "pending_verification" | "verified";
+  latestRequestAt?: string | null;
   pendingTransfers: Array<{
     id: string;
     amount: number;
@@ -75,6 +80,59 @@ function formatPktDateTime(iso: string): string {
     return new Date(iso).toLocaleString();
   }
 }
+
+interface DirectMessagePreset {
+  id: string;
+  label: string;
+  priority: "normal" | "urgent";
+  title: string;
+  buildBody: (target: CrCashSummaryItem) => string;
+}
+
+const DIRECT_MESSAGE_PRESETS: DirectMessagePreset[] = [
+  {
+    id: "urgent_settlement",
+    label: "Urgent Settlement",
+    priority: "urgent",
+    title: "Urgent Settlement Follow-Up",
+    buildBody: (target) =>
+      target.outstanding > 0
+        ? `Assalam-o-Alaikum ${target.fullName}, please settle your pending ${target.outstanding.toLocaleString()} PKR class collection with Admin at your earliest convenience so your students' verification and passes are not delayed.`
+        : `Assalam-o-Alaikum ${target.fullName}, please complete your pending settlement and own fee submission at your earliest convenience so your class records stay cleared.`,
+  },
+  {
+    id: "missing_proof",
+    label: "Missing Proof / TRX",
+    priority: "urgent",
+    title: "Receipt / TRX Verification Needed",
+    buildBody: (target) =>
+      `Assalam-o-Alaikum ${target.fullName}, kindly upload or re-check a clear payment receipt screenshot and accurate Transaction ID (TRX) in your Transfer History so Admin can verify your request right away.`,
+  },
+  {
+    id: "passes_unlocked",
+    label: "Passes Ready",
+    priority: "normal",
+    title: "Passes Ready for Download",
+    buildBody: (target) =>
+      `Assalam-o-Alaikum ${target.fullName}, your approved passes are ready. Please check your Passes tab to download QR Entry Passes for your verified students (${target.classLabel}) and share event reminders.`,
+  },
+  {
+    id: "deadline_cutoff",
+    label: "Deadline Reminder",
+    priority: "urgent",
+    title: "Section Collection Deadline Reminder",
+    buildBody: (target) =>
+      `Assalam-o-Alaikum ${target.fullName}, kindly finalize all pending student registrations and submit collected funds before today's cutoff so ${target.classLabel} passes are processed on time.`,
+  },
+  {
+    id: "appreciation",
+    label: "Thank You / Verified",
+    priority: "normal",
+    title: "Records Confirmed — Thank You",
+    buildBody: (target) =>
+      `Assalam-o-Alaikum ${target.fullName}, thank you for your prompt coordination and clean records for ${target.classLabel}! Keep checking your Notification Bell for event-day updates.`,
+  },
+];
 
 export function CashHandoverClient({
   rows,
@@ -139,6 +197,73 @@ export function CashHandoverClient({
     useState<Record<string, number>>(initialDueCooldowns);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
+  // Targeted direct message composer state (strictly separate from 6h due cooldown)
+  const [dmTarget, setDmTarget] = useState<CrCashSummaryItem | null>(null);
+  const [dmTitle, setDmTitle] = useState("");
+  const [dmMessage, setDmMessage] = useState("");
+  const [dmPriority, setDmPriority] = useState<"normal" | "urgent">("normal");
+  const [dmSending, setDmSending] = useState(false);
+
+  function openDirectMessageModal(target: CrCashSummaryItem) {
+    setDmTarget(target);
+    setDmTitle("");
+    setDmMessage("");
+    setDmPriority("normal");
+  }
+
+  function applyDirectMessagePreset(preset: DirectMessagePreset) {
+    if (!dmTarget) return;
+    setDmTitle(preset.title);
+    setDmMessage(preset.buildBody(dmTarget));
+    setDmPriority(preset.priority);
+  }
+
+  async function handleSendDirectMessage(e: React.FormEvent) {
+    e.preventDefault();
+    if (!dmTarget) return;
+    const cleanMsg = dmMessage.trim();
+    if (cleanMsg.length < 3) {
+      pushToast("Please select a preset or enter at least 3 characters.", "error");
+      return;
+    }
+
+    setDmSending(true);
+    try {
+      const res = await fetch("/api/admin/cr-direct-message", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          crStaffId: dmTarget.userId,
+          title: dmTitle.trim() || undefined,
+          message: cleanMsg,
+          priority: dmPriority,
+        }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+
+      if (!res.ok || !json?.ok) {
+        pushToast(json?.error ?? "Could not send direct message.", "error");
+        return;
+      }
+
+      pushToast(
+        `Direct message sent privately to ${dmTarget.fullName}.`,
+        "success"
+      );
+      setDmTarget(null);
+      setDmTitle("");
+      setDmMessage("");
+      setDmPriority("normal");
+    } catch {
+      pushToast("Network error while sending direct message.", "error");
+    } finally {
+      setDmSending(false);
+    }
+  }
+
   useEffect(() => {
     setDueCooldowns(initialDueCooldowns);
   }, [initialDueCooldowns]);
@@ -147,6 +272,17 @@ export function CashHandoverClient({
     const id = setInterval(() => setNowMs(Date.now()), 30_000);
     return () => clearInterval(id);
   }, []);
+
+  const sortedRows = useMemo(
+    () =>
+      [...rows].sort((a, b) =>
+        compareByLatestRequestDesc(
+          { latestRequestAt: a.latestRequestAt, fullName: a.fullName },
+          { latestRequestAt: b.latestRequestAt, fullName: b.fullName }
+        )
+      ),
+    [rows]
+  );
 
   const pendingCount = transfers.filter((t) => t.status === "pending").length;
   const dueRows = rows.filter(
@@ -667,7 +803,7 @@ export function CashHandoverClient({
       {/* Per-CR Reconciliation Cards */}
       {activeTab === "cards" && (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {rows.map((r) => (
+        {sortedRows.map((r) => (
           <Card
             key={r.userId}
             className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] p-5 space-y-4"
@@ -723,47 +859,59 @@ export function CashHandoverClient({
                     {r.outstanding > 0 ? "Cash Due" : "Settled"}
                   </span>
                 </div>
-                {(() => {
-                  const hasDues = r.outstanding > 0 || r.ownFeeStatus === "due";
-                  const cooldownRem = formatCooldownRemaining(
-                    dueCooldowns[r.userId],
-                    nowMs
-                  );
-                  const isLocked = !hasDues || Boolean(cooldownRem);
-                  const busy = notifyingCrId === r.userId;
-                  const tooltip = cooldownRem
-                    ? `Cooldown active · Next notify in ${cooldownRem}`
-                    : hasDues
-                      ? `Send payment due reminder to this ${r.role.toUpperCase()}`
-                      : "Cleared — no dues pending";
-                  return (
-                    <button
-                      type="button"
-                      disabled={isLocked || busy}
-                      onClick={() =>
-                        handleNotifyDueCrs("single", r.userId, r.fullName)
-                      }
-                      title={tooltip}
-                      aria-label={tooltip}
-                      className={`h-7 px-2 inline-flex items-center justify-center gap-1 rounded-full border text-[10px] font-bold transition-colors ${
-                        !isLocked
-                          ? "border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100 cursor-pointer"
-                          : "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed opacity-70"
-                      }`}
-                    >
-                      {busy ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <Bell className="h-3 w-3 shrink-0" />
-                      )}
-                      {cooldownRem && (
-                        <span className="font-mono-code whitespace-nowrap">
-                          {cooldownRem}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })()}
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  {(() => {
+                    const hasDues = r.outstanding > 0 || r.ownFeeStatus === "due";
+                    const cooldownRem = formatCooldownRemaining(
+                      dueCooldowns[r.userId],
+                      nowMs
+                    );
+                    const isLocked = !hasDues || Boolean(cooldownRem);
+                    const busy = notifyingCrId === r.userId;
+                    const tooltip = cooldownRem
+                      ? `Cooldown active · Next notify in ${cooldownRem}`
+                      : hasDues
+                        ? `Send payment due reminder to this ${r.role.toUpperCase()}`
+                        : "Cleared — no dues pending";
+                    return (
+                      <button
+                        type="button"
+                        disabled={isLocked || busy}
+                        onClick={() =>
+                          handleNotifyDueCrs("single", r.userId, r.fullName)
+                        }
+                        title={tooltip}
+                        aria-label={tooltip}
+                        className={`h-7 px-2 inline-flex items-center justify-center gap-1 rounded-full border text-[10px] font-bold transition-colors ${
+                          !isLocked
+                            ? "border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100 cursor-pointer"
+                            : "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed opacity-70"
+                        }`}
+                      >
+                        {busy ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Bell className="h-3 w-3 shrink-0" />
+                        )}
+                        {cooldownRem && (
+                          <span className="font-mono-code whitespace-nowrap">
+                            {cooldownRem}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })()}
+                  <button
+                    type="button"
+                    onClick={() => openDirectMessageModal(r)}
+                    title={`Send direct message to ${r.fullName} (no cooldown)`}
+                    aria-label={`Send direct message to ${r.fullName}`}
+                    className="h-7 px-2.5 inline-flex items-center justify-center gap-1 rounded-full border border-[#dfd7cb] bg-white text-[10px] font-bold text-slate-700 hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <MessageSquare className="h-3 w-3 shrink-0" />
+                    <span>Message</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -962,6 +1110,18 @@ export function CashHandoverClient({
                 No CR receipt screenshot attached yet.
               </div>
             )}
+
+            {reviewTransfer && (
+              <AdminReceiptReadout
+                transferId={reviewTransfer.id}
+                hasReceipt={Boolean(reviewTransfer.receiptUrl)}
+                claimedAmountPkr={reviewTransfer.amount}
+                claimedTrxId={reviewTransfer.trxId}
+                transferMethod={
+                  reviewTransfer.transferMethod as "easypaisa" | "bank" | "cash"
+                }
+              />
+            )}
           </div>
 
           {/* Right Column: Pending Students + Notes + Return Receipt + Actions */}
@@ -1115,6 +1275,135 @@ export function CashHandoverClient({
             </div>
           </div>
         </div>
+      </Modal>
+      <Modal
+        open={dmTarget !== null}
+        onClose={() => {
+          if (!dmSending) setDmTarget(null);
+        }}
+        title={
+          dmTarget
+            ? `Message ${dmTarget.fullName} (${dmTarget.role.toUpperCase()})`
+            : "Direct Message"
+        }
+        size="md"
+      >
+        {dmTarget && (
+          <form onSubmit={handleSendDirectMessage} className="space-y-4">
+            <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="min-w-0">
+                <p className="font-bold text-slate-900 truncate">
+                  {dmTarget.fullName} · {dmTarget.role.toUpperCase()}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {dmTarget.classLabel} · Outstanding:{" "}
+                  {dmTarget.outstanding.toLocaleString()} PKR
+                </p>
+              </div>
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono-code text-[10px] font-bold text-emerald-700 whitespace-nowrap">
+                Private · No Cooldown
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Quick Presets (Tap to Fill)
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {DIRECT_MESSAGE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => applyDirectMessagePreset(preset)}
+                    className={`min-h-[32px] rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                      dmTitle === preset.title
+                        ? "border-orange-500 bg-orange-600 text-white"
+                        : "border-[#dfd7cb] bg-white text-slate-700 hover:border-orange-300 hover:bg-orange-50 hover:text-orange-800"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <AiDraftAssistant
+              target="direct_message"
+              currentNotes={dmMessage}
+              priority={dmPriority}
+              recipientCrStaffId={dmTarget.userId}
+              onInsert={({ title, message, priority }) => {
+                setDmTitle(title);
+                setDmMessage(message);
+                setDmPriority(priority);
+              }}
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="sm:col-span-2">
+                <Input
+                  label="Headline / Title (Optional)"
+                  value={dmTitle}
+                  onChange={(e) => setDmTitle(e.target.value)}
+                  maxLength={120}
+                  placeholder="e.g. Direct Notice from Admin"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Priority
+                </label>
+                <select
+                  value={dmPriority}
+                  onChange={(e) =>
+                    setDmPriority(e.target.value as "normal" | "urgent")
+                  }
+                  className="w-full min-h-[44px] rounded-xl border border-[#dfd7cb] bg-white px-3 text-sm font-semibold text-slate-900 focus:border-orange-500 focus:outline-none"
+                >
+                  <option value="normal">Normal</option>
+                  <option value="urgent">Urgent</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">
+                Custom Message (Delivered Only to {dmTarget.fullName})
+              </label>
+              <textarea
+                rows={4}
+                required
+                minLength={3}
+                maxLength={1000}
+                value={dmMessage}
+                onChange={(e) => setDmMessage(e.target.value)}
+                placeholder={`Write a direct message for ${dmTarget.fullName} or tap a quick preset above...`}
+                className="w-full rounded-xl border border-[#dfd7cb] bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-orange-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                disabled={dmSending}
+                onClick={() => setDmTarget(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="md"
+                loading={dmSending}
+              >
+                <Send className="h-4 w-4 shrink-0" />
+                Send Message
+              </Button>
+            </div>
+          </form>
+        )}
       </Modal>
       <CameraCaptureModal
         open={cameraOpen}

@@ -93,13 +93,6 @@ export async function POST(request: NextRequest) {
       nextPhotoPath = path;
     }
 
-    if (!nextPhotoPath) {
-      return NextResponse.json(
-        { error: "A portrait photo is required before resubmitting." },
-        { status: 400 }
-      );
-    }
-
     let nextTrxId = reg.trx_id;
     let nextPayerName = reg.payer_name;
     let nextPayerRef = reg.payer_ref;

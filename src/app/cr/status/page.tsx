@@ -10,6 +10,10 @@ import {
 import { redirect } from "next/navigation";
 import { requireStaffPage } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import {
+  PAYMENT_DELAY_THRESHOLD_MS,
+  processOverduePendingPaymentNotifications,
+} from "@/lib/notifications/payment-reminders";
 import { CrOwnFeeForm } from "@/components/cr/CrOwnFeeForm";
 import { CrRefreshButton } from "@/components/cr/CrRefreshButton";
 import { LogoutButton } from "@/components/auth/LogoutButton";
@@ -36,7 +40,11 @@ export default async function CrStatusPage() {
   }
 
   const admin = createSupabaseAdminClient();
-  const [{ data: settings }, { data: accounts }] = await Promise.all([
+  await processOverduePendingPaymentNotifications({
+    staffUserId: profile.user_id,
+  }).catch(() => undefined);
+
+  const [{ data: settings }, { data: accounts }, { data: ownReg }] = await Promise.all([
     admin
       .from("event_settings")
       .select("admin_contact_phone, fee_amount")
@@ -47,7 +55,19 @@ export default async function CrStatusPage() {
       .select("id, method, label, account_title, account_number, bank_name")
       .eq("active", true)
       .order("sort_order", { ascending: true }),
+    profile.own_registration_id
+      ? admin
+          .from("registrations")
+          .select("created_at, status")
+          .eq("id", profile.own_registration_id)
+          .maybeSingle<{ created_at: string; status: string }>()
+      : Promise.resolve({ data: null }),
   ]);
+
+  const ownFeeDelayedOver2h =
+    profile.onboarding_status === "fee_submitted" &&
+    ownReg?.status === "pending" &&
+    Date.now() - Date.parse(ownReg.created_at) >= PAYMENT_DELAY_THRESHOLD_MS;
 
   const adminPhone = settings?.admin_contact_phone ?? "03341043109";
   const feeAmount = settings?.fee_amount ?? 2000;
@@ -134,14 +154,14 @@ export default async function CrStatusPage() {
         )}
 
         {stage === "fee_submitted" && (
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             <h1 className="text-2xl font-bold text-slate-900">
               Party Fee Under Verification
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Your fee receipt has been logged. As soon as an admin confirms your
-              payment, your personal Entry Pass will be issued and your CR/GR
-              Cash Desk will unlock automatically.
+              {ownFeeDelayedOver2h
+                ? "Thank you for your patience — we apologize for the delay. Your payment verification is still in queue and will be completed shortly."
+                : "Your payment request has been received. Please wait while your request is being verified. As soon as an admin confirms your payment, your personal Entry Pass will be issued and your CR/GR Cash Desk will unlock automatically."}
             </p>
           </div>
         )}

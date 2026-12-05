@@ -8,6 +8,7 @@ import {
   CheckCheck,
   Loader2,
   Megaphone,
+  MessageSquare,
   Pin,
   PinOff,
   RefreshCw,
@@ -205,11 +206,43 @@ export function NotificationBell({
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "audit_log" },
-        scheduleFeedSync
+        (payload) => {
+          const row = (payload.new ?? {}) as {
+            action?: string;
+            staff_id?: string | null;
+            target_id?: string | null;
+          };
+          const act = row.action ?? "";
+          if (
+            act === "CR_ANNOUNCEMENT_SEEN" ||
+            act === "CR_ANNOUNCEMENT_ACK" ||
+            act === "CR_CREDENTIAL_SNAPSHOT"
+          ) {
+            return;
+          }
+          if (
+            audience === "cr" &&
+            !act.startsWith("CR_ANNOUNCEMENT") &&
+            row.staff_id !== userId &&
+            row.target_id !== userId &&
+            act !== "CR_TRANSFER_APPROVED" &&
+            act !== "CR_TRANSFER_REJECTED"
+          ) {
+            return;
+          }
+          scheduleFeedSync();
+        }
       )
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "cr_transfers" },
+        audience === "cr"
+          ? {
+              event: "*",
+              schema: "public",
+              table: "cr_transfers",
+              filter: `cr_staff_id=eq.${userId}`,
+            }
+          : { event: "*", schema: "public", table: "cr_transfers" },
         scheduleFeedSync
       )
       .subscribe();
@@ -412,9 +445,17 @@ export function NotificationBell({
                         {n.kind === "announcement" && (
                           <Megaphone className="h-3.5 w-3.5 text-orange-600 shrink-0 mt-0.5" />
                         )}
+                        {n.kind === "direct" && (
+                          <MessageSquare className="h-3.5 w-3.5 text-orange-600 shrink-0 mt-0.5" />
+                        )}
                         <span className="break-words">{n.title}</span>
                       </p>
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {n.kind === "direct" && (
+                          <span className="inline-flex items-center rounded-full border border-orange-200 bg-white px-1.5 py-0.5 font-mono-code text-[9px] font-bold uppercase text-orange-700">
+                            Direct
+                          </span>
+                        )}
                         {n.pinned && (
                           <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono-code text-[9px] font-bold uppercase text-amber-800">
                             Pinned
@@ -448,7 +489,7 @@ export function NotificationBell({
                         </span>
                       </div>
                     </div>
-                    {n.kind === "announcement" ? (
+                    {n.kind === "announcement" || n.kind === "direct" ? (
                       <RichAnnouncementBody
                         message={previewText}
                         fullMessage={n.body}
@@ -477,7 +518,7 @@ export function NotificationBell({
                         {isExpanded ? "Show less" : "Read more"}
                       </button>
                     )}
-                    {n.kind === "announcement" && n.authorName && (
+                    {(n.kind === "announcement" || n.kind === "direct") && n.authorName && (
                       <p className="pt-1 text-[11px] font-semibold text-slate-600">
                         By {n.authorName}
                       </p>

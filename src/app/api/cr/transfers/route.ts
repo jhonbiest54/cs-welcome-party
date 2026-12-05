@@ -3,6 +3,7 @@ import { z } from "zod";
 import { checkStaffSession } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { stripTrxHash } from "@/lib/validation/registration";
+import { recordInstantPaymentConfirmation } from "@/lib/notifications/payment-reminders";
 
 const createTransferSchema = z
   .object({
@@ -211,17 +212,28 @@ export async function POST(request: NextRequest) {
     receiptUrl = signed?.signedUrl ?? null;
   }
 
-  await admin.from("audit_log").insert({
-    staff_id: session.userId,
-    action: "CR_TRANSFER_SUBMITTED",
-    target_id: inserted.id,
-    meta: {
-      crName: session.profile.full_name,
+  await Promise.all([
+    admin.from("audit_log").insert({
+      staff_id: session.userId,
+      action: "CR_TRANSFER_SUBMITTED",
+      target_id: inserted.id,
+      meta: {
+        crName: session.profile.full_name,
+        amount: inserted.amount,
+        method: inserted.transfer_method,
+        isOwnFee: includesOwnFee,
+      },
+    }),
+    recordInstantPaymentConfirmation({
+      staffUserId: session.userId,
+      targetId: inserted.id,
+      submissionType: "transfer",
       amount: inserted.amount,
       method: inserted.transfer_method,
+      submittedAt: inserted.created_at,
       isOwnFee: includesOwnFee,
-    },
-  });
+    }),
+  ]);
 
   return NextResponse.json({ ok: true, transfer: inserted, receiptUrl }, { status: 201 });
 }

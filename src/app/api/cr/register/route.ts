@@ -10,6 +10,7 @@ import {
   stripTrxHash,
 } from "@/lib/validation/registration";
 import { getCrStats } from "@/lib/cr/stats";
+import { recordInstantPaymentConfirmation } from "@/lib/notifications/payment-reminders";
 
 function normalizeCnic(raw: string): string | null {
   const digits = raw.replace(/\D/g, "");
@@ -281,6 +282,7 @@ export async function POST(request: NextRequest) {
 
     let createdId: string | null = null;
     let createdRegId: string | null = null;
+    let createdAtIso: string | null = null;
     for (let attempt = 0; attempt < 10; attempt++) {
       const candidateId = generateRegId(prefix, attempt >= 6);
       const { data: inserted, error: insertErr } = await admin
@@ -321,12 +323,13 @@ export async function POST(request: NextRequest) {
           ip_hash: ipHash,
           status: "pending",
         })
-        .select("id, reg_id")
+        .select("id, reg_id, created_at")
         .single();
 
       if (!insertErr && inserted) {
         createdId = inserted.id;
         createdRegId = inserted.reg_id;
+        createdAtIso = inserted.created_at;
         break;
       }
       if (insertErr && insertErr.code === "23505") {
@@ -367,17 +370,32 @@ export async function POST(request: NextRequest) {
     }
 
     const stats = await getCrStats(userId);
-    await admin.from("audit_log").insert({
-      staff_id: userId,
-      action: "CR_STUDENT_REGISTERED",
-      target_id: createdId,
-      meta: {
-        regId: createdRegId,
-        studentName: parsed.data.fullName.trim().replace(/\s+/g, " "),
-        crName: profile.full_name,
-        amount: settings.fee_amount,
-      },
-    });
+    const cleanStudentName = parsed.data.fullName.trim().replace(/\s+/g, " ");
+    await Promise.all([
+      admin.from("audit_log").insert({
+        staff_id: userId,
+        action: "CR_STUDENT_REGISTERED",
+        target_id: createdId,
+        meta: {
+          regId: createdRegId,
+          studentName: cleanStudentName,
+          crName: profile.full_name,
+          amount: settings.fee_amount,
+        },
+      }),
+      createdId
+        ? recordInstantPaymentConfirmation({
+            staffUserId: userId,
+            targetId: createdId,
+            submissionType: "cash_entry",
+            amount: settings.fee_amount,
+            method: parsed.data.payMethod,
+            submittedAt: createdAtIso ?? new Date().toISOString(),
+            studentName: cleanStudentName,
+            regId: createdRegId,
+          })
+        : Promise.resolve(),
+    ]);
     return NextResponse.json(
       {
         ok: true,

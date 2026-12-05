@@ -1,6 +1,11 @@
 import "server-only";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { DUE_NOTIFY_COOLDOWN_MS } from "@/lib/notifications/cooldown";
+import {
+  AUDIT_PAYMENT_CONFIRMED,
+  AUDIT_PAYMENT_DELAY,
+  processOverduePendingPaymentNotifications,
+} from "@/lib/notifications/payment-reminders";
 import { stripRoleFromName } from "@/lib/format/author";
 import type { StaffRole } from "@/types/database";
 
@@ -27,7 +32,7 @@ export interface AnnouncementItem {
 
 export interface AppNotificationItem {
   id: string;
-  kind: "announcement" | "transfer" | "own_fee" | "registration" | "application";
+  kind: "announcement" | "direct" | "transfer" | "own_fee" | "registration" | "application";
   title: string;
   body: string;
   authorName?: string;
@@ -377,6 +382,11 @@ export async function getNotificationsFeedForUser(params: {
     return { items, unreadCount, announcements };
   }
 
+  // Evaluate any pending online/cash submissions >= 2h old before building feed
+  await processOverduePendingPaymentNotifications({ staffUserId: params.userId }).catch(
+    () => undefined
+  );
+
   // CR / GR notifications + announcements
   const [announcements, { data: crLogs }] = await Promise.all([
     listActiveAnnouncements(params.userId),
@@ -390,10 +400,19 @@ export async function getNotificationsFeedForUser(params: {
         "CR_OWN_FEE_VERIFIED",
         "CR_STUDENT_REGISTERED",
         "CR_DUE_PAYMENT_REMINDER",
+        "CR_DIRECT_MESSAGE",
+        AUDIT_PAYMENT_CONFIRMED,
+        AUDIT_PAYMENT_DELAY,
       ])
       .order("at", { ascending: false })
-      .limit(80),
+      .limit(100),
   ]);
+
+  const confirmedTargets = new Set(
+    (crLogs ?? [])
+      .filter((r) => r.action === AUDIT_PAYMENT_CONFIRMED && r.staff_id === params.userId && r.target_id)
+      .map((r) => r.target_id as string)
+  );
 
   const items: AppNotificationItem[] = [];
 
@@ -418,16 +437,64 @@ export async function getNotificationsFeedForUser(params: {
     const meta = (row.meta as Record<string, unknown> | null) ?? {};
     const read = new Date(row.at).getTime() <= lastReadMs;
 
-    if (row.action === "CR_TRANSFER_SUBMITTED" && row.staff_id === params.userId) {
+    if (row.action === AUDIT_PAYMENT_CONFIRMED && row.staff_id === params.userId) {
+      const isOwnFee = Boolean(meta.isOwnFee);
+      const subType = meta.submissionType;
+      const title =
+        typeof meta.title === "string" ? meta.title : "Payment Request Received";
+      const body =
+        typeof meta.body === "string"
+          ? meta.body
+          : "Your payment request has been received. Please wait while your request is being verified.";
+      items.push({
+        id: `audit-${row.id}`,
+        kind:
+          subType === "cash_entry"
+            ? "registration"
+            : isOwnFee
+              ? "own_fee"
+              : "transfer",
+        title,
+        body,
+        createdAt: row.at,
+        read,
+      });
+    } else if (
+      row.action === AUDIT_PAYMENT_DELAY &&
+      row.staff_id === params.userId
+    ) {
+      const isOwnFee = Boolean(meta.isOwnFee);
+      const title =
+        typeof meta.title === "string"
+          ? meta.title
+          : "Verification In Queue · Apology for Delay";
+      const body =
+        typeof meta.body === "string"
+          ? meta.body
+          : "Thank you for your patience — we apologize for the delay. Your payment verification is still in queue and will be completed shortly.";
+      items.push({
+        id: `audit-${row.id}`,
+        kind: isOwnFee ? "own_fee" : "transfer",
+        title,
+        body,
+        createdAt: row.at,
+        read,
+        priority: "urgent",
+      });
+    } else if (
+      row.action === "CR_TRANSFER_SUBMITTED" &&
+      row.staff_id === params.userId
+    ) {
+      if (row.target_id && confirmedTargets.has(row.target_id)) continue;
       const amount = typeof meta.amount === "number" ? meta.amount : 0;
       const isOwnFee = Boolean(meta.isOwnFee);
       items.push({
         id: `audit-${row.id}`,
         kind: isOwnFee ? "own_fee" : "transfer",
         title: isOwnFee
-          ? `Own Fee Settlement Submitted (${amount.toLocaleString()} PKR)`
-          : `Settlement Submitted (${amount.toLocaleString()} PKR)`,
-        body: `Sent via ${String(meta.method ?? "cash").toUpperCase()} for Admin review.`,
+          ? `Own Fee Request Received (${amount.toLocaleString()} PKR)`
+          : `Payment Request Received (${amount.toLocaleString()} PKR)`,
+        body: `Sent via ${String(meta.method ?? "cash").toUpperCase()}. Please wait while your request is being verified.`,
         createdAt: row.at,
         read,
       });
@@ -463,6 +530,28 @@ export async function getNotificationsFeedForUser(params: {
         read,
       });
     } else if (
+      row.action === "CR_DIRECT_MESSAGE" &&
+      row.target_id === params.userId
+    ) {
+      const dmTitle =
+        typeof meta.title === "string" && meta.title.trim()
+          ? meta.title.trim()
+          : "Direct Notice from Admin";
+      const dmBody = typeof meta.message === "string" ? meta.message : "";
+      const dmSender = formatDisplayAuthor(
+        typeof meta.senderName === "string" ? meta.senderName : ""
+      );
+      items.push({
+        id: `audit-${row.id}`,
+        kind: "direct",
+        title: dmTitle,
+        body: dmBody,
+        authorName: dmSender,
+        createdAt: row.at,
+        read,
+        priority: meta.priority === "urgent" ? "urgent" : "normal",
+      });
+    } else if (
       row.action === "CR_DUE_PAYMENT_REMINDER" &&
       row.target_id === params.userId
     ) {
@@ -487,6 +576,7 @@ export async function getNotificationsFeedForUser(params: {
       row.action === "CR_STUDENT_REGISTERED" &&
       row.staff_id === params.userId
     ) {
+      if (row.target_id && confirmedTargets.has(row.target_id)) continue;
       const studentName =
         typeof meta.studentName === "string" ? meta.studentName : "Student";
       const regId = typeof meta.regId === "string" ? meta.regId : "";

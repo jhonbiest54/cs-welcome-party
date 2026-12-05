@@ -35,3 +35,24 @@ export function getServerEnv() {
     TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY,
   });
 }
+
+function normalizeOptionalString(value: string | undefined): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export function getOptionalRedisEnv(
+  source: Record<string, string | undefined> = process.env
+): { url: string; token: string } | null {
+  const url = normalizeOptionalString(source.UPSTASH_REDIS_REST_URL);
+  const token = normalizeOptionalString(source.UPSTASH_REDIS_REST_TOKEN);
+  if (!url || !token) return null;
+  const parsed = z
+    .object({
+      url: z.string().url(),
+      token: z.string().min(10),
+    })
+    .safeParse({ url, token });
+  return parsed.success ? parsed.data : null;
+}
