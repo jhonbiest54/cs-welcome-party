@@ -364,10 +364,10 @@ export function AiCopilotDrawer({
       return;
     }
 
-    const stepSize = totalLen > 450 ? 6 : totalLen > 200 ? 4 : 3;
+    const stepSize = totalLen > 450 ? 18 : totalLen > 200 ? 12 : 8;
     const timer = window.setTimeout(() => {
       setStreamedChars((prev) => Math.min(totalLen, prev + stepSize));
-    }, 16);
+    }, 12);
 
     return () => window.clearTimeout(timer);
   }, [streamingMsgId, streamedChars, messages]);
@@ -1144,12 +1144,7 @@ export function AiCopilotDrawer({
 
               return (
                 <div key={msg.id} className="flex flex-col items-start gap-1.5">
-                  <div className="max-w-[90%] rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-[12.5px] leading-relaxed break-words bg-white border border-[#e7dfd4] text-[#2a241e] shadow-2xs">
-                    {msg.provider === "offline" && (
-                      <div className="mb-1.5 inline-flex items-center gap-1 rounded-full bg-[#fff7ed] border border-[#f3d4b4] px-2 py-0.5 text-[10px] font-bold text-[#c2410c]">
-                        <span>Offline Portal Guide</span>
-                      </div>
-                    )}
+                  <div className="max-w-[93%] sm:max-w-[90%] rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-[12.5px] sm:text-[13px] leading-relaxed break-words bg-white border border-[#e7dfd4] text-[#2a241e] shadow-2xs">
                     {renderFormattedAiContent(displayedContent)}
                     {isStreamingThis && (
                       <span

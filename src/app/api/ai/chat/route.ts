@@ -232,7 +232,7 @@ export async function POST(request: NextRequest) {
       const result = await callAi({
         systemPrompt,
         messages,
-        maxOutputTokens: 900,
+        maxOutputTokens: 650,
         temperature: 0.2,
         timeoutMs: 3200,
         providerOrder: ["groq", "openrouter", "gemini"],
