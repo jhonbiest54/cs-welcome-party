@@ -364,10 +364,10 @@ export function AiCopilotDrawer({
       return;
     }
 
-    const stepSize = totalLen > 450 ? 18 : totalLen > 200 ? 12 : 8;
+    const stepSize = totalLen > 450 ? 5 : totalLen > 200 ? 4 : 3;
     const timer = window.setTimeout(() => {
       setStreamedChars((prev) => Math.min(totalLen, prev + stepSize));
-    }, 12);
+    }, 22);
 
     return () => window.clearTimeout(timer);
   }, [streamingMsgId, streamedChars, messages]);

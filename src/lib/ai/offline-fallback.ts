@@ -102,36 +102,16 @@ function buildCrOfflineReply(
     return lines.join("\n");
   }
 
-  // Default comprehensive CR/GR status + recommendations
-  lines.push("**Your Current Class Summary:**");
-  lines.push(`- **Total Registered Students:** ${snapshot.summary.totalStudents}`);
-  lines.push(`- **Approved / Verified:** ${snapshot.summary.paidVerifiedCount}`);
-  lines.push(`- **Pending / Unpaid:** ${snapshot.summary.pendingUnpaidCount}`);
-  lines.push(`- **Total Collected:** ${formatPkr(snapshot.summary.totalCollectedPkr)}`);
-  lines.push(`- **Pending Transfers:** ${formatPkr(snapshot.summary.pendingTransfersPkr)}`);
-  lines.push(`- **Remaining Due to Transfer:** ${formatPkr(snapshot.summary.remainingDuePkr)}`);
-  lines.push(`- **Your Own Fee Status:** **${snapshot.staff.ownFeeStatus.replace(/_/g, " ").toUpperCase()}**`);
-  lines.push("");
-  lines.push(passesNote);
-  lines.push("");
-  lines.push("**Recommended Next Steps:**");
-  if (snapshot.staff.ownFeeStatus === "due") {
-    lines.push("- Please submit your **own fee** from your desk so your profile stays verified.");
-  }
+  // Default concise CR/GR status + recommendations
+  lines.push("**Your Class Summary**");
+  lines.push(`- **Students:** ${snapshot.summary.totalStudents} total (**${snapshot.summary.paidVerifiedCount}** approved, **${snapshot.summary.pendingUnpaidCount}** pending)`);
+  lines.push(`- **Collected:** ${formatPkr(snapshot.summary.totalCollectedPkr)} · **Remaining Due:** ${formatPkr(snapshot.summary.remainingDuePkr)}`);
+  lines.push(`- **Your Own Fee:** **${snapshot.staff.ownFeeStatus.replace(/_/g, " ").toUpperCase()}**`);
+  lines.push(`- **Passes:** ${snapshot.event.crPassesEnabled ? "OPEN in Passes tab" : "Currently OFF by Admin (opens after registrations complete)"}`);
   if (snapshot.summary.remainingDuePkr > 0) {
-    lines.push(
-      `- Submit your remaining **${formatPkr(snapshot.summary.remainingDuePkr)}** in the **Transfer** tab.`
-    );
-  }
-  if (snapshot.unpaidStudents.length > 0) {
-    const sample = snapshot.unpaidStudents
-      .slice(0, 3)
-      .map((s) => `${s.fullName} (${s.regId})`)
-      .join(", ");
-    lines.push(`- Follow up or include pending students: ${sample}.`);
-  }
-  if (snapshot.summary.remainingDuePkr === 0 && snapshot.summary.pendingUnpaidCount === 0) {
-    lines.push("- All your class students and transfers are up to date! Check `/cr/status` or announcements for event updates.");
+    lines.push(`- **Next Step:** Submit **${formatPkr(snapshot.summary.remainingDuePkr)}** in the **Transfer** tab.`);
+  } else if (snapshot.unpaidStudents.length > 0) {
+    lines.push(`- **Next Step:** Follow up on **${snapshot.unpaidStudents.length}** pending student(s).`);
   }
 
   return lines.join("\n");
