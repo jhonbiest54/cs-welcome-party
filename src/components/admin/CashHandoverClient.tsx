@@ -1,21 +1,27 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   Banknote,
   Bell,
+  Bold,
   Camera,
+  Check,
+  CheckCheck,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   FileCheck2,
+  List,
+  ListOrdered,
   Loader2,
   MessageSquare,
   Search,
   Send,
+  Smartphone,
   Upload,
   XCircle,
 } from "lucide-react";
@@ -36,6 +42,8 @@ export interface DirectMessageHistoryItem {
   priority: "normal" | "urgent";
   senderName: string;
   at: string;
+  seen?: boolean;
+  seenAt?: string | null;
 }
 
 export interface CrCashSummaryItem {
@@ -47,6 +55,8 @@ export interface CrCashSummaryItem {
   photoReadyPendingIds: string[];
   collected: number;
   handedOver: number;
+  settledCash?: number;
+  settledOnline?: number;
   availableCredit: number;
   outstanding: number;
   ownFeeStatus?: "due" | "pending_verification" | "verified";
@@ -89,7 +99,8 @@ function extractSlipIssueFlag(notes: string | null | undefined): string | null {
   return match?.[1]?.trim() || null;
 }
 
-function formatPktDateTime(iso: string): string {
+function formatPktDateTime(iso: string | null | undefined): string {
+  if (!iso) return "";
   try {
     return new Intl.DateTimeFormat("en-PK", {
       timeZone: "Asia/Karachi",
@@ -151,6 +162,22 @@ const DIRECT_MESSAGE_PRESETS: DirectMessagePreset[] = [
     title: "Records Confirmed — Thank You",
     buildBody: (target) =>
       `Assalam-o-Alaikum ${target.fullName}, thank you for your prompt coordination and clean records for ${target.classLabel}! Keep checking your Notification Bell for event-day updates.`,
+  },
+  {
+    id: "quick_checklist",
+    label: "Settlement Checklist",
+    priority: "normal",
+    title: "Quick Action Checklist",
+    buildBody: (target) =>
+      `Assalam-o-Alaikum ${target.fullName}, please complete these steps for **${target.classLabel}**:\n1. Verify all paid student entries in your ledger\n2. Submit any remaining **${target.outstanding.toLocaleString()} PKR** via Cash Handover or EasyPaisa/Bank\n3. Reply in Transfer notes with your Transaction ID if paying online`,
+  },
+  {
+    id: "issue_resolved",
+    label: "Issue Resolved",
+    priority: "normal",
+    title: "Settlement & Records Updated",
+    buildBody: (target) =>
+      `Assalam-o-Alaikum ${target.fullName}, we have reviewed your latest update for **${target.classLabel}** and updated your ledger.\n- **Collected:** ${target.collected.toLocaleString()} PKR\n- **Remaining Balance:** ${target.outstanding.toLocaleString()} PKR\n\nThank you for staying on top of your section!`,
   },
 ];
 
@@ -223,8 +250,10 @@ export function CashHandoverClient({
   const [dmMessage, setDmMessage] = useState("");
   const [dmPriority, setDmPriority] = useState<"normal" | "urgent">("normal");
   const [dmSending, setDmSending] = useState(false);
+  const dmTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [cardSearch, setCardSearch] = useState("");
   const [expandedDmCards, setExpandedDmCards] = useState<Record<string, boolean>>({});
+  const [expandedNameCards, setExpandedNameCards] = useState<Record<string, boolean>>({});
   const [extraDmByCr, setExtraDmByCr] = useState<Record<string, DirectMessageHistoryItem[]>>({});
 
   function openDirectMessageModal(target: CrCashSummaryItem) {
@@ -232,6 +261,54 @@ export function CashHandoverClient({
     setDmTitle("");
     setDmMessage("");
     setDmPriority("normal");
+  }
+
+  function applyDmFormatting(mode: "bold" | "bullets" | "numbers") {
+    const el = dmTextareaRef.current;
+    const text = dmMessage;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? text.length;
+    const selected = text.slice(start, end);
+
+    let replacement = "";
+    let cursorOffset = 0;
+
+    if (mode === "bold") {
+      if (selected.trim()) {
+        replacement = `**${selected}**`;
+        cursorOffset = start + replacement.length;
+      } else {
+        replacement = "**bold text**";
+        cursorOffset = start + replacement.length;
+      }
+    } else if (mode === "bullets") {
+      const source = selected.trim() ? selected : "Key point";
+      const lines = source
+        .split(/\r?\n/)
+        .map((line) => (line.trimStart().startsWith("- ") ? line : `- ${line.trim()}`));
+      replacement =
+        (start > 0 && text[start - 1] !== "\n" ? "\n" : "") + lines.join("\n");
+      cursorOffset = start + replacement.length;
+    } else {
+      const source = selected.trim() ? selected : "First step\nSecond step";
+      const lines = source
+        .split(/\r?\n/)
+        .map((line, idx) =>
+          /^\d+\.\s/.test(line.trimStart()) ? line : `${idx + 1}. ${line.trim()}`
+        );
+      replacement =
+        (start > 0 && text[start - 1] !== "\n" ? "\n" : "") + lines.join("\n");
+      cursorOffset = start + replacement.length;
+    }
+
+    const updated = (text.slice(0, start) + replacement + text.slice(end)).slice(0, 1000);
+    setDmMessage(updated);
+    requestAnimationFrame(() => {
+      if (!dmTextareaRef.current) return;
+      dmTextareaRef.current.focus();
+      const pos = Math.min(cursorOffset, updated.length);
+      dmTextareaRef.current.setSelectionRange(pos, pos);
+    });
   }
 
   function applyDirectMessagePreset(preset: DirectMessagePreset) {
@@ -345,6 +422,14 @@ export function CashHandoverClient({
     const seenNums = new Set(extras.map((m) => m.messageNumber));
     return [...extras, ...base.filter((m) => !seenNums.has(m.messageNumber))];
   }
+
+  const totalIntake = rows.reduce((sum, r) => sum + r.collected, 0);
+  const totalCashSettled = rows.reduce((sum, r) => sum + (r.settledCash ?? 0), 0);
+  const totalOnlineSettled = rows.reduce(
+    (sum, r) => sum + (r.settledOnline ?? 0),
+    0
+  );
+  const totalOutstanding = rows.reduce((sum, r) => sum + r.outstanding, 0);
 
   const pendingCount = transfers.filter((t) => t.status === "pending").length;
   const dueRows = rows.filter(
@@ -614,6 +699,48 @@ export function CashHandoverClient({
               </span>
             </Button>
           )}
+        </div>
+      </div>
+
+      {/* Aggregate Cash vs Online Breakdown Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="rounded-2xl border border-[#e7dfd4] bg-white p-3 sm:px-3.5 sm:py-2.5 shadow-xs min-w-0">
+          <p className="text-[10.5px] font-bold uppercase tracking-wide text-slate-500 truncate">
+            Total CR/GR Intake
+          </p>
+          <p className="mt-0.5 font-mono-code text-[15px] sm:text-lg font-extrabold text-slate-900 whitespace-nowrap tabular-nums">
+            {totalIntake.toLocaleString()}{" "}
+            <span className="text-[10.5px] sm:text-[11px] font-semibold">PKR</span>
+          </p>
+        </div>
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-3 sm:px-3.5 sm:py-2.5 shadow-xs min-w-0">
+          <p className="text-[10.5px] font-bold uppercase tracking-wide text-amber-800 inline-flex items-center gap-1 max-w-full truncate">
+            <Banknote className="h-3 w-3 text-amber-700 shrink-0" />
+            <span className="truncate">Cash Settled</span>
+          </p>
+          <p className="mt-0.5 font-mono-code text-[15px] sm:text-lg font-extrabold text-amber-900 whitespace-nowrap tabular-nums">
+            {totalCashSettled.toLocaleString()}{" "}
+            <span className="text-[10.5px] sm:text-[11px] font-semibold">PKR</span>
+          </p>
+        </div>
+        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-3 sm:px-3.5 sm:py-2.5 shadow-xs min-w-0">
+          <p className="text-[10.5px] font-bold uppercase tracking-wide text-indigo-800 inline-flex items-center gap-1 max-w-full truncate">
+            <Smartphone className="h-3 w-3 text-indigo-700 shrink-0" />
+            <span className="truncate">Online / EasyPaisa</span>
+          </p>
+          <p className="mt-0.5 font-mono-code text-[15px] sm:text-lg font-extrabold text-indigo-900 whitespace-nowrap tabular-nums">
+            {totalOnlineSettled.toLocaleString()}{" "}
+            <span className="text-[10.5px] sm:text-[11px] font-semibold">PKR</span>
+          </p>
+        </div>
+        <div className="rounded-2xl border border-rose-200 bg-rose-50/40 p-3 sm:px-3.5 sm:py-2.5 shadow-xs min-w-0">
+          <p className="text-[10.5px] font-bold uppercase tracking-wide text-rose-800 truncate">
+            Balance Due
+          </p>
+          <p className="mt-0.5 font-mono-code text-[15px] sm:text-lg font-extrabold text-rose-700 whitespace-nowrap tabular-nums">
+            {totalOutstanding.toLocaleString()}{" "}
+            <span className="text-[10.5px] sm:text-[11px] font-semibold">PKR</span>
+          </p>
         </div>
       </div>
 
@@ -890,38 +1017,70 @@ export function CashHandoverClient({
         {filteredCardRows.map((r) => {
           const sentMessages = getCardSentMessages(r);
           const dmExpanded = Boolean(expandedDmCards[r.userId]);
+          const nameExpanded = Boolean(expandedNameCards[r.userId]);
           return (
           <Card
             key={r.userId}
-            className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] p-5 space-y-4"
+            className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] p-4 sm:p-5 space-y-3.5"
           >
-            <div className="flex items-start justify-between gap-3">
-              <Link
-                href={`/admin/cash/${r.userId}`}
-                className="group min-w-0 flex-1"
-              >
-                <p className="font-bold text-slate-900 group-hover:text-orange-700 transition-colors inline-flex items-center gap-1.5 flex-wrap break-words">
-                  <span>{r.fullName}</span>
-                  <span
-                    className={`rounded-full border px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase ${
-                      r.role === "gr"
-                        ? "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700"
-                        : "border-orange-200 bg-orange-50 text-orange-700"
-                    }`}
-                  >
-                    {r.role.toUpperCase()}
-                  </span>
-                  <ArrowUpRight className="h-3.5 w-3.5 text-orange-600 shrink-0" />
-                </p>
-                <p className="text-xs text-slate-500 break-words">
+            <div className="space-y-1.5">
+              {/* Row 1: Name (tap to expand) + CR/GR tag top-right */}
+              <div className="flex items-start justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedNameCards((prev) => ({
+                      ...prev,
+                      [r.userId]: !prev[r.userId],
+                    }))
+                  }
+                  aria-expanded={nameExpanded}
+                  title={nameExpanded ? "Tap to collapse name" : "Tap to reveal full name"}
+                  className="group min-w-0 flex-1 text-left cursor-pointer focus:outline-none"
+                >
+                  <p className="text-[15px] sm:text-base font-extrabold text-slate-900 group-hover:text-orange-700 transition-colors min-w-0">
+                    <span
+                      className={
+                        nameExpanded
+                          ? "break-words whitespace-normal leading-snug block"
+                          : "truncate block"
+                      }
+                    >
+                      {r.fullName}
+                    </span>
+                  </p>
+                </button>
+
+                <Link
+                  href={`/admin/cash/${r.userId}`}
+                  title={`Open ${r.fullName}'s student ledger`}
+                  className={`rounded-full border px-2 py-0.5 font-mono-code text-[9.5px] font-bold uppercase shrink-0 inline-flex items-center gap-1 transition-colors ${
+                    r.role === "gr"
+                      ? "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700 hover:bg-fuchsia-100"
+                      : "border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100"
+                  }`}
+                >
+                  {r.role.toUpperCase()}
+                  <ArrowUpRight className="h-3 w-3 shrink-0" />
+                </Link>
+              </div>
+
+              {/* Row 2: Section / Program Details */}
+              <div>
+                <Link
+                  href={`/admin/cash/${r.userId}`}
+                  className="block text-[11.5px] sm:text-xs font-medium text-slate-500 hover:text-orange-700 whitespace-nowrap truncate"
+                >
                   {r.classLabel} · {r.totalStudents} students
-                </p>
-              </Link>
-              <div className="flex flex-col items-end gap-1.5 shrink-0">
-                <div className="flex items-center justify-end gap-1.5">
+                </Link>
+              </div>
+
+              {/* Row 3: Own Fee + Settled + Bell + Message on one adaptive single line */}
+              <div className="flex items-center justify-between gap-1.5 flex-nowrap min-w-0 pt-0.5">
+                <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
                   {r.ownFeeStatus && (
                     <span
-                      className={`rounded-full border px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase whitespace-nowrap ${
+                      className={`rounded-full border px-1.5 sm:px-2 py-0.5 font-mono-code text-[8.5px] sm:text-[9.5px] font-bold uppercase whitespace-nowrap truncate min-w-0 ${
                         r.ownFeeStatus === "verified"
                           ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                           : r.ownFeeStatus === "pending_verification"
@@ -930,14 +1089,14 @@ export function CashHandoverClient({
                       }`}
                     >
                       {r.ownFeeStatus === "verified"
-                        ? "Own Fee: Verified"
+                        ? "Own Fee: OK"
                         : r.ownFeeStatus === "pending_verification"
                           ? "Own Fee: Pending"
                           : "Own Fee: Due"}
                     </span>
                   )}
                   <span
-                    className={`rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
+                    className={`rounded-full border px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[10px] font-bold whitespace-nowrap shrink-0 ${
                       r.outstanding > 0
                         ? "border-orange-200 bg-orange-50 text-orange-800"
                         : "border-emerald-200 bg-emerald-50 text-emerald-800"
@@ -946,7 +1105,7 @@ export function CashHandoverClient({
                     {r.outstanding > 0 ? "Cash Due" : "Settled"}
                   </span>
                 </div>
-                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                <div className="flex items-center gap-1 shrink-0">
                   {(() => {
                     const hasDues = r.outstanding > 0 || r.ownFeeStatus === "due";
                     const cooldownRem = formatCooldownRemaining(
@@ -1034,28 +1193,47 @@ export function CashHandoverClient({
               </div>
             )}
 
-            <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3 text-xs">
-              <div>
-                <p className="text-slate-500">Collected</p>
-                <p className="font-extrabold text-slate-900">
-                  {r.collected.toLocaleString()}
-                </p>
+            <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3 text-xs space-y-2">
+              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)] gap-2">
+                <div className="min-w-0">
+                  <p className="text-[11px] sm:text-xs font-medium text-slate-500 whitespace-nowrap">
+                    Collected
+                  </p>
+                  <p className="mt-0.5 font-mono-code text-sm sm:text-base font-extrabold text-slate-900 whitespace-nowrap tabular-nums">
+                    {r.collected.toLocaleString()}
+                  </p>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] sm:text-xs font-medium text-slate-500 whitespace-nowrap">
+                    Settled
+                  </p>
+                  <p className="mt-0.5 font-mono-code text-sm sm:text-base font-extrabold text-emerald-700 whitespace-nowrap tabular-nums">
+                    {r.handedOver.toLocaleString()}
+                  </p>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] sm:text-xs font-medium text-slate-500 whitespace-nowrap">
+                    Balance Due
+                  </p>
+                  <p
+                    className={`mt-0.5 font-mono-code text-sm sm:text-base font-extrabold whitespace-nowrap tabular-nums ${
+                      r.outstanding > 0 ? "text-rose-700" : "text-slate-700"
+                    }`}
+                  >
+                    {r.outstanding.toLocaleString()}{" "}
+                    <span className="text-[10.5px] font-bold">PKR</span>
+                  </p>
+                </div>
               </div>
-              <div>
-                <p className="text-slate-500">Handed Over</p>
-                <p className="font-extrabold text-emerald-700">
-                  {r.handedOver.toLocaleString()}
-                </p>
-              </div>
-              <div>
-                <p className="text-slate-500">Outstanding</p>
-                <p
-                  className={`font-extrabold ${
-                    r.outstanding > 0 ? "text-rose-700" : "text-slate-700"
-                  }`}
-                >
-                  {r.outstanding.toLocaleString()} PKR
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#e7dfd4] text-[10.5px] sm:text-[11px]">
+                <span className="inline-flex items-center gap-1 font-semibold text-amber-800 whitespace-nowrap">
+                  <Banknote className="h-3 w-3 text-amber-600 shrink-0" />
+                  Cash: {(r.settledCash ?? 0).toLocaleString()} PKR
+                </span>
+                <span className="inline-flex items-center gap-1 font-semibold text-indigo-800 whitespace-nowrap">
+                  <Smartphone className="h-3 w-3 text-indigo-600 shrink-0" />
+                  Online / EasyPaisa: {(r.settledOnline ?? 0).toLocaleString()} PKR
+                </span>
               </div>
             </div>
 
@@ -1120,11 +1298,32 @@ export function CashHandoverClient({
                 }
                 className="w-full flex items-center justify-between gap-2 text-xs font-bold text-slate-700 hover:text-orange-700 cursor-pointer"
               >
-                <span className="inline-flex items-center gap-1.5">
-                  <MessageSquare className="h-3.5 w-3.5 text-orange-600" />
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <MessageSquare className="h-3.5 w-3.5 text-orange-600 shrink-0" />
                   <span>Sent Messages ({sentMessages.length})</span>
+                  {sentMessages[0] && (
+                    <span
+                      className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold shrink-0 ${
+                        sentMessages[0].seen
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-slate-100 text-slate-500 border border-slate-200"
+                      }`}
+                    >
+                      {sentMessages[0].seen ? (
+                        <>
+                          <CheckCheck className="h-2.5 w-2.5" />
+                          Seen
+                        </>
+                      ) : (
+                        <>
+                          <Check className="h-2.5 w-2.5" />
+                          Sent
+                        </>
+                      )}
+                    </span>
+                  )}
                 </span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 shrink-0">
                   <span>{dmExpanded ? "Hide" : "View history"}</span>
                   {dmExpanded ? (
                     <ChevronUp className="h-3.5 w-3.5" />
@@ -1165,12 +1364,32 @@ export function CashHandoverClient({
                                 {dm.priority}
                               </span>
                             </div>
-                            <p className="text-slate-600 break-words leading-snug">
+                            <p className="text-slate-600 break-words leading-snug whitespace-pre-line">
                               {dm.message}
                             </p>
-                            <p className="text-[10px] text-slate-400">
-                              By {dm.senderName} · {formatPktDateTime(dm.at)} PKT
-                            </p>
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 text-[10px]">
+                              <span className="text-slate-400">
+                                By {dm.senderName} · {formatPktDateTime(dm.at)} PKT
+                              </span>
+                              {dm.seen ? (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700"
+                                  title={
+                                    dm.seenAt
+                                      ? `Seen ${formatPktDateTime(dm.seenAt)} PKT`
+                                      : "Seen by recipient"
+                                  }
+                                >
+                                  <CheckCheck className="h-3 w-3 shrink-0" />
+                                  Seen{dm.seenAt ? ` · ${formatPktDateTime(dm.seenAt)}` : ""}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-medium text-slate-500">
+                                  <Check className="h-3 w-3 shrink-0" />
+                                  Sent (Unseen)
+                                </span>
+                              )}
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -1538,10 +1757,46 @@ export function CashHandoverClient({
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-700">
-                Custom Message (Delivered Only to {dmTarget.fullName})
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Custom Message (Delivered Only to {dmTarget.fullName})
+                </label>
+                <div
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#e7dfd4] bg-[#faf8f5] p-0.5"
+                  role="toolbar"
+                  aria-label="Message formatting toolbar"
+                >
+                  <button
+                    type="button"
+                    onClick={() => applyDmFormatting("bold")}
+                    title="Bold (**text**)"
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-white hover:text-orange-700 transition-colors cursor-pointer"
+                  >
+                    <Bold className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Bold</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyDmFormatting("bullets")}
+                    title="Bullet list (- item)"
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-white hover:text-orange-700 transition-colors cursor-pointer"
+                  >
+                    <List className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Bullets</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyDmFormatting("numbers")}
+                    title="Numbered list (1. item)"
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-white hover:text-orange-700 transition-colors cursor-pointer"
+                  >
+                    <ListOrdered className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Numbered</span>
+                  </button>
+                </div>
+              </div>
               <textarea
+                ref={dmTextareaRef}
                 rows={4}
                 required
                 minLength={3}
@@ -1551,6 +1806,26 @@ export function CashHandoverClient({
                 placeholder={`Write a direct message for ${dmTarget.fullName} or tap a quick preset above...`}
                 className="w-full rounded-xl border border-[#dfd7cb] bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-orange-500 focus:outline-none"
               />
+              {getCardSentMessages(dmTarget).length > 0 && (
+                <p className="text-[11px] text-slate-500">
+                  Latest sent (#{getCardSentMessages(dmTarget)[0].messageNumber}):{" "}
+                  <span
+                    className={
+                      getCardSentMessages(dmTarget)[0].seen
+                        ? "font-semibold text-emerald-700"
+                        : "font-medium text-slate-600"
+                    }
+                  >
+                    {getCardSentMessages(dmTarget)[0].seen
+                      ? `Seen${
+                          getCardSentMessages(dmTarget)[0].seenAt
+                            ? ` · ${formatPktDateTime(getCardSentMessages(dmTarget)[0].seenAt)}`
+                            : ""
+                        }`
+                      : "Delivered (Unread)"}
+                  </span>
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2.5 pt-1">

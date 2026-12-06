@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { checkStaffSession } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { enforceRateLimit } from "@/lib/redis/ratelimit";
 import { normalizeStudentName } from "@/lib/validation/registration";
 import { normalizePakPhone } from "@/lib/validation/upload";
 
@@ -32,6 +33,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { error: "CR/GR authorization failed." },
       { status: session.code === "UNAUTHENTICATED" ? 401 : 403 }
+    );
+  }
+
+  const rl = await enforceRateLimit("crRegister", `cr-own:${session.userId}`);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many requests. Please wait a moment and try again." },
+      { status: 429 }
     );
   }
 
@@ -112,7 +121,16 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json({
       ok: true,
-      entry: existingByPhone,
+      entry: {
+        id: existingByPhone.id,
+        reg_id: existingByPhone.reg_id,
+        full_name: existingByPhone.full_name,
+        phone: existingByPhone.phone,
+        pay_method: existingByPhone.pay_method,
+        amount: existingByPhone.amount,
+        status: existingByPhone.status,
+        created_at: existingByPhone.created_at,
+      },
       alreadyRegistered: true,
     });
   }
@@ -164,7 +182,7 @@ export async function POST(request: NextRequest) {
       continue;
     }
     return NextResponse.json(
-      { error: error?.message ?? "Could not prepare CR own fee registration." },
+      { error: "Could not prepare CR own fee registration." },
       { status: 400 }
     );
   }

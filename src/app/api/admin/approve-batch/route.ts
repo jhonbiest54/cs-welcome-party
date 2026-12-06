@@ -38,11 +38,15 @@ export async function POST(request: NextRequest) {
       await syncCrHandoverAfterApproval(id, auth.userId);
       succeeded.push(id);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "UNKNOWN_ERROR";
-      if (msg === "MISSING_PHOTO") {
+      const code = err instanceof Error ? err.message : "";
+      if (code === "MISSING_PHOTO") {
         skippedMissingPhoto.push(id);
+      } else if (code === "NOT_FOUND") {
+        failed.push({ id, error: "Registration not found" });
+      } else if (code.startsWith("CR_") || code.includes("SETTLE")) {
+        failed.push({ id, error: "CR settlement required before approval" });
       } else {
-        failed.push({ id, error: msg });
+        failed.push({ id, error: "Could not approve registration" });
       }
     }
   }

@@ -60,6 +60,7 @@ export interface PublicStatusPayload {
     venue: string | null;
     doorsOpenTime: string | null;
     adminContactPhone: string;
+    passesEnabled: boolean;
   };
   pass: {
     issuedAt: string;
@@ -80,7 +81,7 @@ export async function buildStatusPayload(
     admin
       .from("event_settings")
       .select(
-        "event_title, department_name, event_date, venue, doors_open_time, admin_contact_phone"
+        "event_title, department_name, event_date, venue, doors_open_time, admin_contact_phone, cr_passes_enabled"
       )
       .eq("id", 1)
       .maybeSingle(),
@@ -97,9 +98,10 @@ export async function buildStatusPayload(
     ).catch(() => undefined);
   }
 
+  const passesEnabled = Boolean(settings?.cr_passes_enabled);
   let passInfo: PublicStatusPayload["pass"] = null;
 
-  if (reg.status === "approved") {
+  if (reg.status === "approved" && passesEnabled) {
     const { data: passRow } = await admin
       .from("passes")
       .select(
@@ -168,6 +170,7 @@ export async function buildStatusPayload(
       venue: settings?.venue ?? null,
       doorsOpenTime: settings?.doors_open_time ?? null,
       adminContactPhone: settings?.admin_contact_phone ?? "03341043109",
+      passesEnabled,
     },
     pass: passInfo,
   };

@@ -50,18 +50,24 @@ export function getAiEnv(source: Record<string, string | undefined> = process.en
 
 export const AI_DEFAULT_MODELS = {
   gemini: {
-    text: "gemini-flash-latest",
-    vision: "gemini-flash-latest",
+    text: "gemini-2.5-flash",
+    vision: "gemini-3-flash-preview",
   },
   openrouter: {
     text: "openrouter/free",
-    vision: "openrouter/free",
+    vision: "google/gemma-4-26b-a4b-it:free",
   },
   groq: {
     text: "openai/gpt-oss-120b",
     vision: "meta-llama/llama-4-scout-17b-16e-instruct",
   },
 } as const;
+
+const VISION_MODEL_FALLBACKS: Record<AiProviderName, readonly string[]> = {
+  gemini: ["gemini-3-flash-preview", "gemini-2.5-flash", "gemma-4-26b-a4b-it"],
+  openrouter: ["google/gemma-4-26b-a4b-it:free", "google/gemma-4-31b-it:free"],
+  groq: ["meta-llama/llama-4-scout-17b-16e-instruct"],
+};
 
 export interface AiCooldownConfig {
   rateLimit: number;
@@ -122,7 +128,7 @@ interface ProviderCandidate {
 type AttemptOutcome =
   | { kind: "success"; text: string }
   | { kind: "retry_without_json" }
-  | { kind: "fail"; cooldownMs: number | null };
+  | { kind: "fail"; cooldownMs: number | null; scope?: "key" | "model" };
 
 function resolveModels(env: ReturnType<typeof getAiEnv>, hasImage: boolean) {
   return {
@@ -138,7 +144,12 @@ function resolveModels(env: ReturnType<typeof getAiEnv>, hasImage: boolean) {
   };
 }
 
-function buildGeminiPayload(req: AiCompletionRequest, useJsonMode: boolean) {
+function buildGeminiPayload(
+  req: AiCompletionRequest,
+  useJsonMode: boolean,
+  model?: string
+) {
+  const isGemma = Boolean(model && model.toLowerCase().startsWith("gemma"));
   const contents: Array<{
     role: "user" | "model";
     parts: Array<
@@ -171,14 +182,31 @@ function buildGeminiPayload(req: AiCompletionRequest, useJsonMode: boolean) {
     }
   }
 
+  if (isGemma && req.systemPrompt.trim()) {
+    const firstUser = contents.find((c) => c.role === "user");
+    if (firstUser) {
+      firstUser.parts.unshift({ text: `${req.systemPrompt}\n\n` });
+    } else {
+      contents.unshift({ role: "user", parts: [{ text: req.systemPrompt }] });
+    }
+  }
+
   const generationConfig: Record<string, unknown> = {
     temperature: req.temperature ?? 0.2,
     maxOutputTokens: req.maxOutputTokens ?? 1024,
   };
-  if (useJsonMode) {
-    generationConfig.responseMimeType = "application/json";
-  } else if (!req.image) {
+  if (!isGemma) {
     generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    if (useJsonMode) {
+      generationConfig.responseMimeType = "application/json";
+    }
+  }
+
+  if (isGemma) {
+    return {
+      contents,
+      generationConfig,
+    };
   }
 
   return {
@@ -389,7 +417,7 @@ export function createAiRouter(deps: AiRouterDeps = {}) {
           "Content-Type": "application/json",
           "x-goog-api-key": candidate.apiKey,
         };
-        body = buildGeminiPayload(req, useJsonMode);
+        body = buildGeminiPayload(req, useJsonMode, candidate.model);
       } else if (candidate.provider === "openrouter") {
         url = "https://openrouter.ai/api/v1/chat/completions";
         headers = {
@@ -419,10 +447,13 @@ export function createAiRouter(deps: AiRouterDeps = {}) {
         await res.body?.cancel?.().catch(() => {});
 
         if (res.status === 429) {
-          return { kind: "fail", cooldownMs: cooldownsMs.rateLimit };
+          return { kind: "fail", cooldownMs: cooldownsMs.rateLimit, scope: "key" };
         }
-        if (res.status === 401 || res.status === 402 || res.status === 403 || res.status === 404) {
-          return { kind: "fail", cooldownMs: cooldownsMs.auth };
+        if (res.status === 404) {
+          return { kind: "fail", cooldownMs: cooldownsMs.auth, scope: "model" };
+        }
+        if (res.status === 401 || res.status === 402 || res.status === 403) {
+          return { kind: "fail", cooldownMs: cooldownsMs.auth, scope: "key" };
         }
         if (res.status === 400 || res.status === 422) {
           if (useJsonMode && canRetryJsonFallback) {
@@ -478,35 +509,57 @@ export function createAiRouter(deps: AiRouterDeps = {}) {
         ? req.providerOrder
         : (["gemini", "openrouter", "groq"] as const);
 
+    const dedupeModels = (primary: string, fallbacks: readonly string[]) => {
+      if (!req.image) return [primary];
+      const out = [primary];
+      for (const m of fallbacks) {
+        if (!out.includes(m)) out.push(m);
+      }
+      return out;
+    };
+
+    const geminiModels = dedupeModels(models.gemini, VISION_MODEL_FALLBACKS.gemini);
+    const openrouterModels = dedupeModels(
+      models.openrouter,
+      VISION_MODEL_FALLBACKS.openrouter
+    );
+    const groqModels = dedupeModels(models.groq, VISION_MODEL_FALLBACKS.groq);
+
     for (const provider of order) {
       if (provider === "gemini" && geminiKeys.length > 0) {
         const start = geminiCursor % geminiKeys.length;
-        for (let offset = 0; offset < geminiKeys.length; offset++) {
-          const idx = (start + offset) % geminiKeys.length;
-          candidates.push({
-            provider: "gemini",
-            keyId: `gemini:${idx}`,
-            apiKey: geminiKeys[idx],
-            model: models.gemini,
-          });
+        for (const modelName of geminiModels) {
+          for (let offset = 0; offset < geminiKeys.length; offset++) {
+            const idx = (start + offset) % geminiKeys.length;
+            candidates.push({
+              provider: "gemini",
+              keyId: `gemini:${idx}`,
+              apiKey: geminiKeys[idx],
+              model: modelName,
+            });
+          }
         }
       } else if (provider === "openrouter") {
-        for (let idx = 0; idx < openrouterKeys.length; idx++) {
-          candidates.push({
-            provider: "openrouter",
-            keyId: `openrouter:${idx}`,
-            apiKey: openrouterKeys[idx],
-            model: models.openrouter,
-          });
+        for (const modelName of openrouterModels) {
+          for (let idx = 0; idx < openrouterKeys.length; idx++) {
+            candidates.push({
+              provider: "openrouter",
+              keyId: `openrouter:${idx}`,
+              apiKey: openrouterKeys[idx],
+              model: modelName,
+            });
+          }
         }
       } else if (provider === "groq") {
-        for (let idx = 0; idx < groqKeys.length; idx++) {
-          candidates.push({
-            provider: "groq",
-            keyId: `groq:${idx}`,
-            apiKey: groqKeys[idx],
-            model: models.groq,
-          });
+        for (const modelName of groqModels) {
+          for (let idx = 0; idx < groqKeys.length; idx++) {
+            candidates.push({
+              provider: "groq",
+              keyId: `groq:${idx}`,
+              apiKey: groqKeys[idx],
+              model: modelName,
+            });
+          }
         }
       }
     }
@@ -517,14 +570,25 @@ export function createAiRouter(deps: AiRouterDeps = {}) {
       openrouter: 0,
       groq: 0,
     };
+    const keyCounts: Record<AiProviderName, number> = {
+      gemini: geminiKeys.length,
+      openrouter: openrouterKeys.length,
+      groq: groqKeys.length,
+    };
 
     for (const candidate of candidates) {
-      if (providerFailures[candidate.provider] >= 2) {
+      const maxProviderFailures = req.image
+        ? Math.max(6, keyCounts[candidate.provider] * 2)
+        : Math.max(2, keyCounts[candidate.provider]);
+      if (providerFailures[candidate.provider] >= maxProviderFailures) {
         continue;
       }
 
       const now = nowFn();
-      if (isInCooldown(candidate.keyId, now)) {
+      if (
+        isInCooldown(candidate.keyId, now) ||
+        isInCooldown(`${candidate.keyId}:${candidate.model}`, now)
+      ) {
         continue;
       }
 
@@ -552,8 +616,14 @@ export function createAiRouter(deps: AiRouterDeps = {}) {
       }
 
       if (outcome.kind === "fail") {
-        providerFailures[candidate.provider] += 1;
-        setCooldown(candidate.keyId, outcome.cooldownMs, nowFn());
+        if (outcome.scope !== "model") {
+          providerFailures[candidate.provider] += 1;
+        }
+        const cooldownTarget =
+          outcome.scope === "model"
+            ? `${candidate.keyId}:${candidate.model}`
+            : candidate.keyId;
+        setCooldown(cooldownTarget, outcome.cooldownMs, nowFn());
       }
     }
 

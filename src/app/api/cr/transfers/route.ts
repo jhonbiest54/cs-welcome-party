@@ -3,7 +3,10 @@ import { z } from "zod";
 import { checkStaffSession } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { stripTrxHash } from "@/lib/validation/registration";
+import { enforceRateLimit } from "@/lib/redis/ratelimit";
 import { recordInstantPaymentConfirmation } from "@/lib/notifications/payment-reminders";
+
+const VALID_RECEIPT_PATH_RE = /^online\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$/i;
 
 const createTransferSchema = z
   .object({
@@ -15,11 +18,11 @@ const createTransferSchema = z
       .trim()
       .optional()
       .nullable()
-      .refine((p) => !p || p.startsWith("online/"), {
+      .refine((p) => !p || VALID_RECEIPT_PATH_RE.test(p), {
         message: "Invalid receipt upload reference",
       }),
     notes: z.string().trim().max(300).optional().nullable(),
-    selectedRegistrationIds: z.array(z.string().uuid()).optional(),
+    selectedRegistrationIds: z.array(z.string().uuid()).max(60).optional(),
     isOwnFee: z.boolean().optional(),
     receiptIssueFlag: z.string().trim().max(240).optional().nullable(),
   })
@@ -53,6 +56,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { error: "CR/GR authorization failed." },
       { status: session.code === "UNAUTHENTICATED" ? 401 : 403 }
+    );
+  }
+
+  const rl = await enforceRateLimit("crRegister", `cr-tr:${session.userId}`);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many transfer requests. Please wait a moment and try again." },
+      { status: 429 }
     );
   }
 
@@ -255,7 +266,7 @@ const patchCashReceiptSchema = z.object({
   receiptPath: z
     .string()
     .trim()
-    .refine((p) => p.startsWith("online/"), {
+    .refine((p) => VALID_RECEIPT_PATH_RE.test(p), {
       message: "Invalid receipt upload reference",
     }),
 });
@@ -270,6 +281,14 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json(
       { error: "CR authorization failed." },
       { status: session.code === "UNAUTHENTICATED" ? 401 : 403 }
+    );
+  }
+
+  const rl = await enforceRateLimit("crRegister", `cr-tr-patch:${session.userId}`);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many receipt uploads. Please wait a moment." },
+      { status: 429 }
     );
   }
 

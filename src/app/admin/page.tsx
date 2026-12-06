@@ -23,12 +23,14 @@ export default async function AdminDashboardPage() {
   const [
     { data: registrations },
     { data: handovers },
+    { data: crTransfers },
     { data: passes },
     { data: settings },
     { count: pendingCrCount },
   ] = await Promise.all([
     admin.from("registrations").select("status, pay_method, amount, photo_path"),
     admin.from("cash_handovers").select("amount"),
+    admin.from("cr_transfers").select("amount, transfer_method, status"),
     admin.from("passes").select("checked_in, card_version, revoked"),
     admin.from("event_settings").select("card_version, fee_amount, event_title").eq("id", 1).single(),
     admin
@@ -40,6 +42,7 @@ export default async function AdminDashboardPage() {
 
   const regs = registrations ?? [];
   const handoverList = handovers ?? [];
+  const transferList = crTransfers ?? [];
   const passList = passes ?? [];
   const targetCardVersion = settings?.card_version ?? 1;
 
@@ -52,20 +55,30 @@ export default async function AdminDashboardPage() {
     (p) => !p.revoked && p.card_version < targetCardVersion
   ).length;
 
-  const onlineCollected = nonRejected
+  const studentOnlineCollected = nonRejected
     .filter((r) => r.pay_method !== "cash")
     .reduce((acc, r) => acc + r.amount, 0);
-  const cashCollected = nonRejected
+  const crOnlineSettled = transferList
+    .filter((t) => t.status === "approved" && t.transfer_method !== "cash")
+    .reduce((acc, t) => acc + t.amount, 0);
+  const onlineCollectedTotal = studentOnlineCollected + crOnlineSettled;
+
+  const crCashCollectedTotal = nonRejected
     .filter((r) => r.pay_method === "cash")
     .reduce((acc, r) => acc + r.amount, 0);
+  const crCashHandoversOnly = transferList
+    .filter((t) => t.status === "approved" && t.transfer_method === "cash")
+    .reduce((acc, t) => acc + t.amount, 0);
   const cashApprovedTotal = nonRejected
     .filter((r) => r.pay_method === "cash" && r.status === "approved")
     .reduce((acc, r) => acc + r.amount, 0);
-  const cashHandedOver = Math.max(
+  const totalCrSettled = Math.max(
     handoverList.reduce((acc, h) => acc + h.amount, 0),
+    crCashHandoversOnly + crOnlineSettled,
     cashApprovedTotal
   );
-  const cashOutstanding = Math.max(0, cashCollected - cashHandedOver);
+  const physicalCashHandedOver = Math.max(0, totalCrSettled - crOnlineSettled);
+  const cashOutstanding = Math.max(0, crCashCollectedTotal - totalCrSettled);
 
   return (
     <div className="space-y-6">
@@ -157,29 +170,53 @@ export default async function AdminDashboardPage() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-4">
-            <p className="text-xs text-slate-500">Online (Easypaisa/Bank)</p>
-            <p className="mt-1 text-lg sm:text-xl font-extrabold text-slate-900">
-              {onlineCollected.toLocaleString()} PKR
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+          <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3 sm:p-4 min-w-0 flex flex-col justify-between">
+            <p className="text-[11px] sm:text-xs font-medium text-slate-600 leading-snug">
+              Online / EasyPaisa
+            </p>
+            <p className="mt-1.5 text-[15px] sm:text-xl font-extrabold text-blue-700 whitespace-nowrap tabular-nums">
+              {onlineCollectedTotal.toLocaleString()}
+              <span className="ml-1 text-[10.5px] sm:text-xs font-bold">PKR</span>
+            </p>
+            <p className="text-[10.5px] sm:text-[11px] text-slate-500 mt-1 leading-snug">
+              Verified EasyPaisa &amp; Bank transfers
             </p>
           </div>
-          <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-4">
-            <p className="text-xs text-slate-500">CR &amp; GR Cash Collected</p>
-            <p className="mt-1 text-lg sm:text-xl font-extrabold text-slate-900">
-              {cashCollected.toLocaleString()} PKR
+          <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3 sm:p-4 min-w-0 flex flex-col justify-between">
+            <p className="text-[11px] sm:text-xs font-medium text-slate-600 leading-snug">
+              Physical Cash In
+            </p>
+            <p className="mt-1.5 text-[15px] sm:text-xl font-extrabold text-emerald-700 whitespace-nowrap tabular-nums">
+              {physicalCashHandedOver.toLocaleString()}
+              <span className="ml-1 text-[10.5px] sm:text-xs font-bold">PKR</span>
+            </p>
+            <p className="text-[10.5px] sm:text-[11px] text-slate-500 mt-1 leading-snug">
+              Excludes EasyPaisa &amp; Bank
             </p>
           </div>
-          <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-4">
-            <p className="text-xs text-slate-500">Cash Handed Over</p>
-            <p className="mt-1 text-lg sm:text-xl font-extrabold text-emerald-700">
-              {cashHandedOver.toLocaleString()} PKR
+          <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3 sm:p-4 min-w-0 flex flex-col justify-between">
+            <p className="text-[11px] sm:text-xs font-medium text-slate-600 leading-snug">
+              CR &amp; GR Intake
+            </p>
+            <p className="mt-1.5 text-[15px] sm:text-xl font-extrabold text-slate-900 whitespace-nowrap tabular-nums">
+              {crCashCollectedTotal.toLocaleString()}
+              <span className="ml-1 text-[10.5px] sm:text-xs font-bold">PKR</span>
+            </p>
+            <p className="text-[10.5px] sm:text-[11px] text-slate-500 mt-1 leading-snug">
+              Settled: {totalCrSettled.toLocaleString()} PKR
             </p>
           </div>
-          <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-4">
-            <p className="text-xs text-slate-500">Cash Outstanding</p>
-            <p className="mt-1 text-lg sm:text-xl font-extrabold text-orange-700">
-              {cashOutstanding.toLocaleString()} PKR
+          <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3 sm:p-4 min-w-0 flex flex-col justify-between">
+            <p className="text-[11px] sm:text-xs font-medium text-slate-600 leading-snug">
+              Pending Due
+            </p>
+            <p className="mt-1.5 text-[15px] sm:text-xl font-extrabold text-orange-700 whitespace-nowrap tabular-nums">
+              {cashOutstanding.toLocaleString()}
+              <span className="ml-1 text-[10.5px] sm:text-xs font-bold">PKR</span>
+            </p>
+            <p className="text-[10.5px] sm:text-[11px] text-slate-500 mt-1 leading-snug">
+              Awaiting cash or online slip
             </p>
           </div>
         </div>

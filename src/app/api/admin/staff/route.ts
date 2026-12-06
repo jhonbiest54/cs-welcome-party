@@ -416,7 +416,7 @@ export async function POST(request: NextRequest) {
     );
     if (pwErr) {
       return NextResponse.json(
-        { error: pwErr.message ?? "Failed to update account password." },
+        { error: "Failed to update account password." },
         { status: 500 }
       );
     }
@@ -536,7 +536,7 @@ export async function POST(request: NextRequest) {
 
     if (delProfErr) {
       return NextResponse.json(
-        { error: `Failed to delete profile: ${delProfErr.message}` },
+        { error: "Failed to delete staff profile." },
         { status: 500 }
       );
     }

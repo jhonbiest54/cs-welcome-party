@@ -34,77 +34,119 @@ export async function GET() {
     );
   }
 
+  const firstName = session.profile.full_name.trim().split(/\s+/)[0] || "there";
+  const snapshot = await buildAiContextForUser(session.profile);
+
+  const mood: "happy" | "friendly" | "concerned" =
+    snapshot.scope === "cr_gr"
+      ? snapshot.summary.remainingDuePkr > 0 || snapshot.staff.ownFeeStatus === "due"
+        ? "concerned"
+        : snapshot.summary.totalStudents >= 10
+          ? "happy"
+          : "friendly"
+      : snapshot.overall.pendingTransfersCount > 0
+        ? "concerned"
+        : snapshot.overall.approvedRegistrations > 0
+          ? "happy"
+          : "friendly";
+
   const nudgesEnabled = await getAiBotNudgesEnabled();
   if (!nudgesEnabled) {
     return NextResponse.json(
-      { ok: true, nudgesEnabled: false, nudgeQuotes: [] },
+      { ok: true, nudgesEnabled: false, firstName, mood, nudgeQuotes: [] },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
   }
 
-  const snapshot = await buildAiContextForUser(session.profile);
   const nudges: BotNudgeItem[] = [];
+  const pktHour = Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Karachi",
+      hour: "numeric",
+      hour12: false,
+    }).format(new Date())
+  );
+  const timeWord =
+    pktHour >= 5 && pktHour < 12
+      ? "morning"
+      : pktHour >= 12 && pktHour < 17
+        ? "afternoon"
+        : pktHour >= 17 && pktHour < 21
+          ? "evening"
+          : "tonight";
 
   if (snapshot.scope === "cr_gr") {
     const classTag = `${snapshot.staff.program} Sem ${snapshot.staff.semester}`;
+    nudges.push({
+      label: `Hi ${firstName}, how's your ${timeWord}? Ledger summary?`,
+      prompt: "Summarize my class collection, approved amount, and remaining due.",
+    });
     if (snapshot.summary.remainingDuePkr > 0) {
       nudges.push({
-        label: `Pay dues on time · ${snapshot.summary.remainingDuePkr.toLocaleString()} PKR due`,
+        label: `Hey ${firstName}, ${snapshot.summary.remainingDuePkr.toLocaleString()} PKR due — pay on time?`,
         prompt: `How do I submit my remaining ${snapshot.summary.remainingDuePkr.toLocaleString()} PKR settlement?`,
       });
       nudges.push({
-        label: "Need EasyPaisa or Bank details?",
+        label: `${firstName}, need EasyPaisa or Bank details?`,
         prompt: "What are the active EasyPaisa and Bank account numbers for transfer?",
       });
     }
     if (snapshot.summary.pendingUnpaidCount > 0) {
       nudges.push({
-        label: `${snapshot.summary.pendingUnpaidCount} pending student(s) — view list?`,
+        label: `${firstName}, ${snapshot.summary.pendingUnpaidCount} pending student(s) — view list?`,
         prompt: "Show my students who still have pending or unpaid dues.",
       });
     }
     if (snapshot.staff.ownFeeStatus === "due") {
       nudges.push({
-        label: "Your own fee is due — pay on time!",
+        label: `Hi ${firstName}, your own fee is due — pay on time!`,
         prompt: "How do I submit my own CR/GR fee?",
       });
     }
     nudges.push({
-      label: `${snapshot.summary.totalStudents} in ${classTag} · Need help?`,
-      prompt: "Summarize my class collection, approved amount, and remaining due.",
+      label: `${firstName}: ${snapshot.summary.totalStudents} in ${classTag} · Quick stats?`,
+      prompt: "Give me a quick update on my section registrations and payments.",
     });
     nudges.push({
-      label: "Need help registering students?",
+      label: `Need help registering students, ${firstName}?`,
       prompt: "How do I register a new student in my class step by step?",
     });
     nudges.push({
       label: snapshot.event.crPassesEnabled
-        ? "Passes open · Check approved passes?"
-        : "Why is Passes tab OFF right now?",
+        ? `Hi ${firstName}! Passes open — check passes?`
+        : `${firstName}, check pass release updates?`,
       prompt: "What is the current status of the Passes tab and my class approvals?",
     });
   } else {
+    nudges.push({
+      label: `Hi ${firstName}, Cash vs Online report ${timeWord}?`,
+      prompt: "Give me a full Cash vs Online/EasyPaisa financial and settlement breakdown.",
+    });
     if (snapshot.overall.pendingTransfersCount > 0) {
       nudges.push({
-        label: `${snapshot.overall.pendingTransfersCount} settlements waiting review`,
+        label: `${firstName}, ${snapshot.overall.pendingTransfersCount} settlements waiting review`,
         prompt: "List the settlements waiting longest for verification.",
       });
     }
     if (snapshot.overall.pendingRegistrations > 0) {
       nudges.push({
-        label: `${snapshot.overall.pendingRegistrations} pending approvals — summary?`,
+        label: `Hey ${firstName}, ${snapshot.overall.pendingRegistrations} pending approvals — summary?`,
         prompt: "Summarize today's collections and pending approvals.",
       });
     }
     if (snapshot.overall.cashOutstandingPkr > 0) {
       nudges.push({
-        label: `${snapshot.overall.cashOutstandingPkr.toLocaleString()} PKR cash due · Top CRs?`,
+        label: `${firstName}, ${snapshot.overall.cashOutstandingPkr.toLocaleString()} PKR due · Top CRs?`,
         prompt: "Which CRs/GRs have the highest pending dues right now?",
       });
     }
     nudges.push({
-      label: "Draft a student registration campaign?",
+      label: `Hi ${firstName}, draft a registration campaign?`,
       prompt: "Draft a short, urgent student registration campaign announcement.",
+    });
+    nudges.push({
+      label: `${firstName}, spot delayed CR/GR handovers?`,
+      prompt: "Which CRs or GRs have delayed settlements or slip warnings?",
     });
   }
 
@@ -112,6 +154,8 @@ export async function GET() {
     {
       ok: true,
       nudgesEnabled: true,
+      firstName,
+      mood,
       nudgeQuotes: shuffleArray(nudges),
     },
     { headers: { "Cache-Control": "no-store, max-age=0" } }

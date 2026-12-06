@@ -22,6 +22,10 @@ const notificationActionSchema = z.discriminatedUnion("action", [
     announcementId: z.string().uuid(),
     pinned: z.boolean(),
   }),
+  z.object({
+    action: z.literal("seen_direct_messages"),
+    messageIds: z.array(z.string().trim().min(1).max(60)).min(1).max(30),
+  }),
 ]);
 
 export async function GET() {
@@ -136,6 +140,53 @@ export async function POST(request: NextRequest) {
         target_id: parsed.data.announcementId,
         meta: { acknowledgedAt: new Date().toISOString() },
       });
+    }
+
+    return NextResponse.json({ ok: true });
+  }
+
+  if (parsed.data.action === "seen_direct_messages") {
+    const normalizedIds = Array.from(
+      new Set(
+        parsed.data.messageIds
+          .map((raw) => (raw.startsWith("audit-") ? raw.slice(6) : raw).trim())
+          .filter((id) => id.length > 0)
+      )
+    );
+
+    if (normalizedIds.length > 0) {
+      const { data: existingSeen } = await admin
+        .from("audit_log")
+        .select("meta")
+        .eq("action", "CR_DIRECT_MESSAGE_SEEN")
+        .eq("staff_id", session.userId)
+        .limit(200);
+
+      const alreadySeen = new Set<string>();
+      for (const row of existingSeen ?? []) {
+        const meta = (row.meta as Record<string, unknown> | null) ?? {};
+        const dmId =
+          typeof meta.dmAuditId === "string"
+            ? meta.dmAuditId
+            : typeof meta.dmAuditId === "number"
+              ? String(meta.dmAuditId)
+              : "";
+        if (dmId) alreadySeen.add(dmId);
+      }
+
+      const seenAt = new Date().toISOString();
+      const inserts = normalizedIds
+        .filter((id) => !alreadySeen.has(id))
+        .map((dmAuditId) => ({
+          staff_id: session.userId,
+          action: "CR_DIRECT_MESSAGE_SEEN",
+          target_id: session.userId,
+          meta: { dmAuditId, seenAt },
+        }));
+
+      if (inserts.length > 0) {
+        await admin.from("audit_log").insert(inserts);
+      }
     }
 
     return NextResponse.json({ ok: true });

@@ -296,7 +296,14 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
     }
   }
 
-  const statusMeta = result ? STATUS_META[result.status] : null;
+  const statusMeta = result
+    ? result.status === "approved" && !result.event.passesEnabled
+      ? {
+          ...STATUS_META.approved,
+          label: "Verified & Approved",
+        }
+      : STATUS_META[result.status]
+    : null;
   const StatusIcon = statusMeta?.icon ?? Clock;
 
   return (
@@ -318,15 +325,14 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
           <div className="space-y-1.5">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 font-mono-code text-xs font-semibold text-orange-700">
               <Search className="h-3.5 w-3.5" />
-              PASS STATUS &amp; VERIFICATION
+              REGISTRATION &amp; VERIFICATION STATUS
             </span>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
               Check Your Registration Status
             </h1>
             <p className="text-sm text-slate-600">
               Enter your Registration ID and registered mobile number to check
-              your verification status, payment confirmation, or download your
-              event pass.
+              your verification status and payment confirmation.
             </p>
           </div>
 
@@ -492,12 +498,16 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
                   <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-sm text-emerald-900 space-y-1">
                     <p className="font-bold flex items-center gap-1.5">
                       <ShieldCheck className="h-4 w-4 text-emerald-700" />
-                      Pass Approved for Gate Entry
+                      {result.event.passesEnabled
+                        ? "Pass Approved for Gate Entry"
+                        : "Registration & Payment Verified"}
                     </p>
                     <p>
-                      {result.pass?.checkedIn
-                        ? "Status: Already Checked In at event gate."
-                        : "Download your PNG pass and bring it on your phone (brightness high) at the entrance."}
+                      {!result.event.passesEnabled
+                        ? "Your registration and fee have been verified and approved. Entry passes are currently turned off by Admin and will be released once registrations close."
+                        : result.pass?.checkedIn
+                          ? "Status: Already Checked In at event gate."
+                          : "Download your PNG pass and bring it on your phone (brightness high) at the entrance."}
                     </p>
                   </div>
                 )}

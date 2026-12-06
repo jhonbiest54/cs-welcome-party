@@ -318,9 +318,10 @@ export async function POST(request: NextRequest) {
         mimeType: imageMime,
       },
       jsonMode: true,
-      maxOutputTokens: 450,
+      maxOutputTokens: 550,
       temperature: 0.1,
       timeoutMs: 8500,
+      providerOrder: ["gemini", "openrouter"],
     });
 
     const extraction = normalizeReceiptExtraction(

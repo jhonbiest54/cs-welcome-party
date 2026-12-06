@@ -61,7 +61,7 @@ const MAX_HISTORY_TURNS = 8;
 const VIEWPORT_MARGIN = 12;
 const DRAG_THRESHOLD_PX = 5;
 const LOCKOUT_DURATION_MS = 5 * 60 * 1000;
-const SNOOZE_IDLE_MS = 10_000;
+const SNOOZE_IDLE_MS = 15_000;
 
 function renderInlineFormatted(text: string) {
   const parts = text.split(/(\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*|`[^`]+`)/g);
@@ -98,8 +98,32 @@ function renderInlineFormatted(text: string) {
   });
 }
 
+function cleanDisplayProse(raw: string): string {
+  return raw
+    .replace(/`?(crPassesEnabled|passesTab|isLocked|ownFeeStatus|remainingDuePkr|receiptIssueFlag)`?/g, (token) => {
+      switch (token.replace(/`/g, "")) {
+        case "crPassesEnabled":
+        case "passesTab":
+          return "Passes tab";
+        case "isLocked":
+          return "lock status";
+        case "ownFeeStatus":
+          return "own fee status";
+        case "remainingDuePkr":
+          return "remaining balance";
+        case "receiptIssueFlag":
+          return "receipt check alert";
+        default:
+          return "status";
+      }
+    })
+    .replace(/`([a-z][a-zA-Z0-9_]+)`/g, (_m, inner: string) =>
+      inner.replace(/_/g, " ")
+    );
+}
+
 function renderFormattedAiContent(content: string) {
-  const lines = content.split(/\r?\n/);
+  const lines = cleanDisplayProse(content).split(/\r?\n/);
   return (
     <div className="space-y-1.5">
       {lines.map((rawLine, idx) => {
@@ -253,10 +277,49 @@ export function AiCopilotDrawer({
   const [isBlinking, setIsBlinking] = useState(false);
   const [isSleepy, setIsSleepy] = useState(false);
   const [isPoked, setIsPoked] = useState(false);
+  const [botMood, setBotMood] = useState<"happy" | "friendly" | "concerned">(
+    "friendly"
+  );
+  const [botFirstName, setBotFirstName] = useState<string>("");
+  const [ambientEnv, setAmbientEnv] = useState<{
+    env: "sunny" | "rainy" | "chilly" | "night" | "mild";
+    label: string;
+    tempC?: number;
+  }>(() => {
+    const now = new Date();
+    const pktHour = Number(
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: "Asia/Karachi",
+        hour: "numeric",
+        hour12: false,
+      }).format(now)
+    );
+    const pktMonth = Number(
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: "Asia/Karachi",
+        month: "numeric",
+      }).format(now)
+    );
+    const isWinterMonth = pktMonth === 11 || pktMonth === 12 || pktMonth === 1 || pktMonth === 2;
+    const isNightHour = pktHour >= 21 || pktHour < 6;
+    if (isNightHour && isWinterMonth) {
+      return { env: "chilly", label: "Cozy Night" };
+    }
+    if (isNightHour) {
+      return { env: "night", label: "Late Night" };
+    }
+    if (isWinterMonth) {
+      return { env: "chilly", label: "Cool Day" };
+    }
+    if (pktHour >= 5 && pktHour < 12) return { env: "mild", label: "Morning" };
+    if (pktHour >= 12 && pktHour < 17) return { env: "mild", label: "Afternoon" };
+    return { env: "mild", label: "Evening" };
+  });
   const [nudgeQuotes, setNudgeQuotes] = useState<
     Array<{ label: string; prompt: string }>
   >([]);
   const [nudgeIndex, setNudgeIndex] = useState(0);
+  const recentNudgeHistoryRef = useRef<number[]>([]);
   const [pupilOffset, setPupilOffset] = useState<{ x: number; y: number }>({
     x: 0,
     y: 0,
@@ -286,6 +349,7 @@ export function AiCopilotDrawer({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const headerBotRef = useRef<HTMLDivElement | null>(null);
   const lastActivityRef = useRef<number>(Date.now());
 
   const dragMetaRef = useRef<{
@@ -407,13 +471,33 @@ export function AiCopilotDrawer({
             data: {
               ok?: boolean;
               nudgesEnabled?: boolean;
+              firstName?: string;
+              mood?: "happy" | "friendly" | "concerned";
               nudgeQuotes?: Array<{ label: string; prompt: string }>;
             } | null
           ) => {
             if (cancelled || !data?.ok) return;
+            if (typeof data.firstName === "string") {
+              setBotFirstName(data.firstName);
+            }
+            if (
+              data.mood === "happy" ||
+              data.mood === "friendly" ||
+              data.mood === "concerned"
+            ) {
+              setBotMood(data.mood);
+            }
             if (data.nudgesEnabled && Array.isArray(data.nudgeQuotes)) {
-              setNudgeQuotes(data.nudgeQuotes);
+              const copy = [...data.nudgeQuotes];
+              for (let i = copy.length - 1; i > 0; i -= 1) {
+                const j = Math.floor(Math.random() * (i + 1));
+                const tmp = copy[i];
+                copy[i] = copy[j]!;
+                copy[j] = tmp!;
+              }
+              setNudgeQuotes(copy);
               setNudgeIndex(0);
+              recentNudgeHistoryRef.current = copy.length > 0 ? [0] : [];
             } else {
               setNudgeQuotes([]);
             }
@@ -433,23 +517,168 @@ export function AiCopilotDrawer({
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("awkum:nudges-updated", onNudgesUpdated);
     };
-  }, []);
+  }, [roleScope]);
 
-  // Randomly cycle through shuffled data-driven nudge quotes every 5.5s
+  // Non-repeating shuffled nudge rotation every 5.5s
   useEffect(() => {
     if (open || isSleepy || nudgeQuotes.length <= 1) return;
     const id = window.setInterval(() => {
       setNudgeIndex((prev) => {
         if (nudgeQuotes.length <= 1) return 0;
-        let next = Math.floor(Math.random() * nudgeQuotes.length);
-        if (next === prev) {
-          next = (prev + 1) % nudgeQuotes.length;
-        }
+        const recent = recentNudgeHistoryRef.current;
+        const unseen = Array.from({ length: nudgeQuotes.length }, (_, i) => i).filter(
+          (i) => !recent.includes(i)
+        );
+        const candidates =
+          unseen.length > 0
+            ? unseen
+            : Array.from({ length: nudgeQuotes.length }, (_, i) => i).filter(
+                (i) => i !== prev
+              );
+        const next =
+          candidates[Math.floor(Math.random() * candidates.length)] ??
+          (prev + 1) % nudgeQuotes.length;
+        recentNudgeHistoryRef.current =
+          unseen.length > 0 ? [...recent, next] : [prev, next];
         return next;
       });
     }, 5500);
     return () => window.clearInterval(id);
   }, [open, isSleepy, nudgeQuotes.length]);
+
+  // Adapt subtle time-of-day & local/campus weather ambient mood (respects permissions, never prompts)
+  useEffect(() => {
+    let active = true;
+    const getTimeSlot = () => {
+      const hr = new Date().getHours();
+      if (hr >= 5 && hr < 12) return "Morning";
+      if (hr >= 12 && hr < 17) return "Afternoon";
+      if (hr >= 17 && hr < 21) return "Evening";
+      return "Late Night";
+    };
+
+    const applyAmbientFromWeather = (tempC?: number, weatherCode?: number) => {
+      if (!active) return;
+      const slot = getTimeSlot();
+      const isNight = slot === "Late Night";
+      const isRainy = typeof weatherCode === "number" && weatherCode >= 51;
+      const isCold = typeof tempC === "number" && tempC <= 15;
+      const isWarmSun =
+        !isNight &&
+        !isRainy &&
+        !isCold &&
+        typeof tempC === "number" &&
+        tempC >= 22 &&
+        (weatherCode === undefined || weatherCode <= 2);
+
+      const env: "sunny" | "rainy" | "chilly" | "night" | "mild" = isRainy
+        ? "rainy"
+        : isNight
+          ? isCold
+            ? "chilly"
+            : "night"
+          : isCold
+            ? "chilly"
+            : isWarmSun
+              ? "sunny"
+              : "mild";
+
+      const weatherWord = isRainy
+        ? "Rainy"
+        : isCold
+          ? "Cozy"
+          : isWarmSun
+            ? "Sunny"
+            : slot;
+      const label =
+        typeof tempC === "number"
+          ? `${weatherWord} · ${Math.round(tempC)}°C`
+          : slot;
+      setAmbientEnv({ env, label, tempC });
+    };
+
+    applyAmbientFromWeather();
+
+    const cacheKey = "awkum_bot_ambient_v1";
+    try {
+      const raw = window.sessionStorage.getItem(cacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          at?: number;
+          tempC?: number;
+          weatherCode?: number;
+        };
+        if (parsed.at && Date.now() - parsed.at < 20 * 60_000) {
+          applyAmbientFromWeather(parsed.tempC, parsed.weatherCode);
+          return () => {
+            active = false;
+          };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    const fetchWeather = async (lat: number, lon: number) => {
+      try {
+        const res = await fetch(
+          `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code`,
+          { signal: AbortSignal.timeout(2500) }
+        );
+        if (!res.ok) return;
+        const json = (await res.json().catch(() => null)) as {
+          current?: { temperature_2m?: number; weather_code?: number };
+        } | null;
+        const tempC = json?.current?.temperature_2m;
+        const weatherCode = json?.current?.weather_code;
+        if (typeof tempC === "number") {
+          try {
+            window.sessionStorage.setItem(
+              cacheKey,
+              JSON.stringify({ at: Date.now(), tempC, weatherCode })
+            );
+          } catch {
+            // ignore
+          }
+          applyAmbientFromWeather(tempC, weatherCode);
+        }
+      } catch {
+        // clean time-based fallback already set
+      }
+    };
+
+    const resolveAndFetch = async () => {
+      try {
+        if (
+          typeof navigator !== "undefined" &&
+          "permissions" in navigator &&
+          navigator.geolocation
+        ) {
+          const perm = await navigator.permissions.query({ name: "geolocation" });
+          if (perm.state === "granted") {
+            navigator.geolocation.getCurrentPosition(
+              (pos) => {
+                void fetchWeather(pos.coords.latitude, pos.coords.longitude);
+              },
+              () => {
+                void fetchWeather(34.1989, 72.0404);
+              },
+              { timeout: 2000, maximumAge: 600_000 }
+            );
+            return;
+          }
+        }
+      } catch {
+        // ignore permissions API errors
+      }
+      void fetchWeather(34.1989, 72.0404);
+    };
+
+    void resolveAndFetch();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Subtle natural eye blink while trigger or header avatar is visible
   useEffect(() => {
@@ -473,15 +702,19 @@ export function AiCopilotDrawer({
     };
   }, []);
 
-  // Pointer eye tracking + 10s idle snooze state
+  // Tap + Pointer direction eye tracking ONLY on floating closed bot (disabled inside open chat)
   useEffect(() => {
-    if (open) return;
+    if (open) {
+      setIsSleepy(false);
+      setPupilOffset({ x: 0, y: 0 });
+      return;
+    }
     let rafId = 0;
 
     const updatePupils = (clientX: number, clientY: number) => {
-      const btn = triggerRef.current;
-      if (!btn) return;
-      const rect = btn.getBoundingClientRect();
+      const targetEl = triggerRef.current;
+      if (!targetEl) return;
+      const rect = targetEl.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
       const dx = clientX - cx;
@@ -495,38 +728,69 @@ export function AiCopilotDrawer({
       });
     };
 
-    const handleMouseMove = (e: MouseEvent) => {
+    const handlePointerTrack = (clientX: number, clientY: number) => {
       lastActivityRef.current = Date.now();
       setIsSleepy(false);
       if (rafId) window.cancelAnimationFrame(rafId);
       rafId = window.requestAnimationFrame(() =>
-        updatePupils(e.clientX, e.clientY)
+        updatePupils(clientX, clientY)
       );
     };
 
-    const handleWakeActivity = () => {
+    const onPointerMove = (e: PointerEvent) => {
+      handlePointerTrack(e.clientX, e.clientY);
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      handlePointerTrack(e.clientX, e.clientY);
+    };
+
+    const onTouch = (e: TouchEvent) => {
+      const t = e.touches[0] ?? e.changedTouches[0];
+      if (t) {
+        handlePointerTrack(t.clientX, t.clientY);
+      } else {
+        lastActivityRef.current = Date.now();
+        setIsSleepy(false);
+      }
+    };
+
+    const onWakeOnly = () => {
       lastActivityRef.current = Date.now();
       setIsSleepy(false);
     };
 
     const snoozeInterval = window.setInterval(() => {
+      if (open) {
+        setIsSleepy(false);
+        return;
+      }
       if (
         !dragMetaRef.current.active &&
+        !sending &&
         Date.now() - lastActivityRef.current > SNOOZE_IDLE_MS
       ) {
         setIsSleepy(true);
       }
     }, 1000);
 
-    window.addEventListener("mousemove", handleMouseMove, { passive: true });
-    window.addEventListener("touchstart", handleWakeActivity, { passive: true });
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("pointerdown", onPointerDown, { passive: true });
+    window.addEventListener("touchstart", onTouch, { passive: true });
+    window.addEventListener("touchmove", onTouch, { passive: true });
+    window.addEventListener("scroll", onWakeOnly, { passive: true });
+    window.addEventListener("keydown", onWakeOnly, { passive: true });
     return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("touchstart", handleWakeActivity);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("touchstart", onTouch);
+      window.removeEventListener("touchmove", onTouch);
+      window.removeEventListener("scroll", onWakeOnly);
+      window.removeEventListener("keydown", onWakeOnly);
       window.clearInterval(snoozeInterval);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [open]);
+  }, [open, sending]);
 
   const clampPosition = useCallback((left: number, top: number) => {
     const btnSize = triggerRef.current?.offsetWidth || 48;
@@ -940,10 +1204,21 @@ export function AiCopilotDrawer({
           ? "Admin"
           : "CR/GR";
 
+  const envClass = `cb-env-${ambientEnv.env}`;
+  const isFloatingSleepy = !open && isSleepy && !isDragging;
+  const moodClass = isFloatingSleepy
+    ? "cb-sleepy"
+    : isLockedOut || Boolean(errorMsg)
+      ? "cb-concerned"
+      : sending || isPoked
+        ? "cb-happy"
+        : `cb-${botMood}`;
+
   if (!open) {
     const positionStyle = dragPos
       ? { left: `${dragPos.left}px`, top: `${dragPos.top}px` }
       : undefined;
+    const flipPillRight = Boolean(dragPos && dragPos.left < 190);
     const activeNudge =
       !isSleepy && !isDragging && nudgeQuotes.length > 0
         ? nudgeQuotes[nudgeIndex % nudgeQuotes.length]
@@ -956,7 +1231,7 @@ export function AiCopilotDrawer({
         }`}
         style={positionStyle}
       >
-        {/* Clickable Data-Driven Nudge Bubble (opens AI & immediately asks) */}
+        {/* Clickable Data-Driven Nudge Bubble (upper on both mobile & desktop, no dismiss X) */}
         {activeNudge && (
           <button
             type="button"
@@ -966,7 +1241,9 @@ export function AiCopilotDrawer({
               void sendMessage(activeNudge.prompt);
             }}
             title="Tap to ask your AI Assistant"
-            className="absolute -top-9 right-0 max-w-[225px] truncate rounded-xl bg-white hover:bg-[#fff7ed] text-[#1e1b18] hover:text-[#c2410c] border border-orange-300 hover:border-[#FF6B00] px-2.5 py-1 text-[10.5px] font-bold shadow-sm transition-colors cursor-pointer"
+            className={`absolute -top-9 max-w-[min(220px,calc(100vw-2rem))] sm:max-w-[235px] truncate rounded-xl bg-white/95 hover:bg-[#fff7ed] backdrop-blur-xs border border-orange-300 hover:border-[#FF6B00] px-2.5 py-1 text-[10px] sm:text-[10.5px] font-bold text-[#1e1b18] hover:text-[#c2410c] shadow-sm transition-colors cursor-pointer ${
+              flipPillRight ? "left-0" : "right-0"
+            }`}
           >
             {activeNudge.label}
           </button>
@@ -986,50 +1263,50 @@ export function AiCopilotDrawer({
           aria-label={`Open ${title} (drag to reposition)`}
           title="Drag to move · Tap to open"
           style={{ touchAction: "none" }}
-          className={`group relative w-13 h-13 rounded-full select-none flex items-center justify-center transition-transform duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00] focus-visible:ring-offset-2 ${
+          className={`group relative w-12 h-12 sm:w-13 sm:h-13 rounded-full select-none flex items-center justify-center transition-transform duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00] focus-visible:ring-offset-2 ${
             isDragging
               ? "cursor-grabbing scale-105"
               : "cursor-grab hover:scale-105 active:scale-95"
-          } ${isPoked ? "scale-90" : ""} ${isSleepy && !isDragging ? "cb-sleepy" : ""}`}
+          } ${isPoked ? "scale-90" : ""} ${moodClass} ${envClass}`}
         >
           {/* Grounded 3D drop shadow */}
           <span
             aria-hidden="true"
-            className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-9 h-2.5 rounded-full bg-black/25 blur-[4px] pointer-events-none"
+            className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-8 sm:w-9 h-2.5 rounded-full bg-black/25 blur-[4px] pointer-events-none"
           />
 
           {/* 3D AWKUM Orange Bot Body */}
           <span
             aria-hidden="true"
-            className="cb-bot-3d relative w-full h-full rounded-full flex flex-col items-center justify-center overflow-hidden"
+            className="cb-bot-3d relative w-full h-full flex flex-col items-center justify-center overflow-hidden"
           >
-            {/* Tracking / Blinking / Snooze Eyes */}
+            {/* Tracking / Blinking / Closed Sleeping Eyes */}
             <span className="cb-eyes mt-0.5">
               {[0, 1].map((idx) => (
                 <span
                   key={idx}
-                  className={`cb-eye w-3.5 h-3.5 rounded-full border border-[#1e1b18] flex items-center justify-center overflow-hidden transition-transform duration-150 ${
-                    isBlinking
-                      ? "scale-y-[0.1]"
-                      : isSleepy
-                        ? "scale-y-[0.22]"
-                        : "scale-y-100"
+                  className={`cb-eye w-3.5 h-3.5 rounded-full border border-[#1e1b18] flex items-center justify-center overflow-hidden transition-all duration-150 ${
+                    isBlinking && !isSleepy ? "scale-y-[0.1]" : ""
                   }`}
                 >
                   <span
                     className="cb-pupil w-1.5 h-1.5 rounded-full transition-transform duration-75"
                     style={{
                       transform: isSleepy
-                        ? "translate(0px, 1px)"
-                        : `translate(${pupilOffset.x}px, ${pupilOffset.y}px)`,
+                        ? undefined
+                        : `translate3d(${pupilOffset.x}px, ${pupilOffset.y}px, 0)`,
                     }}
                   />
                 </span>
               ))}
             </span>
 
-            {/* Tactile 3D Smile */}
-            <span className="cb-mouth mt-1 w-2.5 h-[2.5px] pointer-events-none" />
+            {/* Soft Living Cheeks + Subtle Gentle Smile */}
+            <div className="relative flex items-center justify-center mt-1">
+              <span className="cb-cheek -left-3 top-0 absolute w-1.5 h-1 rounded-full pointer-events-none" />
+              <span className="cb-mouth pointer-events-none" />
+              <span className="cb-cheek -right-3 top-0 absolute w-1.5 h-1 rounded-full pointer-events-none" />
+            </div>
           </span>
 
           {/* Snooze Bubble ("zzz…") when idle */}
@@ -1043,10 +1320,10 @@ export function AiCopilotDrawer({
           )}
 
           {/* Compact Hover Tooltip (Desktop when no nudge active) */}
-          {!isSleepy && nudgeQuotes.length === 0 && (
+          {!isSleepy && (!activeNudge || nudgeQuotes.length === 0) && (
             <span className="hidden sm:inline-flex items-center gap-1 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute -top-8 right-0 whitespace-nowrap rounded-lg bg-white text-[#1e1b18] border border-[#FF6B00] px-2 py-0.5 text-[10px] font-bold shadow-sm">
               <Sparkles className="w-2.5 h-2.5 text-[#FF6B00]" />
-              {title}
+              {botFirstName ? `Hi ${botFirstName}! (${ambientEnv.label})` : title}
             </span>
           )}
         </button>
@@ -1090,21 +1367,28 @@ export function AiCopilotDrawer({
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-gradient-to-r from-[#FF6B00] to-[#ea580c] text-white shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          {/* Matching 3D Header Bot Icon with Synchronized Blinking Eyes */}
-          <div className="cb-header-bot-3d w-9 h-9 rounded-full flex flex-col items-center justify-center shrink-0 overflow-hidden">
-            <span className="cb-eyes !gap-1 mt-0.5">
+          {/* Matching 3D Header Bot Icon (same weather shape, mood & cheeks; eye tracking disabled inside open chat) */}
+          <div
+            ref={headerBotRef}
+            className={`cb-header-bot-3d w-10 h-10 flex flex-col items-center justify-center shrink-0 overflow-hidden transition-[border-radius,box-shadow] duration-300 ${moodClass} ${envClass}`}
+          >
+            <span className="cb-eyes !gap-1.5 mt-0.5">
               {[0, 1].map((idx) => (
                 <span
                   key={idx}
-                  className={`cb-eye w-2.5 h-2.5 rounded-full border border-[#1e1b18]/80 flex items-center justify-center overflow-hidden transition-transform duration-150 ${
-                    isBlinking ? "scale-y-[0.1]" : "scale-y-100"
+                  className={`cb-eye w-3 h-3 rounded-full border border-[#1e1b18]/85 flex items-center justify-center overflow-hidden transition-all duration-150 ${
+                    isBlinking ? "scale-y-[0.1]" : ""
                   }`}
                 >
-                  <span className="cb-pupil w-1 h-1 rounded-full" />
+                  <span className="cb-pupil w-1.5 h-1.5 rounded-full" />
                 </span>
               ))}
             </span>
-            <span className="cb-mouth mt-0.5 w-2 h-[2px] pointer-events-none" />
+            <div className="relative flex items-center justify-center mt-0.5">
+              <span className="cb-cheek -left-2.5 top-0 absolute w-1.5 h-1 rounded-full pointer-events-none" />
+              <span className="cb-mouth pointer-events-none" />
+              <span className="cb-cheek -right-2.5 top-0 absolute w-1.5 h-1 rounded-full pointer-events-none" />
+            </div>
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
@@ -1118,7 +1402,11 @@ export function AiCopilotDrawer({
                 aria-hidden="true"
               />
             </div>
-            <p className="text-[10.5px] text-white/90 truncate">{subtitle}</p>
+            <p className="text-[10.5px] text-white/90 truncate">
+              {botFirstName
+                ? `Hi ${botFirstName} · ${ambientEnv.label}`
+                : `${subtitle} · ${ambientEnv.label}`}
+            </p>
           </div>
         </div>
 

@@ -6,6 +6,7 @@ import Image from "next/image";
 import {
   AlertCircle,
   ArrowUpRight,
+  Award,
   Banknote,
   Building2,
   Check,
@@ -26,6 +27,7 @@ import {
   Smartphone,
   Upload,
   Users,
+  X,
 } from "lucide-react";
 import { MotionProvider } from "@/components/motion/MotionProvider";
 import { copyToClipboard } from "@/components/ui/motion-kit";
@@ -273,6 +275,7 @@ function CashDeskInner({
   );
   const [annExpanded, setAnnExpanded] = useState(false);
   const annSeenSentRef = useRef<Set<string>>(new Set());
+  const [milestoneBanner, setMilestoneBanner] = useState<number | null>(null);
   const localAckIdsRef = useRef<Set<string>>(new Set());
 
   const handleAnnouncementsSync = useCallback((list: AnnouncementItem[]) => {
@@ -354,6 +357,22 @@ function CashDeskInner({
     [transfers, approvedTotal]
   );
   const remainingBalance = Math.max(0, totalCash - settledOrPending);
+
+  const settledCashTotal = useMemo(
+    () =>
+      transfers
+        .filter((t) => t.status === "approved" && t.transferMethod === "cash")
+        .reduce((sum, t) => sum + t.amount, 0),
+    [transfers]
+  );
+
+  const settledOnlineTotal = useMemo(
+    () =>
+      transfers
+        .filter((t) => t.status === "approved" && t.transferMethod !== "cash")
+        .reduce((sum, t) => sum + t.amount, 0),
+    [transfers]
+  );
 
   const [trAmount, setTrAmount] = useState(
     remainingBalance > 0 ? String(remainingBalance) : ""
@@ -890,12 +909,37 @@ function CashDeskInner({
         return;
       }
 
+      const prevCount = count;
+      const nextCount = json.stats?.count ?? prevCount + 1;
       if (json.stats) {
         setCount(json.stats.count);
         setTotalCash(json.stats.totalCash);
       } else {
         setCount((prev) => prev + 1);
         setTotalCash((prev) => prev + feeAmount);
+      }
+
+      const CR_MILESTONES = [10, 15, 25, 30, 50] as const;
+      const crossedMilestone = [...CR_MILESTONES]
+        .reverse()
+        .find((m) => prevCount < m && nextCount >= m);
+      if (crossedMilestone) {
+        try {
+          const storageKey = `awkum_cr_milestone_${staffUserId}`;
+          const lastCelebrated = Number(
+            window.localStorage.getItem(storageKey) ?? "0"
+          );
+          if (crossedMilestone > lastCelebrated) {
+            window.localStorage.setItem(storageKey, String(crossedMilestone));
+            setMilestoneBanner(crossedMilestone);
+            pushToast(
+              `Milestone reached! ${crossedMilestone} students registered by your desk.`,
+              "success"
+            );
+          }
+        } catch {
+          setMilestoneBanner(crossedMilestone);
+        }
       }
 
       const createdEntry: CrStudentEntry = {
@@ -1135,7 +1179,7 @@ function CashDeskInner({
     : null;
 
   return (
-    <div className="min-h-[100dvh] bg-[#faf8f5] bg-pass-grid text-slate-900 pb-20">
+    <div className="min-h-[100dvh] bg-[#faf8f5] bg-pass-grid text-slate-900 pb-28 sm:pb-24">
       <header className="sticky top-0 z-30 border-b border-[#e8e0d4] bg-[#faf8f5]/98">
         <div className="mx-auto max-w-2xl px-4 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1293,13 +1337,67 @@ function CashDeskInner({
           <div className="rounded-2xl border border-emerald-200 bg-white p-3 shadow-xs space-y-1 min-w-0">
             <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500 whitespace-nowrap">
               <Send className="h-3 w-3 text-emerald-600 shrink-0" />
-              <span className="truncate">Cash Due</span>
+              <span className="truncate">Balance Due</span>
             </div>
             <p className="font-mono-code text-base sm:text-2xl font-extrabold text-emerald-700 truncate">
               {remainingBalance.toLocaleString()} <span className="text-[10px] font-bold">PKR</span>
             </p>
           </div>
         </div>
+
+        {/* Separated Cash vs Online Settled Pills */}
+        {(settledCashTotal > 0 || settledOnlineTotal > 0) && (
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2 flex items-center justify-between gap-2 text-xs min-w-0">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-amber-900 truncate">
+                <Banknote className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+                <span className="truncate">Cash Settled</span>
+              </span>
+              <span className="font-mono-code font-extrabold text-amber-950 shrink-0">
+                {settledCashTotal.toLocaleString()} PKR
+              </span>
+            </div>
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2 flex items-center justify-between gap-2 text-xs min-w-0">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-900 truncate">
+                <Smartphone className="h-3.5 w-3.5 text-indigo-700 shrink-0" />
+                <span className="truncate">Online / EasyPaisa</span>
+              </span>
+              <span className="font-mono-code font-extrabold text-indigo-950 shrink-0">
+                {settledOnlineTotal.toLocaleString()} PKR
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Celebratory Submission Milestone Banner */}
+        {milestoneBanner !== null && (
+          <div
+            role="status"
+            className="rounded-2xl border border-emerald-300 bg-gradient-to-r from-emerald-50 via-white to-orange-50 px-4 py-3 shadow-xs flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+                <Award className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-extrabold text-slate-900">
+                  Congratulations, {staffName}! {milestoneBanner} Student Milestone Reached
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  Awesome leadership for {assignedProgram} Sem {assignedSemester} Sec {assignedSection} — keep the momentum going!
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMilestoneBanner(null)}
+              aria-label="Dismiss milestone banner"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-white hover:text-slate-800 transition-colors cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
 
         {/* Settlement & Approval Guidance Strip */}
         {remainingBalance > 0 ? (

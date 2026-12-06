@@ -38,6 +38,7 @@ export interface AppNotificationItem {
   authorName?: string;
   createdAt: string;
   read: boolean;
+  seenAt?: string;
   pinned?: boolean;
   priority?: "normal" | "urgent";
   href?: string;
@@ -401,12 +402,30 @@ export async function getNotificationsFeedForUser(params: {
         "CR_STUDENT_REGISTERED",
         "CR_DUE_PAYMENT_REMINDER",
         "CR_DIRECT_MESSAGE",
+        "CR_DIRECT_MESSAGE_SEEN",
         AUDIT_PAYMENT_CONFIRMED,
         AUDIT_PAYMENT_DELAY,
       ])
       .order("at", { ascending: false })
-      .limit(100),
+      .limit(150),
   ]);
+
+  const dmSeenAtMap = new Map<string, string>();
+  for (const row of crLogs ?? []) {
+    if (row.action !== "CR_DIRECT_MESSAGE_SEEN" || row.staff_id !== params.userId) {
+      continue;
+    }
+    const meta = (row.meta as Record<string, unknown> | null) ?? {};
+    const dmId =
+      typeof meta.dmAuditId === "string"
+        ? meta.dmAuditId
+        : typeof meta.dmAuditId === "number"
+          ? String(meta.dmAuditId)
+          : "";
+    if (dmId && !dmSeenAtMap.has(dmId)) {
+      dmSeenAtMap.set(dmId, typeof meta.seenAt === "string" ? meta.seenAt : row.at);
+    }
+  }
 
   const confirmedTargets = new Set(
     (crLogs ?? [])
@@ -541,6 +560,10 @@ export async function getNotificationsFeedForUser(params: {
       const dmSender = formatDisplayAuthor(
         typeof meta.senderName === "string" ? meta.senderName : ""
       );
+      const explicitSeenAt = dmSeenAtMap.get(String(row.id));
+      const effectiveSeenAt =
+        explicitSeenAt ??
+        (read && lastReadMs > 0 ? new Date(lastReadMs).toISOString() : undefined);
       items.push({
         id: `audit-${row.id}`,
         kind: "direct",
@@ -548,7 +571,8 @@ export async function getNotificationsFeedForUser(params: {
         body: dmBody,
         authorName: dmSender,
         createdAt: row.at,
-        read,
+        read: Boolean(effectiveSeenAt) || read,
+        ...(effectiveSeenAt ? { seenAt: effectiveSeenAt } : {}),
         priority: meta.priority === "urgent" ? "urgent" : "normal",
       });
     } else if (

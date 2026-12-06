@@ -2,8 +2,12 @@ import { NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getRedisClient } from "@/lib/redis/ratelimit";
 import { getPublicEnv } from "@/lib/env";
+import { requireAdminApi } from "@/lib/admin/auth";
 
 export async function GET() {
+  const auth = await requireAdminApi({ superAdminOnly: true });
+  if (!auth.ok) return auth.response;
+
   const checks: Record<string, boolean | string> = {
     redis: false,
     schemaApplied: false,

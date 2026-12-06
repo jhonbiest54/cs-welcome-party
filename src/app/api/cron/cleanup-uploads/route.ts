@@ -1,12 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getServerEnv } from "@/lib/env";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-
-function isAuthorizedCron(request: NextRequest): boolean {
-  const { CRON_SECRET } = getServerEnv();
-  const authHeader = request.headers.get("authorization");
-  return authHeader === `Bearer ${CRON_SECRET}`;
-}
+import { isAuthorizedCronRequest } from "@/lib/security/cron-auth";
 
 async function listFolderRecursive(
   bucket: "photos" | "receipts",
@@ -30,7 +24,7 @@ async function listFolderRecursive(
 }
 
 export async function GET(request: NextRequest) {
-  if (!isAuthorizedCron(request)) {
+  if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

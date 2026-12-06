@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { checkStaffSession } from "@/lib/auth/staff";
 import { buildAiContextForUser } from "@/lib/ai/context";
-import { buildChatSystemPrompt } from "@/lib/ai/prompts";
+import { buildChatSystemPrompt, sanitizeHumanAiReply } from "@/lib/ai/prompts";
 import { detectAiGuardrailViolation } from "@/lib/ai/guardrails";
 import { enforceAiRateLimit } from "@/lib/ai/rate-limit";
 import { AiRouterError, callAi } from "@/lib/ai/router";
@@ -232,16 +232,18 @@ export async function POST(request: NextRequest) {
       const result = await callAi({
         systemPrompt,
         messages,
-        maxOutputTokens: 650,
-        temperature: 0.2,
-        timeoutMs: 3200,
-        providerOrder: ["groq", "openrouter", "gemini"],
+        maxOutputTokens: 1800,
+        temperature: 0.25,
+        timeoutMs: 6000,
+        providerOrder: ["groq", "gemini", "openrouter"],
       });
-      replyText = result.text.trim();
+      replyText = sanitizeHumanAiReply(result.text);
       usedProvider = result.provider;
     } catch {
       // Seamless offline/outage fallback: never leave CR/GR/Admin with a dead error
-      replyText = buildOfflineFallbackReply(parsed.data.message, snapshot);
+      replyText = sanitizeHumanAiReply(
+        buildOfflineFallbackReply(parsed.data.message, snapshot)
+      );
       usedProvider = "offline";
     }
 

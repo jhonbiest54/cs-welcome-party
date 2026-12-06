@@ -1,18 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getServerEnv } from "@/lib/env";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-
-function isAuthorizedCron(request: NextRequest): boolean {
-  const { CRON_SECRET } = getServerEnv();
-  const authHeader = request.headers.get("authorization");
-  return authHeader === `Bearer ${CRON_SECRET}`;
-}
+import { isAuthorizedCronRequest } from "@/lib/security/cron-auth";
 
 /**
  * Lightweight daily Supabase keep-alive ping to prevent free-tier inactivity pausing.
  */
 export async function GET(request: NextRequest) {
-  if (!isAuthorizedCron(request)) {
+  if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -27,8 +21,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        dbError: error?.message ?? null,
-        storageError: storageErr?.message ?? null,
+        dbOk: !error,
+        storageOk: !storageErr,
       },
       { status: 500 }
     );

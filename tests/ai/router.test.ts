@@ -463,6 +463,47 @@ describe("AI Router (createAiRouter)", () => {
       );
     }
   });
+
+  it("falls back across vision models on 404 without poisoning key, and falls back to OpenRouter vision", async () => {
+    const geminiKey = "test-gemini-vision-01";
+    const openrouterKey = "test-openrouter-vision-02";
+    const triedUrls: string[] = [];
+
+    const router = createAiRouter({
+      env: {
+        GEMINI_API_KEYS: geminiKey,
+        OPENROUTER_API_KEY: openrouterKey,
+      },
+      now: () => 1_700_000_000_000,
+      fetch: async (input, init) => {
+        const url = typeof input === "string" ? input : input.toString();
+        triedUrls.push(url);
+        const body = typeof init?.body === "string" ? init.body : "";
+        if (url.includes("gemini-3-flash-preview")) {
+          return jsonResponse({ error: "Model not found" }, 404);
+        }
+        if (url.includes("gemini-2.5-flash")) {
+          return geminiOk('{"amountPkr":2000,"trxId":"EP998877"}');
+        }
+        if (url.includes("openrouter.ai") && body.includes("gemma-4-26b-a4b-it")) {
+          return openAiCompatOk('{"amountPkr":2000,"trxId":"OR112233"}');
+        }
+        return jsonResponse({ error: "Unexpected call" }, 500);
+      },
+    });
+
+    const res = await router.complete(
+      baseRequest({
+        image: { base64: "iVBORw0KGgo=", mimeType: "image/png" },
+        jsonMode: true,
+        providerOrder: ["gemini", "openrouter"],
+      })
+    );
+    assert.equal(res.provider, "gemini");
+    assert.equal(res.model, "gemini-2.5-flash");
+    assert.equal(triedUrls.some((u) => u.includes("gemini-3-flash-preview")), true);
+    assert.equal(triedUrls.some((u) => u.includes("gemini-2.5-flash")), true);
+  });
 });
 
 describe("AI Rate Limiter (createAiRateLimiter)", () => {

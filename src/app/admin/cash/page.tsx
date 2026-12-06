@@ -26,6 +26,7 @@ export default async function AdminCashPage() {
     { data: handovers },
     { data: crTransfers },
     { data: dmRows },
+    { data: usersPage },
   ] = await Promise.all([
     admin
       .from("event_settings")
@@ -55,11 +56,36 @@ export default async function AdminCashPage() {
       .order("created_at", { ascending: false }),
     admin
       .from("audit_log")
-      .select("id, at, target_id, meta")
-      .eq("action", "CR_DIRECT_MESSAGE")
-      .order("at", { ascending: true })
-      .limit(500),
+      .select("id, at, action, target_id, staff_id, meta")
+      .in("action", ["CR_DIRECT_MESSAGE", "CR_DIRECT_MESSAGE_SEEN"])
+      .order("at", { ascending: false })
+      .limit(800),
+    admin.auth.admin.listUsers({ page: 1, perPage: 200 }),
   ]);
+
+  const lastReadByUser = new Map<string, number>();
+  for (const authUser of usersPage?.users ?? []) {
+    const uMeta = (authUser.user_metadata as Record<string, unknown> | undefined) ?? {};
+    if (typeof uMeta.notifications_last_read_at === "number") {
+      lastReadByUser.set(authUser.id, uMeta.notifications_last_read_at);
+    }
+  }
+
+  const orderedDmRows = [...(dmRows ?? [])].reverse();
+  const dmSeenMap = new Map<string, string>();
+  for (const row of orderedDmRows) {
+    if (row.action !== "CR_DIRECT_MESSAGE_SEEN") continue;
+    const meta = (row.meta as Record<string, unknown> | null) ?? {};
+    const dmId =
+      typeof meta.dmAuditId === "string"
+        ? meta.dmAuditId
+        : typeof meta.dmAuditId === "number"
+          ? String(meta.dmAuditId)
+          : "";
+    if (dmId && !dmSeenMap.has(dmId)) {
+      dmSeenMap.set(dmId, typeof meta.seenAt === "string" ? meta.seenAt : row.at);
+    }
+  }
 
   const directMessagesByCr = new Map<
     string,
@@ -71,16 +97,29 @@ export default async function AdminCashPage() {
       priority: "normal" | "urgent";
       senderName: string;
       at: string;
+      seen: boolean;
+      seenAt: string | null;
     }>
   >();
-  for (const row of dmRows ?? []) {
-    if (!row.target_id) continue;
+  for (const row of orderedDmRows) {
+    if (row.action !== "CR_DIRECT_MESSAGE" || !row.target_id) continue;
     const list = directMessagesByCr.get(row.target_id) ?? [];
     const meta = (row.meta as Record<string, unknown> | null) ?? {};
     const msgNum =
       typeof meta.messageNumber === "number" && meta.messageNumber > 0
         ? meta.messageNumber
         : list.length + 1;
+    const explicitSeenAt = dmSeenMap.get(String(row.id)) ?? null;
+    const crLastReadMs = lastReadByUser.get(row.target_id) ?? 0;
+    const sentAtMs = new Date(row.at).getTime();
+    const implicitSeenAt =
+      !explicitSeenAt &&
+      crLastReadMs > 0 &&
+      Number.isFinite(sentAtMs) &&
+      crLastReadMs >= sentAtMs
+        ? new Date(crLastReadMs).toISOString()
+        : null;
+    const seenAt = explicitSeenAt ?? implicitSeenAt;
     list.push({
       id: String(row.id),
       messageNumber: msgNum,
@@ -95,6 +134,8 @@ export default async function AdminCashPage() {
           ? meta.senderName.trim()
           : "Administration",
       at: row.at,
+      seen: Boolean(seenAt),
+      seenAt,
     });
     directMessagesByCr.set(row.target_id, list);
   }
@@ -115,8 +156,15 @@ export default async function AdminCashPage() {
       const approvedTotal = entries
         .filter((r) => r.status === "approved")
         .reduce((acc, r) => acc + r.amount, 0);
-      const handedOver = (crTransfers ?? [])
-        .filter((t) => t.cr_staff_id === cr.user_id && t.status === "approved")
+      const approvedTransfers = (crTransfers ?? []).filter(
+        (t) => t.cr_staff_id === cr.user_id && t.status === "approved"
+      );
+      const handedOver = approvedTransfers.reduce((acc, t) => acc + t.amount, 0);
+      const settledCash = approvedTransfers
+        .filter((t) => t.transfer_method === "cash")
+        .reduce((acc, t) => acc + t.amount, 0);
+      const settledOnline = approvedTransfers
+        .filter((t) => t.transfer_method !== "cash")
         .reduce((acc, t) => acc + t.amount, 0);
       const availableCredit = Math.max(0, handedOver - approvedTotal);
       const photoReadyPendingIds = entries
@@ -141,6 +189,8 @@ export default async function AdminCashPage() {
         photoReadyPendingIds,
         collected,
         handedOver,
+        settledCash,
+        settledOnline,
         availableCredit,
         outstanding: Math.max(0, collected - handedOver),
         ownFeeStatus: ownFeeStates[cr.user_id]?.status ?? "due",

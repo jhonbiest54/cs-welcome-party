@@ -202,24 +202,24 @@ export function RichAnnouncementBody({
   const lines = cleanedText ? cleanedText.split(/\r?\n/) : [];
 
   return (
-    <div className="space-y-2.5 min-w-0 max-w-full">
+    <div className="space-y-3 min-w-0 max-w-full">
       {lines.length > 0 && (
         <div
           className={`${
-            compact ? "text-xs" : "text-xs sm:text-sm"
-          } text-slate-700 leading-relaxed space-y-1 break-words min-w-0`}
+            compact ? "text-xs sm:text-[13px]" : "text-xs sm:text-sm"
+          } text-slate-700 leading-relaxed space-y-2 break-words min-w-0`}
         >
           {lines.map((line, idx) => {
             const trimmed = line.trim();
             if (!trimmed) {
-              return <div key={`sp-${idx}`} className="h-1.5" />;
+              return <div key={`sp-${idx}`} className="h-2" />;
             }
             if (trimmed.startsWith("## ") || trimmed.startsWith("# ")) {
               const heading = trimmed.replace(/^#{1,3}\s+/, "");
               return (
                 <p
                   key={`hd-${idx}`}
-                  className="font-extrabold text-slate-900 pt-0.5 break-words"
+                  className="font-extrabold text-slate-900 pt-1.5 pb-0.5 break-words"
                 >
                   {renderInlineFormatting(heading, `hd-${idx}`)}
                 </p>

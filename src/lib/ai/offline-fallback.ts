@@ -48,7 +48,7 @@ function buildCrOfflineReply(
       lines.push("Here are the active **Official Payment Accounts** for your settlement:");
       for (const acc of accounts) {
         const bankExtra = acc.bankName ? ` (${acc.bankName})` : "";
-        const ibanExtra = acc.iban ? ` · IBAN: \`${acc.iban}\`` : "";
+        const ibanExtra = acc.iban ? ` · IBAN: **${acc.iban}**` : "";
         lines.push(
           `- **${acc.label}**${bankExtra}: **${acc.accountNumber}** — Title: **${acc.accountTitle}**${ibanExtra}`
         );

@@ -99,6 +99,16 @@ export function AdminShell({
         { event: "*", schema: "public", table: "registrations" },
         scheduleRefresh
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "audit_log",
+          filter: "action=eq.CR_DIRECT_MESSAGE_SEEN",
+        },
+        scheduleRefresh
+      )
       .subscribe();
 
     const onFocus = () => {
@@ -166,7 +176,7 @@ export function AdminShell({
             fullLabel: "Change Log",
             icon: Activity,
           },
-          { href: "/admin/settings", label: "Settings", icon: Settings },
+          { href: "/admin/settings", label: "Config", fullLabel: "Settings", icon: Settings },
         ]
       : []),
   ];
@@ -305,7 +315,7 @@ export function AdminShell({
             </aside>
 
             {/* Main Content */}
-            <main className="relative z-10 overflow-x-clip px-4 sm:px-6 lg:px-0 pt-5 lg:pt-0 pb-28 lg:pb-8 min-w-0">
+            <main className="relative z-10 overflow-x-clip px-4 sm:px-6 lg:px-0 pt-5 lg:pt-0 pb-40 lg:pb-12 min-w-0">
               {children}
             </main>
           </div>
@@ -367,7 +377,7 @@ export function AdminShell({
               "Which CRs/GRs have the highest pending dues right now?",
               "List settlements waiting longest for verification",
             ]}
-            bottomOffsetClass="bottom-20 right-4 lg:bottom-6 lg:right-6"
+            bottomOffsetClass="bottom-[4.25rem] right-3 lg:bottom-6 lg:right-6"
           />
         </div>
       </ToastProvider>

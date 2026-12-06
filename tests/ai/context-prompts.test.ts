@@ -7,6 +7,7 @@ import {
   normalizeDraftOutput,
   normalizeReceiptExtraction,
   resolveAiLanguage,
+  sanitizeHumanAiReply,
 } from "@/lib/ai/prompts";
 import type { AdminAiContextSnapshot, CrAiContextSnapshot } from "@/lib/ai/types";
 import type { Database } from "@/types/database";
@@ -773,5 +774,18 @@ describe("AI Prompts, Receipt Normalizer & Draft Clamping", () => {
       "en"
     );
     assert.equal(passesOffPrompt.includes("Passes tab is currently OFF by the Admin"), true);
+  });
+
+  it("strips internal flags, key=value tokens, and code backticks while preserving Reg IDs and amounts", () => {
+    const dirty =
+      "Hello! Right now passesTab=false and isLocked=true (`crPassesEnabled`). Student **REG-2026-041** paid **2,000 PKR** and remainingDuePkr is **4,000 PKR**.";
+    const cleaned = sanitizeHumanAiReply(dirty);
+    assert.equal(cleaned.includes("passesTab=false"), false);
+    assert.equal(cleaned.includes("isLocked=true"), false);
+    assert.equal(cleaned.includes("crPassesEnabled"), false);
+    assert.equal(cleaned.includes("remainingDuePkr"), false);
+    assert.equal(cleaned.includes("REG-2026-041"), true);
+    assert.equal(cleaned.includes("2,000 PKR"), true);
+    assert.equal(cleaned.includes("4,000 PKR"), true);
   });
 });

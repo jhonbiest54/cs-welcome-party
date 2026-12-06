@@ -43,6 +43,16 @@ function formatPktShort(iso: string): string {
   }
 }
 
+function smartTruncatePreview(text: string, maxLen = 155): string {
+  if (text.length <= maxLen) return text;
+  const slice = text.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(" ");
+  const clean = (lastSpace > 80 ? slice.slice(0, lastSpace) : slice).trimEnd();
+  // Close unclosed **bold** marker cleanly if truncated mid-span
+  const boldCount = (clean.match(/\*\*/g) ?? []).length;
+  return `${clean}${boldCount % 2 === 1 ? "**" : ""}...`;
+}
+
 export function NotificationBell({
   userId,
   audience,
@@ -69,6 +79,7 @@ export function NotificationBell({
 
   const seenIdsRef = useRef<Set<string> | null>(null);
   const seenAnnouncementSentRef = useRef<Set<string>>(new Set());
+  const seenDirectSentRef = useRef<Set<string>>(new Set());
   const browserEnabledRef = useRef(false);
   const fetchInFlightRef = useRef<Promise<void> | null>(null);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -260,6 +271,38 @@ export function NotificationBell({
     };
   }, [audience, userId, fetchFeed]);
 
+  useEffect(() => {
+    if (!open || audience !== "cr" || items.length === 0) return;
+    const unseenDirectIds = items
+      .filter((it) => it.kind === "direct" && !seenDirectSentRef.current.has(it.id))
+      .map((it) => it.id)
+      .slice(0, 30);
+
+    if (unseenDirectIds.length === 0) return;
+    for (const id of unseenDirectIds) {
+      seenDirectSentRef.current.add(id);
+    }
+    const nowIso = new Date().toISOString();
+    const idSet = new Set(unseenDirectIds);
+    setItems((prev) =>
+      prev.map((it) =>
+        idSet.has(it.id)
+          ? { ...it, read: true, seenAt: it.seenAt ?? nowIso }
+          : it
+      )
+    );
+
+    fetch("/api/notifications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "seen_direct_messages",
+        messageIds: unseenDirectIds,
+      }),
+      keepalive: true,
+    }).catch(() => undefined);
+  }, [open, audience, items]);
+
   async function handleToggleBrowserNotify() {
     setNotifyHint(null);
     if (browserEnabled) {
@@ -295,6 +338,24 @@ export function NotificationBell({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "mark_all_read" }),
       });
+      if (audience === "cr") {
+        const directIds = items
+          .filter((it) => it.kind === "direct" && !seenDirectSentRef.current.has(it.id))
+          .map((it) => it.id)
+          .slice(0, 30);
+        if (directIds.length > 0) {
+          for (const id of directIds) seenDirectSentRef.current.add(id);
+          void fetch("/api/notifications", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "seen_direct_messages",
+              messageIds: directIds,
+            }),
+            keepalive: true,
+          }).catch(() => undefined);
+        }
+      }
       if (res.ok) {
         setItems((prev) => prev.map((i) => ({ ...i, read: true })));
         setUnreadCount(0);
@@ -376,15 +437,22 @@ export function NotificationBell({
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Inbox ({items.length})
-            </span>
+          <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#ede4d8]">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-extrabold text-slate-600 uppercase tracking-wider">
+                Inbox ({items.length})
+              </span>
+              {unreadCount > 0 && (
+                <span className="rounded-full bg-orange-100 border border-orange-200 px-2 py-0.5 text-[10px] font-extrabold text-orange-800">
+                  {unreadCount} new
+                </span>
+              )}
+            </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => void fetchFeed(false)}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-orange-700 cursor-pointer"
+                className="min-h-[32px] inline-flex items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-orange-700 transition-colors cursor-pointer"
               >
                 <RefreshCw className="h-3 w-3" />
                 Refresh
@@ -394,7 +462,7 @@ export function NotificationBell({
                   type="button"
                   disabled={loading}
                   onClick={handleMarkAllRead}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-orange-300 cursor-pointer"
+                  className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-white px-2.5 text-[11px] font-bold text-slate-700 hover:border-orange-300 hover:text-orange-700 transition-colors cursor-pointer"
                 >
                   <CheckCheck className="h-3 w-3 text-emerald-600" />
                   Mark all read
@@ -404,18 +472,18 @@ export function NotificationBell({
           </div>
 
           {items.length === 0 ? (
-            <p className="py-6 text-center text-xs text-slate-500">
+            <p className="py-8 text-center text-xs text-slate-500">
               No notifications or announcements yet.
             </p>
           ) : (
-            <div className="space-y-2.5 overflow-x-hidden">
+            <div className="space-y-3 overflow-x-hidden">
               {items.slice(0, visibleCount).map((n) => {
                 const isLong =
-                  n.body.length > 140 || n.body.split("\n").length > 3;
+                  n.body.length > 155 || n.body.split("\n").length > 3;
                 const isExpanded = Boolean(expandedIds[n.id]);
                 const previewText =
                   isLong && !isExpanded
-                    ? `${n.body.slice(0, 140).trimEnd()}...`
+                    ? smartTruncatePreview(n.body, 155)
                     : n.body;
 
                 return (
@@ -430,34 +498,49 @@ export function NotificationBell({
                         router.push(n.href);
                       }
                     }}
-                    className={`min-w-0 max-w-full overflow-hidden rounded-2xl border p-3.5 text-xs space-y-1.5 transition-colors break-words ${
+                    className={`min-w-0 max-w-full overflow-hidden rounded-2xl border p-4 text-xs transition-colors break-words ${
                       n.href || n.kind === "announcement"
                         ? "cursor-pointer hover:border-orange-300"
                         : ""
                     } ${
                       !n.read
-                        ? "border-orange-300 bg-orange-50/70"
-                        : "border-[#ede4d8] bg-[#faf8f5]"
+                        ? "border-orange-300 bg-orange-50/75 shadow-2xs"
+                        : "border-[#e7dfd4] bg-[#faf8f5]/85"
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="font-bold text-slate-900 flex items-start gap-1.5 min-w-0">
+                    {/* Headline & Meta Row with clear bottom separation */}
+                    <div className="flex items-start justify-between gap-2.5 pb-2.5 mb-2.5 border-b border-black/[0.06]">
+                      <div className="flex items-start gap-2 min-w-0">
                         {n.kind === "announcement" && (
-                          <Megaphone className="h-3.5 w-3.5 text-orange-600 shrink-0 mt-0.5" />
+                          <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-orange-100 text-orange-700">
+                            <Megaphone className="h-3.5 w-3.5" />
+                          </span>
                         )}
                         {n.kind === "direct" && (
-                          <MessageSquare className="h-3.5 w-3.5 text-orange-600 shrink-0 mt-0.5" />
+                          <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-800">
+                            <MessageSquare className="h-3.5 w-3.5" />
+                          </span>
                         )}
-                        <span className="break-words">{n.title}</span>
-                      </p>
+                        <div className="min-w-0">
+                          <p className="text-[13px] sm:text-sm font-extrabold text-slate-900 leading-snug break-words">
+                            {n.title}
+                          </p>
+                          <p className="mt-0.5 text-[10.5px] font-medium text-slate-500">
+                            {formatPktShort(n.createdAt)}
+                            {(n.kind === "announcement" || n.kind === "direct") && n.authorName
+                              ? ` · By ${n.authorName}`
+                              : ""}
+                          </p>
+                        </div>
+                      </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {n.kind === "direct" && (
-                          <span className="inline-flex items-center rounded-full border border-orange-200 bg-white px-1.5 py-0.5 font-mono-code text-[9px] font-bold uppercase text-orange-700">
+                          <span className="inline-flex items-center rounded-full border border-orange-200 bg-white px-2 py-0.5 font-mono-code text-[9.5px] font-bold uppercase text-orange-700">
                             Direct
                           </span>
                         )}
                         {n.pinned && (
-                          <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono-code text-[9px] font-bold uppercase text-amber-800">
+                          <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 font-mono-code text-[9.5px] font-bold uppercase text-amber-800">
                             Pinned
                           </span>
                         )}
@@ -471,57 +554,56 @@ export function NotificationBell({
                             }}
                             title={n.pinned ? "Unpin announcement" : "Pin announcement to top"}
                             aria-label={n.pinned ? "Unpin announcement" : "Pin announcement to top"}
-                            className={`h-6 w-6 inline-flex items-center justify-center rounded-md border transition-colors cursor-pointer ${
+                            className={`h-7 w-7 inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
                               n.pinned
                                 ? "border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100"
                                 : "border-[#dfd7cb] bg-white text-slate-500 hover:border-orange-300 hover:text-orange-700"
                             }`}
                           >
                             {n.pinned ? (
-                              <PinOff className="h-3 w-3" />
+                              <PinOff className="h-3.5 w-3.5" />
                             ) : (
-                              <Pin className="h-3 w-3" />
+                              <Pin className="h-3.5 w-3.5" />
                             )}
                           </button>
                         )}
-                        <span className="text-[10px] text-slate-400 whitespace-nowrap">
-                          {formatPktShort(n.createdAt)}
-                        </span>
                       </div>
                     </div>
-                    {n.kind === "announcement" || n.kind === "direct" ? (
-                      <RichAnnouncementBody
-                        message={previewText}
-                        fullMessage={n.body}
-                        compact
-                      />
-                    ) : (
-                      <p className="text-slate-600 leading-relaxed whitespace-pre-wrap break-words">
-                        {previewText}
-                      </p>
-                    )}
+
+                    {/* Body Content with generous line rhythm */}
+                    <div className="min-w-0">
+                      {n.kind === "announcement" || n.kind === "direct" ? (
+                        <RichAnnouncementBody
+                          message={previewText}
+                          fullMessage={n.body}
+                          compact
+                        />
+                      ) : (
+                        <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed whitespace-pre-wrap break-words">
+                          {previewText}
+                        </p>
+                      )}
+                    </div>
+
                     {isLong && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (n.kind === "announcement") {
-                            recordAnnouncementSeen(n.id);
-                          }
-                          setExpandedIds((prev) => ({
-                            ...prev,
-                            [n.id]: !prev[n.id],
-                          }));
-                        }}
-                        className="text-[11px] font-bold text-orange-700 hover:underline cursor-pointer"
-                      >
-                        {isExpanded ? "Show less" : "Read more"}
-                      </button>
-                    )}
-                    {(n.kind === "announcement" || n.kind === "direct") && n.authorName && (
-                      <p className="pt-1 text-[11px] font-semibold text-slate-600">
-                        By {n.authorName}
-                      </p>
+                      <div className="pt-2.5 mt-1 flex items-center justify-end">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (n.kind === "announcement") {
+                              recordAnnouncementSeen(n.id);
+                            }
+                            setExpandedIds((prev) => ({
+                              ...prev,
+                              [n.id]: !prev[n.id],
+                            }));
+                          }}
+                          className="text-[11px] font-bold text-orange-700 hover:text-orange-800 hover:underline cursor-pointer"
+                        >
+                          {isExpanded ? "Show less" : "Read full message"}
+                        </button>
+                      </div>
                     )}
                   </div>
                 );
