@@ -8,15 +8,23 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Download,
+  Pencil,
   XCircle,
 } from "lucide-react";
 import { Button, Card, Input, LoadMoreControls, Modal, useToast } from "@/components/ui";
-import type { RegStatus } from "@/types/database";
+import {
+  EditStudentModal,
+  type EditableStudentData,
+} from "@/components/admin/EditStudentModal";
+import type { ProgramType, RegStatus } from "@/types/database";
 
 interface CrStudentRow {
   id: string;
   regId: string;
   fullName: string;
+  program: ProgramType;
+  semester: number;
+  section: "A" | "B" | "C";
   phone: string;
   cnic: string | null;
   email: string | null;
@@ -64,6 +72,7 @@ export function CrDetailAdminClient({
   const [rejectRow, setRejectRow] = useState<CrStudentRow | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [rejecting, setRejecting] = useState(false);
+  const [editingStudent, setEditingStudent] = useState<EditableStudentData | null>(null);
 
   const pendingIds = useMemo(
     () => rows.filter((r) => r.status === "pending").map((r) => r.id),
@@ -356,6 +365,27 @@ export function CrDetailAdminClient({
                   Reject
                 </Button>
               )}
+              <button
+                type="button"
+                onClick={() =>
+                  setEditingStudent({
+                    id: s.id,
+                    regId: s.regId,
+                    fullName: s.fullName,
+                    program: s.program,
+                    semester: s.semester,
+                    section: s.section,
+                    phone: s.phone,
+                    cnic: s.cnic,
+                    email: s.email,
+                    status: s.status,
+                  })
+                }
+                className="min-h-[40px] inline-flex items-center gap-1 rounded-xl border border-[#dfd7cb] bg-white hover:border-orange-300 px-3 text-xs font-semibold text-slate-700 transition-all active:scale-[0.97] cursor-pointer"
+              >
+                <Pencil className="h-3.5 w-3.5 text-orange-600" />
+                Edit
+              </button>
               {s.status === "approved" && (
                 <a
                   href={`/api/admin/passes/zip?registrationId=${s.id}`}
@@ -416,6 +446,33 @@ export function CrDetailAdminClient({
           </Button>
         </div>
       </Modal>
+
+      <EditStudentModal
+        student={editingStudent}
+        open={editingStudent !== null}
+        mode="admin"
+        onClose={() => setEditingStudent(null)}
+        onSaved={(updated) => {
+          setRows((prev) =>
+            prev.map((row) =>
+              row.id === updated.id
+                ? {
+                    ...row,
+                    fullName: updated.fullName,
+                    regId: updated.regId,
+                    program: updated.program,
+                    semester: updated.semester,
+                    section: updated.section,
+                    phone: updated.phone,
+                    cnic: updated.cnic,
+                    email: updated.email,
+                  }
+                : row
+            )
+          );
+          router.refresh();
+        }}
+      />
     </div>
   );
 }

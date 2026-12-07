@@ -103,6 +103,14 @@ function summarizeAction(action: string, meta: Record<string, unknown>): string 
       return `Sent instant verification confirmation (${meta.amount ?? 0} PKR · ${String(meta.method ?? "").toUpperCase()})`;
     case "PAYMENT_VERIFICATION_DELAY_REMINDER":
       return `Sent 2h pending verification apology (${meta.amount ?? 0} PKR · ${String(meta.method ?? "").toUpperCase()})`;
+    case "EDIT_STUDENT_RECORD":
+      return `Updated student ${meta.fullName ?? ""} (${meta.regId ?? ""})${meta.passSynced ? " & synced pass" : ""}`;
+    case "PASSES_ZIP_DOWNLOADED":
+      return `Downloaded passes ZIP (${meta.count ?? 0} pass${Number(meta.count ?? 0) === 1 ? "" : "es"})`;
+    case "CR_PASSES_HANDED_OVER":
+      return `Handed over ${meta.handedOverCount ?? 0} passes to ${meta.crName ?? "CR/GR"}`;
+    case "CR_PASSES_HANDOVER_UNDONE":
+      return `Unmarked passes handover for ${meta.crName ?? "CR/GR"}`;
     default:
       return action.replace(/_/g, " ");
   }

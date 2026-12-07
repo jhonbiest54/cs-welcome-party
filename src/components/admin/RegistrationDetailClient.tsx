@@ -10,10 +10,12 @@ import {
   DollarSign,
   Download,
   Lock,
+  Pencil,
   QrCode,
   XCircle,
 } from "lucide-react";
 import { Button, Card, Input, Modal, useToast } from "@/components/ui";
+import { EditStudentModal } from "@/components/admin/EditStudentModal";
 import type { Database } from "@/types/database";
 
 type RegistrationRow = Database["public"]["Tables"]["registrations"]["Row"];
@@ -25,6 +27,7 @@ export function RegistrationDetailClient({
   accountLabel,
   crPaymentVerified = true,
   isSuperAdmin = false,
+  lastEditedAt = null,
 }: {
   reg: RegistrationRow;
   photoUrl?: string | null;
@@ -34,12 +37,14 @@ export function RegistrationDetailClient({
   accountLabel: string | null;
   crPaymentVerified?: boolean;
   isSuperAdmin?: boolean;
+  lastEditedAt?: string | null;
 }) {
   const router = useRouter();
   const { pushToast } = useToast();
 
   const [approving, setApproving] = useState(false);
   const [reissuing, setReissuing] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
 
   const [reasonModal, setReasonModal] = useState<"reject" | "resubmit" | null>(
     null
@@ -192,14 +197,37 @@ export function RegistrationDetailClient({
         {/* Info & Actions Column */}
         <div className="lg:col-span-6 space-y-4">
           <Card className="p-5 space-y-4">
-            <div>
-              <h1 className="text-xl font-extrabold text-slate-900">
-                {reg.full_name}
-              </h1>
-              <p className="text-sm text-slate-600">
-                {reg.program.toUpperCase()} · Semester {reg.semester} · Section{" "}
-                {reg.section}
-              </p>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h1 className="text-xl font-extrabold text-slate-900">
+                  {reg.full_name}
+                </h1>
+                <p className="text-sm text-slate-600">
+                  {reg.program.toUpperCase()} · Semester {reg.semester} · Section{" "}
+                  {reg.section}
+                </p>
+                {lastEditedAt && (
+                  <p className="mt-1 inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 text-[10.5px] font-bold text-orange-800">
+                    Updated ·{" "}
+                    {new Intl.DateTimeFormat("en-PK", {
+                      timeZone: "Asia/Karachi",
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    }).format(new Date(lastEditedAt))}{" "}
+                    PKT
+                  </p>
+                )}
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="shrink-0"
+                onClick={() => setEditModalOpen(true)}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                Edit
+              </Button>
             </div>
 
             <dl className="grid grid-cols-2 gap-3 text-xs rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-4">
@@ -473,6 +501,27 @@ export function RegistrationDetailClient({
           </Button>
         </div>
       </Modal>
+
+      <EditStudentModal
+        student={{
+          id: reg.id,
+          regId: reg.reg_id,
+          fullName: reg.full_name,
+          program: reg.program,
+          semester: reg.semester,
+          section: reg.section as "A" | "B" | "C",
+          phone: reg.phone,
+          cnic: reg.cnic,
+          email: reg.email,
+          status: reg.status,
+        }}
+        open={editModalOpen}
+        mode="admin"
+        onClose={() => setEditModalOpen(false)}
+        onSaved={() => {
+          router.refresh();
+        }}
+      />
     </div>
   );
 }

@@ -6,6 +6,7 @@ import {
   CashHandoverClient,
   type AdminCrTransferItem,
   type CrCashSummaryItem,
+  type PassesHandoverItem,
 } from "@/components/admin/CashHandoverClient";
 import { getDueReminderCooldowns } from "@/lib/notifications/service";
 import {
@@ -27,6 +28,8 @@ export default async function AdminCashPage() {
     { data: crTransfers },
     { data: dmRows },
     { data: usersPage },
+    { data: approvedCrRegs },
+    { data: passesAuditRows },
   ] = await Promise.all([
     admin
       .from("event_settings")
@@ -61,6 +64,21 @@ export default async function AdminCashPage() {
       .order("at", { ascending: false })
       .limit(800),
     admin.auth.admin.listUsers({ page: 1, perPage: 200 }),
+    admin
+      .from("registrations")
+      .select("id, collected_by_staff_id")
+      .eq("status", "approved")
+      .not("collected_by_staff_id", "is", null),
+    admin
+      .from("audit_log")
+      .select("id, at, action, target_id, staff_id, meta")
+      .in("action", [
+        "PASSES_ZIP_DOWNLOADED",
+        "CR_PASSES_HANDED_OVER",
+        "CR_PASSES_HANDOVER_UNDONE",
+      ])
+      .order("at", { ascending: false })
+      .limit(500),
   ]);
 
   const lastReadByUser = new Map<string, number>();
@@ -214,6 +232,85 @@ export default async function AdminCashPage() {
     handedOverAt: h.handed_over_at,
   }));
 
+  const approvedCountByCr = new Map<string, number>();
+  for (const reg of approvedCrRegs ?? []) {
+    if (!reg.collected_by_staff_id) continue;
+    approvedCountByCr.set(
+      reg.collected_by_staff_id,
+      (approvedCountByCr.get(reg.collected_by_staff_id) ?? 0) + 1
+    );
+  }
+
+  let globalZipDownloadedAt: string | null = null;
+  const crZipDownloadedAt = new Map<string, string>();
+  const crPassHandoverMap = new Map<
+    string,
+    {
+      handedOver: boolean;
+      at: string;
+      byName: string;
+      count: number;
+    }
+  >();
+
+  for (const row of passesAuditRows ?? []) {
+    const meta = (row.meta as Record<string, unknown> | null) ?? {};
+    if (row.action === "PASSES_ZIP_DOWNLOADED") {
+      if (!row.target_id) {
+        if (!globalZipDownloadedAt) globalZipDownloadedAt = row.at;
+      } else if (!crZipDownloadedAt.has(row.target_id)) {
+        crZipDownloadedAt.set(row.target_id, row.at);
+      }
+      continue;
+    }
+    if (
+      (row.action === "CR_PASSES_HANDED_OVER" ||
+        row.action === "CR_PASSES_HANDOVER_UNDONE") &&
+      row.target_id &&
+      !crPassHandoverMap.has(row.target_id)
+    ) {
+      const handedOver = row.action === "CR_PASSES_HANDED_OVER";
+      const count =
+        typeof meta.passCount === "number" && Number.isFinite(meta.passCount)
+          ? meta.passCount
+          : 0;
+      const byName =
+        typeof meta.adminName === "string" && meta.adminName.trim()
+          ? meta.adminName.trim()
+          : "Admin";
+      crPassHandoverMap.set(row.target_id, {
+        handedOver,
+        at: typeof meta.at === "string" ? meta.at : row.at,
+        byName,
+        count,
+      });
+    }
+  }
+
+  const passesHandoverRows: PassesHandoverItem[] = rows.map((cr) => {
+    const approvedPassCount = approvedCountByCr.get(cr.userId) ?? 0;
+    const handover = crPassHandoverMap.get(cr.userId);
+    const handedOver = handover?.handedOver ?? false;
+    const handedOverCount = handedOver ? handover?.count ?? 0 : 0;
+    const extraPassCount = handedOver
+      ? Math.max(0, approvedPassCount - handedOverCount)
+      : 0;
+    return {
+      userId: cr.userId,
+      fullName: cr.fullName,
+      role: cr.role,
+      classLabel: cr.classLabel,
+      approvedPassCount,
+      zipDownloadedAt: crZipDownloadedAt.get(cr.userId) ?? null,
+      handedOver,
+      handedOverAt: handover?.at ?? null,
+      handedOverByName: handover?.byName ?? null,
+      handedOverCount,
+      needsExtraPasses: handedOver && extraPassCount > 0,
+      extraPassCount,
+    };
+  });
+
   const transfers: AdminCrTransferItem[] = await Promise.all(
     (crTransfers ?? []).slice(0, 50).map(async (t) => {
       const [receiptSigned, adminReceiptSigned] = await Promise.all([
@@ -266,6 +363,8 @@ export default async function AdminCashPage() {
       initialDueCooldowns={initialDueCooldowns}
       initialCrPassesEnabled={settings?.cr_passes_enabled ?? false}
       isSuperAdmin={profile.role === "super_admin"}
+      initialPassesHandoverRows={passesHandoverRows}
+      initialGlobalZipDownloadedAt={globalZipDownloadedAt}
     />
   );
 }

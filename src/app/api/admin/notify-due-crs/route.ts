@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { parseTransferNotes } from "@/lib/format/transfer-notes";
+import { getCrOwnFeeStates } from "@/lib/cr/own-fee";
 import { getDueReminderCooldowns } from "@/lib/notifications/service";
 import {
   DUE_NOTIFY_COOLDOWN_MS,
@@ -39,7 +39,6 @@ export async function POST(request: NextRequest) {
     { data: crProfiles },
     { data: crRegs },
     { data: handovers },
-    { data: transfers },
   ] = await Promise.all([
     admin
       .from("event_settings")
@@ -57,10 +56,6 @@ export async function POST(request: NextRequest) {
       .not("collected_by_staff_id", "is", null)
       .neq("status", "rejected"),
     admin.from("cash_handovers").select("cr_gr_staff_id, amount"),
-    admin
-      .from("cr_transfers")
-      .select("cr_staff_id, status, notes")
-      .eq("status", "pending"),
   ]);
 
   const feeAmount = settings?.fee_amount ?? 2000;
@@ -86,6 +81,10 @@ export async function POST(request: NextRequest) {
     totalDue: number;
   }> = [];
 
+  const ownFeeStates = await getCrOwnFeeStates(
+    targetProfiles.map((p) => p.user_id)
+  );
+
   for (const p of targetProfiles) {
     const collected = (crRegs ?? [])
       .filter((r) => r.collected_by_staff_id === p.user_id)
@@ -95,18 +94,11 @@ export async function POST(request: NextRequest) {
       .reduce((sum, h) => sum + h.amount, 0);
     const outstanding = Math.max(0, collected - handedOver);
 
-    const ownReg = p.own_registration_id
-      ? (crRegs ?? []).find((r) => r.id === p.own_registration_id)
-      : undefined;
-    const hasPendingOwnTransfer = (transfers ?? []).some(
-      (t) =>
-        t.cr_staff_id === p.user_id && parseTransferNotes(t.notes).isOwnFee
-    );
-    const ownFeeDue =
-      ownReg?.status !== "approved" && !hasPendingOwnTransfer;
+    const ownFeeStatus = ownFeeStates[p.user_id]?.status ?? "due";
+    const ownFeeDue = ownFeeStatus === "due";
 
     if (outstanding > 0 || ownFeeDue) {
-      const totalDue = Math.max(outstanding, ownFeeDue ? feeAmount : 0);
+      const totalDue = outstanding + (ownFeeDue ? feeAmount : 0);
       dueCrs.push({
         userId: p.user_id,
         fullName: p.full_name,
@@ -173,9 +165,11 @@ export async function POST(request: NextRequest) {
     eligibleDueCrs.map((cr) => {
       const roleLabel = cr.role.toUpperCase();
       const msg =
-        cr.ownFeeDue && cr.outstanding <= feeAmount
-          ? `Your ${roleLabel} fee (${cr.totalDue.toLocaleString()} PKR) is due. Please submit payment via Cash or Online Transfer ASAP.`
-          : `You have ${cr.totalDue.toLocaleString()} PKR pending in ${roleLabel} collections/dues. Please settle via Cash or Online Transfer ASAP.`;
+        cr.ownFeeDue && cr.outstanding > 0
+          ? `Your own ${roleLabel} fee (${feeAmount.toLocaleString()} PKR) is due AND you have ${cr.outstanding.toLocaleString()} PKR in remaining unsettled collections. Please settle via Cash or Online Transfer ASAP.`
+          : cr.ownFeeDue
+            ? `Your own ${roleLabel} fee (${feeAmount.toLocaleString()} PKR) is due. Please submit your payment via Cash or Online Transfer ASAP.`
+            : `You have ${cr.outstanding.toLocaleString()} PKR in remaining unsettled ${roleLabel} collections due. Please settle via Cash or Online Transfer ASAP.`;
       return writeAuditLog({
         staffId: auth.userId,
         action: "CR_DUE_PAYMENT_REMINDER",

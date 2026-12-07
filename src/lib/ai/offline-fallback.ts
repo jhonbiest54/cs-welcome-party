@@ -103,10 +103,20 @@ function buildCrOfflineReply(
   }
 
   // Default concise CR/GR status + recommendations
-  lines.push("**Your Class Summary**");
-  lines.push(`- **Students:** ${snapshot.summary.totalStudents} total (**${snapshot.summary.paidVerifiedCount}** approved, **${snapshot.summary.pendingUnpaidCount}** pending)`);
-  lines.push(`- **Collected:** ${formatPkr(snapshot.summary.totalCollectedPkr)} · **Remaining Due:** ${formatPkr(snapshot.summary.remainingDuePkr)}`);
-  lines.push(`- **Your Own Fee:** **${snapshot.staff.ownFeeStatus.replace(/_/g, " ").toUpperCase()}**`);
+  const onlinePkr = snapshot.summary.onlineCollectedPkr ?? 0;
+  const cashPkr = snapshot.summary.cashCollectedPkr ?? snapshot.summary.totalCollectedPkr;
+  const ownFeeLabel =
+    snapshot.staff.ownFeeStatus === "verified"
+      ? "Paid & Verified"
+      : snapshot.staff.ownFeeStatus === "pending_verification"
+        ? "Pending Verification"
+        : `Due (${formatPkr(snapshot.staff.ownFeeAmountPkr ?? snapshot.event.feeAmountPkr)})`;
+
+  lines.push("**Your Live Dashboard Summary**");
+  lines.push(`- **Students:** ${snapshot.summary.totalStudents} active (**${snapshot.summary.paidVerifiedCount}** verified, **${snapshot.summary.pendingUnpaidCount}** pending${snapshot.summary.rejectedCount > 0 ? `, **${snapshot.summary.rejectedCount}** rejected` : ""})`);
+  lines.push(`- **Online / EasyPaisa Collected:** ${formatPkr(onlinePkr)} · **Physical Cash Collected:** ${formatPkr(cashPkr)}`);
+  lines.push(`- **Settled with Admin:** ${formatPkr(snapshot.summary.approvedTransfersPkr)} · **Remaining Balance Due:** ${formatPkr(snapshot.summary.remainingDuePkr)}`);
+  lines.push(`- **Your Own Fee:** **${ownFeeLabel}**`);
   lines.push(`- **Passes:** ${snapshot.event.crPassesEnabled ? "OPEN in Passes tab" : "Currently OFF by Admin (opens after registrations complete)"}`);
   if (snapshot.summary.remainingDuePkr > 0) {
     lines.push(`- **Next Step:** Submit **${formatPkr(snapshot.summary.remainingDuePkr)}** in the **Transfer** tab.`);

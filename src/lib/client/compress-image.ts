@@ -66,9 +66,19 @@ function detectPortraitCentroid(
 
 export async function compressImageClient(
   file: File,
-  options: { maxLongEdge: number; quality?: number; centerFace?: boolean }
+  options: {
+    maxLongEdge: number;
+    quality?: number;
+    centerFace?: boolean;
+    maxBytes?: number;
+  }
 ): Promise<File> {
-  const { maxLongEdge, quality = 0.72, centerFace = false } = options;
+  const {
+    maxLongEdge,
+    quality = 0.78,
+    centerFace = false,
+    maxBytes = 550 * 1024,
+  } = options;
 
   try {
     const bitmap = await createImageBitmap(file);
@@ -130,24 +140,43 @@ export async function compressImageClient(
     ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, targetW, targetH);
     bitmap.close();
 
-    const tryExport = (mime: "image/webp" | "image/jpeg") =>
+    const tryExport = (mime: "image/webp" | "image/jpeg", q: number) =>
       new Promise<Blob | null>((resolve) =>
-        canvas.toBlob((blob) => resolve(blob), mime, quality)
+        canvas.toBlob((blob) => resolve(blob), mime, q)
       );
 
-    let blob = await tryExport("image/webp");
+    const qualitySteps = Array.from(
+      new Set([quality, 0.68, 0.58].filter((q) => q <= quality))
+    );
+
+    let blob: Blob | null = null;
     let ext = "webp";
     let mime: "image/webp" | "image/jpeg" = "image/webp";
 
-    if (!blob || blob.type !== "image/webp") {
-      blob = await tryExport("image/jpeg");
-      ext = "jpg";
-      mime = "image/jpeg";
+    for (const q of qualitySteps) {
+      let candidate = await tryExport("image/webp", q);
+      let candidateExt = "webp";
+      let candidateMime: "image/webp" | "image/jpeg" = "image/webp";
+
+      if (!candidate || candidate.type !== "image/webp") {
+        candidate = await tryExport("image/jpeg", q);
+        candidateExt = "jpg";
+        candidateMime = "image/jpeg";
+      }
+
+      if (!candidate) continue;
+      blob = candidate;
+      ext = candidateExt;
+      mime = candidateMime;
+
+      if (candidate.size <= maxBytes) {
+        break;
+      }
     }
 
     if (!blob) return file;
 
-    if (!centerFace && blob.size >= file.size && file.size <= 1.5 * 1024 * 1024) {
+    if (!centerFace && blob.size >= file.size && file.size <= maxBytes) {
       return file;
     }
 

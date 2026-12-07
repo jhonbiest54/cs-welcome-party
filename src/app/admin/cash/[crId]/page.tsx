@@ -28,7 +28,7 @@ export default async function AdminCrDetailPage({
       admin
         .from("registrations")
         .select(
-          "id, reg_id, full_name, phone, cnic, email, amount, status, reject_reason, created_at"
+          "id, reg_id, full_name, program, semester, section, phone, cnic, email, amount, status, reject_reason, created_at"
         )
         .eq("collected_by_staff_id", crId)
         .order("created_at", { ascending: false }),
@@ -73,6 +73,9 @@ export default async function AdminCrDetailPage({
         id: s.id,
         regId: s.reg_id,
         fullName: s.full_name,
+        program: s.program,
+        semester: s.semester,
+        section: s.section,
         phone: s.phone,
         cnic: s.cnic,
         email: s.email,

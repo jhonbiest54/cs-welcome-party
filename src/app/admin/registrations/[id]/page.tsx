@@ -24,12 +24,20 @@ export default async function AdminRegistrationDetailPage({
     notFound();
   }
 
-  const [{ data: passRow }, collectorRes, accountRes, photoSigned, receiptSigned] =
+  const [{ data: passRow }, { data: lastEditRow }, collectorRes, accountRes, photoSigned, receiptSigned] =
     await Promise.all([
       admin
         .from("passes")
         .select("card_path")
         .eq("registration_id", reg.id)
+        .maybeSingle(),
+      admin
+        .from("audit_log")
+        .select("at")
+        .eq("action", "EDIT_STUDENT_RECORD")
+        .eq("target_id", reg.id)
+        .order("at", { ascending: false })
+        .limit(1)
         .maybeSingle(),
       reg.collected_by_staff_id
         ? admin
@@ -93,6 +101,7 @@ export default async function AdminRegistrationDetailPage({
       accountLabel={accountRes.data?.label ?? null}
       crPaymentVerified={crPaymentVerified}
       isSuperAdmin={profile.role === "super_admin"}
+      lastEditedAt={lastEditRow?.at ?? null}
     />
   );
 }

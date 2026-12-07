@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowUpRight,
   Banknote,
   Bell,
@@ -14,11 +15,14 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
+  Download,
   FileCheck2,
   List,
   ListOrdered,
   Loader2,
   MessageSquare,
+  PackageCheck,
   Search,
   Send,
   Smartphone,
@@ -91,6 +95,21 @@ export interface AdminCrTransferItem {
     cnic: string | null;
     amount: number;
   }>;
+}
+
+export interface PassesHandoverItem {
+  userId: string;
+  fullName: string;
+  role: "cr" | "gr";
+  classLabel: string;
+  approvedPassCount: number;
+  zipDownloadedAt: string | null;
+  handedOver: boolean;
+  handedOverAt: string | null;
+  handedOverByName: string | null;
+  handedOverCount: number;
+  needsExtraPasses: boolean;
+  extraPassCount: number;
 }
 
 function extractSlipIssueFlag(notes: string | null | undefined): string | null {
@@ -188,6 +207,8 @@ export function CashHandoverClient({
   initialDueCooldowns = {},
   initialCrPassesEnabled,
   isSuperAdmin = false,
+  initialPassesHandoverRows = [],
+  initialGlobalZipDownloadedAt = null,
 }: {
   rows: CrCashSummaryItem[];
   recentHandovers: Array<{
@@ -201,6 +222,8 @@ export function CashHandoverClient({
   initialDueCooldowns?: Record<string, number>;
   initialCrPassesEnabled: boolean;
   isSuperAdmin?: boolean;
+  initialPassesHandoverRows?: PassesHandoverItem[];
+  initialGlobalZipDownloadedAt?: string | null;
 }) {
   const router = useRouter();
   const { pushToast } = useToast();
@@ -235,7 +258,18 @@ export function CashHandoverClient({
     });
   }, [reviewTransfer?.id]);
 
-  const [activeTab, setActiveTab] = useState<"cards" | "requests">("cards");
+  const [activeTab, setActiveTab] = useState<"cards" | "requests" | "passes">("cards");
+  const [passesRows, setPassesRows] = useState<PassesHandoverItem[]>(
+    initialPassesHandoverRows
+  );
+  const [globalZipDownloadedAt, setGlobalZipDownloadedAt] = useState<string | null>(
+    initialGlobalZipDownloadedAt
+  );
+  const [passesFilter, setPassesFilter] = useState<
+    "all" | "pending" | "handed_over" | "needs_extra"
+  >("all");
+  const [passesSearch, setPassesSearch] = useState("");
+  const [handoverBusyId, setHandoverBusyId] = useState<string | null>(null);
   const [transfersVisible, setTransfersVisible] = useState(8);
   const [ledgerVisible, setLedgerVisible] = useState(8);
   const [notifyingAllDue, setNotifyingAllDue] = useState(false);
@@ -542,7 +576,8 @@ export function CashHandoverClient({
     try {
       const compressed = await compressImageClient(file, {
         maxLongEdge: 1440,
-        quality: 0.84,
+        quality: 0.82,
+        maxBytes: 600 * 1024,
         centerFace: false,
       });
       const fd = new FormData();
@@ -569,7 +604,8 @@ export function CashHandoverClient({
         if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
         return { previewUrl };
       });
-      pushToast("Admin return receipt attached.", "success");
+      const kb = Math.max(1, Math.round(compressed.size / 1024));
+      pushToast(`Admin return receipt attached (${kb} KB).`, "success");
     } finally {
       setUploadingReceiptSource(null);
     }
@@ -744,8 +780,8 @@ export function CashHandoverClient({
         </div>
       </div>
 
-      {/* 2-Tab Switcher */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#e7dfd4] bg-white p-1.5 shadow-xs">
+      {/* 3-Tab Switcher */}
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#e7dfd4] bg-white p-1.5 shadow-xs">
         {(
           [
             {
@@ -758,6 +794,12 @@ export function CashHandoverClient({
               shortLabel: `Requests (${transfers.length})`,
               label: `Payment Requests (${transfers.length})`,
               badge: pendingCount,
+            },
+            {
+              id: "passes",
+              shortLabel: `Passes (${passesRows.filter((p) => p.handedOver).length}/${passesRows.length})`,
+              label: `Passes (${passesRows.filter((p) => p.handedOver).length}/${passesRows.length})`,
+              badge: passesRows.filter((p) => p.needsExtraPasses).length,
             },
           ] as const
         ).map((t) => {
@@ -1117,8 +1159,14 @@ export function CashHandoverClient({
                     const tooltip = cooldownRem
                       ? `Cooldown active · Next notify in ${cooldownRem}`
                       : hasDues
-                        ? `Send payment due reminder to this ${r.role.toUpperCase()}`
-                        : "Cleared — no dues pending";
+                        ? r.ownFeeStatus === "due" && r.outstanding > 0
+                          ? `Notify ${r.role.toUpperCase()} about own fee & ${r.outstanding.toLocaleString()} PKR remaining balance due`
+                          : r.ownFeeStatus === "due"
+                            ? `Notify ${r.role.toUpperCase()} about own fee due`
+                            : `Notify ${r.role.toUpperCase()} about ${r.outstanding.toLocaleString()} PKR remaining balance due`
+                        : r.ownFeeStatus === "pending_verification"
+                          ? "Disabled — own fee pending verification & zero remaining dues"
+                          : "Disabled — own fee cleared & zero remaining dues";
                     return (
                       <button
                         type="button"
@@ -1412,6 +1460,336 @@ export function CashHandoverClient({
         </div>
       </div>
       )}
+
+      {/* Passes Handover & Batch ZIP Tab */}
+      {activeTab === "passes" && (() => {
+        const handedOverTotal = passesRows.filter((p) => p.handedOver).length;
+        const totalApprovedPasses = passesRows.reduce(
+          (sum, p) => sum + p.approvedPassCount,
+          0
+        );
+        const needsExtraTotal = passesRows.filter((p) => p.needsExtraPasses).length;
+        const qPasses = passesSearch.trim().toLowerCase();
+        const filteredPassesRows = passesRows.filter((p) => {
+          if (passesFilter === "pending" && p.handedOver) return false;
+          if (passesFilter === "handed_over" && !p.handedOver) return false;
+          if (passesFilter === "needs_extra" && !p.needsExtraPasses) return false;
+          if (!qPasses) return true;
+          return (
+            p.fullName.toLowerCase().includes(qPasses) ||
+            p.classLabel.toLowerCase().includes(qPasses) ||
+            p.role.toLowerCase().includes(qPasses)
+          );
+        });
+
+        async function handleTogglePassHandover(
+          item: PassesHandoverItem,
+          nextState: boolean
+        ) {
+          setHandoverBusyId(item.userId);
+          try {
+            const res = await fetch("/api/admin/passes-handover", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                crStaffId: item.userId,
+                handedOver: nextState,
+              }),
+            });
+            const json = (await res.json().catch(() => null)) as {
+              ok?: boolean;
+              error?: string;
+              handedOver?: boolean;
+              passCount?: number;
+              handedOverAt?: string;
+              handedOverByName?: string;
+            } | null;
+
+            if (!res.ok || !json?.ok) {
+              pushToast(
+                json?.error ?? "Could not update pass handover status.",
+                "error"
+              );
+              return;
+            }
+
+            setPassesRows((prev) =>
+              prev.map((row) => {
+                if (row.userId !== item.userId) return row;
+                const count = json.passCount ?? row.approvedPassCount;
+                return {
+                  ...row,
+                  approvedPassCount: count,
+                  handedOver: Boolean(json.handedOver),
+                  handedOverAt: json.handedOverAt ?? new Date().toISOString(),
+                  handedOverByName: json.handedOverByName ?? "Admin",
+                  handedOverCount: json.handedOver ? count : 0,
+                  needsExtraPasses: false,
+                  extraPassCount: 0,
+                };
+              })
+            );
+            pushToast(
+              nextState
+                ? `Marked ${json.passCount ?? item.approvedPassCount} passes handed over to ${item.fullName}.`
+                : `Reset pass handover status for ${item.fullName}.`,
+              "success"
+            );
+            router.refresh();
+          } catch {
+            pushToast("Network error while updating pass handover.", "error");
+          } finally {
+            setHandoverBusyId(null);
+          }
+        }
+
+        return (
+          <div className="space-y-4">
+            {/* Overall Passes Handover & Batch ZIP Banner */}
+            <Card className="p-4 sm:p-5 space-y-3 border-[#e7dfd4]">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                      <PackageCheck className="h-4 w-4 text-orange-600" />
+                      CR / GR Physical Passes Handover
+                    </h2>
+                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono-code text-[11px] font-bold text-emerald-800 whitespace-nowrap">
+                      {handedOverTotal} / {passesRows.length} CRs Handed Over
+                    </span>
+                    {needsExtraTotal > 0 && (
+                      <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-mono-code text-[11px] font-bold text-amber-800 whitespace-nowrap">
+                        {needsExtraTotal} Need Extra Passes
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Total Approved Passes across CR/GR sections:{" "}
+                    <span className="font-bold text-slate-800">
+                      {totalApprovedPasses}
+                    </span>
+                    {globalZipDownloadedAt && (
+                      <>
+                        {" · "}All-Passes ZIP last downloaded{" "}
+                        <span className="font-semibold text-slate-700">
+                          {formatPktDateTime(globalZipDownloadedAt)}
+                        </span>
+                      </>
+                    )}
+                  </p>
+                </div>
+
+                <a
+                  href="/api/admin/passes/zip"
+                  onClick={() =>
+                    setGlobalZipDownloadedAt(new Date().toISOString())
+                  }
+                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 px-4 text-xs font-bold text-white shadow-xs transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Download className="h-4 w-4" />
+                  Download All Passes (ZIP)
+                </a>
+              </div>
+
+              {/* Filter Pills + Search */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: "all", label: `All (${passesRows.length})` },
+                      {
+                        id: "pending",
+                        label: `Pending Handover (${passesRows.filter((p) => !p.handedOver).length})`,
+                      },
+                      {
+                        id: "handed_over",
+                        label: `Handed Over (${handedOverTotal})`,
+                      },
+                      {
+                        id: "needs_extra",
+                        label: `Needs Extra Passes (${needsExtraTotal})`,
+                      },
+                    ] as const
+                  ).map((pill) => {
+                    const active = passesFilter === pill.id;
+                    return (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => setPassesFilter(pill.id)}
+                        className={`min-h-[32px] rounded-lg px-2.5 text-[11px] font-bold border transition-colors whitespace-nowrap cursor-pointer ${
+                          active
+                            ? "border-orange-500 bg-orange-600 text-white"
+                            : "border-[#e7dfd4] bg-[#faf8f5] text-slate-700 hover:border-orange-300"
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="relative w-full sm:w-64">
+                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={passesSearch}
+                    onChange={(e) => setPassesSearch(e.target.value)}
+                    placeholder="Filter CR/GR or section..."
+                    className="w-full min-h-[36px] rounded-xl border border-[#e7dfd4] bg-[#faf8f5] pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-orange-400"
+                  />
+                </div>
+              </div>
+            </Card>
+
+            {/* Per-CR/GR Pass Handover Checklist Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {filteredPassesRows.map((item) => {
+                const isBusy = handoverBusyId === item.userId;
+                return (
+                  <Card
+                    key={item.userId}
+                    className={`p-4 space-y-3 ${
+                      item.needsExtraPasses
+                        ? "border-amber-300 bg-amber-50/20"
+                        : item.handedOver
+                          ? "border-emerald-200"
+                          : "border-[#e7dfd4]"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <h3 className="text-sm font-extrabold text-slate-900 truncate">
+                            {item.fullName}
+                          </h3>
+                          <span className="rounded-md border border-orange-200 bg-orange-50 px-1.5 py-0.5 font-mono-code text-[10px] font-bold uppercase text-orange-800">
+                            {item.role}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          {item.classLabel}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span className="rounded-full border border-[#dfd7cb] bg-[#faf8f5] px-2.5 py-0.5 font-mono-code text-[11px] font-bold text-slate-800 whitespace-nowrap">
+                          {item.approvedPassCount} Approved
+                        </span>
+                        {item.needsExtraPasses && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900 whitespace-nowrap">
+                            <AlertTriangle className="h-3 w-3" />
+                            Needs Extra Passes (+{item.extraPassCount})
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* ZIP Status + Section Download */}
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-[#ede4d8] bg-[#faf8f5] px-3 py-2 text-[11px]">
+                      <div className="flex items-center gap-1.5 text-slate-600 min-w-0">
+                        <Clock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                        {item.zipDownloadedAt ? (
+                          <span className="truncate">
+                            ZIP downloaded{" "}
+                            <span className="font-semibold text-slate-800">
+                              {formatPktDateTime(item.zipDownloadedAt)}
+                            </span>
+                          </span>
+                        ) : (
+                          <span>Section ZIP not downloaded yet</span>
+                        )}
+                      </div>
+
+                      {item.approvedPassCount > 0 ? (
+                        <a
+                          href={`/api/admin/passes/zip?crId=${item.userId}`}
+                          onClick={() =>
+                            setPassesRows((prev) =>
+                              prev.map((r) =>
+                                r.userId === item.userId
+                                  ? {
+                                      ...r,
+                                      zipDownloadedAt: new Date().toISOString(),
+                                    }
+                                  : r
+                              )
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-white hover:bg-orange-50 px-2.5 py-1 text-[11px] font-bold text-orange-700 whitespace-nowrap shrink-0 transition-colors"
+                        >
+                          <Download className="h-3 w-3" />
+                          Section ZIP
+                        </a>
+                      ) : (
+                        <span className="text-[10px] font-semibold text-slate-400 whitespace-nowrap">
+                          0 passes
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Handover Status + Action Toggle */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                      {item.handedOver ? (
+                        <div className="text-[11px] text-emerald-800 space-y-0.5">
+                          <p className="font-bold flex items-center gap-1">
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                            Handed Over ({item.handedOverCount} passes)
+                          </p>
+                          <p className="text-[10px] text-slate-500">
+                            By {item.handedOverByName ?? "Admin"} ·{" "}
+                            {formatPktDateTime(item.handedOverAt)}
+                          </p>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] font-semibold text-slate-500">
+                          Not handed over yet
+                        </span>
+                      )}
+
+                      <div className="flex items-center gap-1.5">
+                        {item.handedOver && item.needsExtraPasses && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="primary"
+                            loading={isBusy}
+                            onClick={() => handleTogglePassHandover(item, true)}
+                            className="whitespace-nowrap"
+                          >
+                            Sync Handover ({item.approvedPassCount})
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={item.handedOver ? "secondary" : "primary"}
+                          loading={isBusy}
+                          disabled={!item.handedOver && item.approvedPassCount === 0}
+                          onClick={() =>
+                            handleTogglePassHandover(item, !item.handedOver)
+                          }
+                          className="whitespace-nowrap"
+                        >
+                          {item.handedOver
+                            ? "Undo Handover"
+                            : "Mark Passes Handed Over"}
+                        </Button>
+                      </div>
+                    </div>
+                  </Card>
+                );
+              })}
+
+              {filteredPassesRows.length === 0 && (
+                <Card className="p-6 text-xs text-slate-500 md:col-span-2">
+                  No CR/GR pass handover records match this filter.
+                </Card>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* CR Transfer Review Modal — Landscape 2-Column Layout */}
       <Modal

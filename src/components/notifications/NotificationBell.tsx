@@ -437,35 +437,36 @@ export function NotificationBell({
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#ede4d8]">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-extrabold text-slate-600 uppercase tracking-wider">
+          <div className="flex items-center justify-between gap-1 pb-1.5 border-b border-[#ede4d8] flex-nowrap">
+            <div className="flex items-center gap-1 min-w-0 shrink overflow-hidden">
+              <span className="text-[10.5px] sm:text-xs font-extrabold text-slate-600 uppercase tracking-tight sm:tracking-wider whitespace-nowrap truncate">
                 Inbox ({items.length})
               </span>
               {unreadCount > 0 && (
-                <span className="rounded-full bg-orange-100 border border-orange-200 px-2 py-0.5 text-[10px] font-extrabold text-orange-800">
+                <span className="rounded-full bg-orange-100 border border-orange-200 px-1.5 py-0.5 text-[9.5px] sm:text-[10px] font-extrabold text-orange-800 whitespace-nowrap shrink-0">
                   {unreadCount} new
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => void fetchFeed(false)}
-                className="min-h-[32px] inline-flex items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-orange-700 transition-colors cursor-pointer"
+                className="min-h-[28px] sm:min-h-[30px] inline-flex items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[10.5px] sm:text-[11px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-orange-700 transition-colors cursor-pointer whitespace-nowrap"
+                title="Refresh inbox"
               >
-                <RefreshCw className="h-3 w-3" />
-                Refresh
+                <RefreshCw className="h-3 w-3 shrink-0" />
+                <span>Refresh</span>
               </button>
               {unreadCount > 0 && (
                 <button
                   type="button"
                   disabled={loading}
                   onClick={handleMarkAllRead}
-                  className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-white px-2.5 text-[11px] font-bold text-slate-700 hover:border-orange-300 hover:text-orange-700 transition-colors cursor-pointer"
+                  className="min-h-[28px] sm:min-h-[30px] inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-white px-1.5 sm:px-2 text-[10.5px] sm:text-[11px] font-bold text-slate-700 hover:border-orange-300 hover:text-orange-700 transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <CheckCheck className="h-3 w-3 text-emerald-600" />
-                  Mark all read
+                  <CheckCheck className="h-3 w-3 text-emerald-600 shrink-0" />
+                  <span>Read all</span>
                 </button>
               )}
             </div>

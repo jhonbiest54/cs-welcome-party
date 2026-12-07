@@ -20,6 +20,7 @@ import {
   Lock,
   Megaphone,
   MessageCircle,
+  Pencil,
   QrCode,
   RefreshCw,
   Search,
@@ -62,7 +63,12 @@ import { normalizePakPhone } from "@/lib/validation/upload";
 import { AiCopilotDrawer } from "@/components/ai/AiCopilotDrawer";
 import { CrAiIntroPopup } from "@/components/cr/CrAiIntroPopup";
 import { ReceiptSlipCheckCard } from "@/components/ai/ReceiptSlipCheckCard";
+import {
+  EditStudentModal,
+  type EditableStudentData,
+} from "@/components/admin/EditStudentModal";
 import type { AnnouncementItem } from "@/lib/notifications/service";
+import type { ProgramType, RegStatus } from "@/types/database";
 
 export interface CrPaymentAccount {
   id: string;
@@ -254,6 +260,7 @@ function CashDeskInner({
   const [liveCashOpen, setLiveCashOpen] = useState(cashOpen);
   const [liveCrPassesEnabled, setLiveCrPassesEnabled] = useState(crPassesEnabled);
   const [entries, setEntries] = useState<CrStudentEntry[]>(initialEntries);
+  const [editingEntry, setEditingEntry] = useState<EditableStudentData | null>(null);
   const [transfers, setTransfers] = useState<CrTransferItem[]>(initialTransfers);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadingAll, setDownloadingAll] = useState(false);
@@ -829,8 +836,9 @@ function CashDeskInner({
     setBusy(true);
     try {
       const compressed = await compressImageClient(file, {
-        maxLongEdge: 1200,
+        maxLongEdge: 1400,
         quality: 0.78,
+        maxBytes: 550 * 1024,
         centerFace: false,
       });
       const fd = new FormData();
@@ -858,7 +866,8 @@ function CashDeskInner({
       if (onCompressed) {
         await onCompressed(compressed);
       }
-      pushToast("Receipt uploaded", "success");
+      const kb = Math.max(1, Math.round(compressed.size / 1024));
+      pushToast(`Receipt uploaded (${kb} KB)`, "success");
     } catch {
       setErr("Network error uploading receipt.");
     } finally {
@@ -1666,11 +1675,37 @@ function CashDeskInner({
                             <p className="font-bold text-slate-900 text-sm truncate">
                               {entry.fullName}
                             </p>
-                            <span
-                              className={`shrink-0 rounded-full border px-2.5 py-0.5 font-mono-code text-[10px] font-bold uppercase ${badgeClasses}`}
-                            >
-                              {statusLabel}
-                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {entry.status === "pending" && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingEntry({
+                                      id: entry.id,
+                                      regId: entry.regId,
+                                      fullName: entry.fullName,
+                                      program: assignedProgram as ProgramType,
+                                      semester: assignedSemester,
+                                      section: assignedSection as "A" | "B" | "C",
+                                      phone: entry.phone,
+                                      cnic: entry.cnic,
+                                      email: null,
+                                      status: entry.status as RegStatus,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-white hover:border-orange-300 px-2 py-0.5 text-[10px] font-bold text-slate-700 transition-colors cursor-pointer"
+                                  title="Edit pending student details"
+                                >
+                                  <Pencil className="h-2.5 w-2.5 text-orange-600" />
+                                  Edit
+                                </button>
+                              )}
+                              <span
+                                className={`shrink-0 rounded-full border px-2.5 py-0.5 font-mono-code text-[10px] font-bold uppercase ${badgeClasses}`}
+                              >
+                                {statusLabel}
+                              </span>
+                            </div>
                           </div>
                           <p className="font-mono-code text-[11px] font-bold text-orange-700">
                             {entry.regId}
@@ -2631,6 +2666,29 @@ function CashDeskInner({
         staffName={staffName}
         role={role}
         pausedByHigherModal={Boolean(activeAnnouncementId)}
+      />
+
+      <EditStudentModal
+        student={editingEntry}
+        open={editingEntry !== null}
+        mode="cr"
+        onClose={() => setEditingEntry(null)}
+        onSaved={(updated) => {
+          setEntries((prev) =>
+            prev.map((item) =>
+              item.id === updated.id
+                ? {
+                    ...item,
+                    fullName: updated.fullName,
+                    regId: updated.regId,
+                    phone: updated.phone,
+                    cnic: updated.cnic,
+                  }
+                : item
+            )
+          );
+          router.refresh();
+        }}
       />
 
       <AiCopilotDrawer

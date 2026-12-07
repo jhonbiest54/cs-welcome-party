@@ -222,7 +222,7 @@ async function buildCrContext(
   ] = await Promise.all([
     supabase
       .from("registrations")
-      .select("id, reg_id, full_name, amount, status, created_at")
+      .select("id, reg_id, full_name, pay_method, amount, status, created_at")
       .eq("collected_by_staff_id", profile.user_id)
       .order("created_at", { ascending: false }),
     supabase
@@ -260,10 +260,17 @@ async function buildCrContext(
 
   const nonRejected = regList.filter((r) => r.status !== "rejected");
   const paidVerifiedCount = nonRejected.filter((r) => r.status === "approved").length;
+  const resubmitFlaggedCount = nonRejected.filter((r) => r.status === "resubmit").length;
   const unpaidRegs = nonRejected.filter((r) => r.status !== "approved");
   const rejectedCount = regList.length - nonRejected.length;
 
   const totalCollectedPkr = nonRejected.reduce((sum, r) => sum + Number(r.amount || 0), 0);
+  const onlineCollectedPkr = nonRejected
+    .filter((r) => r.pay_method !== "cash")
+    .reduce((sum, r) => sum + Number(r.amount || 0), 0);
+  const cashCollectedPkr = nonRejected
+    .filter((r) => r.pay_method === "cash")
+    .reduce((sum, r) => sum + Number(r.amount || 0), 0);
   const approvedPkr = nonRejected
     .filter((r) => r.status === "approved")
     .reduce((sum, r) => sum + Number(r.amount || 0), 0);
@@ -273,6 +280,12 @@ async function buildCrContext(
     .reduce((sum, t) => sum + Number(t.amount || 0), 0);
   const approvedTransfersPkr = transferList
     .filter((t) => t.status === "approved")
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+  const settledCashPkr = transferList
+    .filter((t) => t.status === "approved" && t.transfer_method === "cash")
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+  const settledOnlinePkr = transferList
+    .filter((t) => t.status === "approved" && t.transfer_method !== "cash")
     .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
   const settledOrPendingPkr = Math.max(
@@ -303,6 +316,7 @@ async function buildCrContext(
       semester: profile.assigned_semester ?? 1,
       section: profile.assigned_section ?? "A",
       ownFeeStatus: ownFeeState,
+      ownFeeAmountPkr: settings?.fee_amount ?? 2000,
     },
     event: {
       eventTitle: settings?.event_title ?? "CS Welcome & Farewell Party 2026",
@@ -317,12 +331,25 @@ async function buildCrContext(
       totalStudents: nonRejected.length,
       paidVerifiedCount,
       pendingUnpaidCount: unpaidRegs.length,
+      resubmitFlaggedCount,
       rejectedCount,
       totalCollectedPkr,
+      onlineCollectedPkr,
+      cashCollectedPkr,
       approvedPkr,
       pendingTransfersPkr,
       approvedTransfersPkr,
+      settledCashPkr,
+      settledOnlinePkr,
       remainingDuePkr,
+    },
+    dashboardActions: {
+      canRegisterStudents:
+        (settings?.registration_open ?? true) &&
+        (settings?.cash_submissions_open ?? true),
+      canSubmitSettlement: remainingDuePkr > 0,
+      canPayOwnFee: ownFeeState === "due",
+      passesAvailable: Boolean(settings?.cr_passes_enabled),
     },
     unpaidStudents: unpaidRegs.slice(0, 50).map((r) => ({
       regId: r.reg_id,

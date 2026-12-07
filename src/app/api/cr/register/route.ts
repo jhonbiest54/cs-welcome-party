@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { revalidatePath } from "next/cache";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { checkStaffSession } from "@/lib/auth/staff";
@@ -408,6 +409,162 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json(
       { error: "Unexpected error saving student registration." },
+      { status: 500 }
+    );
+  }
+}
+
+const crEditPendingSchema = z.object({
+  id: z.string().uuid(),
+  fullName: z
+    .string()
+    .trim()
+    .min(2, "Student full name must be at least 2 characters")
+    .max(80, "Full name must be 80 characters or fewer"),
+  phone: z
+    .string()
+    .trim()
+    .refine((v) => normalizePakPhone(v) !== null, {
+      message: "Enter a valid Pakistani mobile number (e.g. 03001234567)",
+    }),
+  cnic: z.string().trim().max(20).nullable().optional(),
+  email: z.string().trim().max(160).nullable().optional(),
+});
+
+export async function PATCH(request: NextRequest) {
+  try {
+    const session = await checkStaffSession({
+      allowedRoles: ["cr", "gr"],
+      requireAdminAal2: false,
+    });
+    if (!session.ok) {
+      return NextResponse.json(
+        { error: "CR/GR authorization failed." },
+        { status: session.code === "UNAUTHENTICATED" ? 401 : 403 }
+      );
+    }
+
+    const rl = await enforceRateLimit("crRegister", `cr-edit:${session.userId}`);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Too many edit attempts. Please wait a moment." },
+        { status: 429 }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
+    const parsed = crEditPendingSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "Invalid student details." },
+        { status: 400 }
+      );
+    }
+
+    const cleanPhone = normalizePakPhone(parsed.data.phone);
+    if (!cleanPhone) {
+      return NextResponse.json(
+        { error: "Enter a valid Pakistani mobile number." },
+        { status: 400 }
+      );
+    }
+
+    const rawCnic = (parsed.data.cnic ?? "").trim();
+    const cleanCnic = rawCnic ? normalizeCnic(rawCnic) : null;
+    if (rawCnic && !cleanCnic) {
+      return NextResponse.json(
+        { error: "Enter a valid 13-digit CNIC (e.g. 16101-1234567-1)." },
+        { status: 400 }
+      );
+    }
+
+    const rawEmail = (parsed.data.email ?? "").trim();
+    if (rawEmail && !z.string().email().safeParse(rawEmail).success) {
+      return NextResponse.json(
+        { error: "Enter a valid email address." },
+        { status: 400 }
+      );
+    }
+
+    const admin = createSupabaseAdminClient();
+    const { data: existing } = await admin
+      .from("registrations")
+      .select("id, reg_id, full_name, status, collected_by_staff_id")
+      .eq("id", parsed.data.id)
+      .maybeSingle();
+
+    if (!existing || existing.collected_by_staff_id !== session.userId) {
+      return NextResponse.json(
+        { error: "Student record not found under your CR/GR desk." },
+        { status: 404 }
+      );
+    }
+
+    if (existing.status !== "pending") {
+      return NextResponse.json(
+        { error: "Only pending student entries can be edited by CR/GR. Contact Admin for approved passes." },
+        { status: 409 }
+      );
+    }
+
+    const cleanFullName = parsed.data.fullName.trim().replace(/\s+/g, " ");
+    const cleanEmail = rawEmail ? rawEmail.toLowerCase() : null;
+
+    const { error: updErr } = await admin
+      .from("registrations")
+      .update({
+        full_name: cleanFullName,
+        normalized_name: normalizeStudentName(cleanFullName),
+        phone: cleanPhone,
+        cnic: cleanCnic,
+        email: cleanEmail,
+      })
+      .eq("id", existing.id)
+      .eq("collected_by_staff_id", session.userId);
+
+    if (updErr) {
+      return NextResponse.json(
+        { error: "Could not save student updates." },
+        { status: 500 }
+      );
+    }
+
+    await admin.from("audit_log").insert({
+      staff_id: session.userId,
+      action: "EDIT_STUDENT_RECORD",
+      target_id: existing.id,
+      meta: {
+        regId: existing.reg_id,
+        fullName: cleanFullName,
+        previousName: existing.full_name,
+        passSynced: false,
+      },
+    });
+
+    revalidatePath("/cr");
+    revalidatePath("/cr/status");
+    revalidatePath("/status");
+    revalidatePath("/admin");
+    revalidatePath("/admin/registrations");
+    revalidatePath(`/admin/registrations/${existing.id}`);
+    revalidatePath("/admin/cash");
+    revalidatePath(`/admin/cash/${session.userId}`);
+    revalidatePath("/admin/activity");
+
+    return NextResponse.json({
+      ok: true,
+      passSynced: false,
+      updated: {
+        id: existing.id,
+        fullName: cleanFullName,
+        phone: cleanPhone,
+        cnic: cleanCnic,
+        email: cleanEmail,
+      },
+    });
+  } catch {
+    return NextResponse.json(
+      { error: "Unexpected error updating student details." },
       { status: 500 }
     );
   }

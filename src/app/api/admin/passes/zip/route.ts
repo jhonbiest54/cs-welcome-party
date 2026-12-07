@@ -1,8 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import JSZip from "jszip";
-import { requireAdminApi } from "@/lib/admin/auth";
+import { z } from "zod";
+import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { issueOrRegeneratePassForRegistration } from "@/lib/pass/renderer";
+
+const uuidSchema = z.string().uuid();
 
 function safeFileSegment(name: string): string {
   return name.trim().replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "") || "Student";
@@ -13,8 +16,20 @@ export async function GET(request: NextRequest) {
   if (!auth.ok) return auth.response;
 
   const { searchParams } = new URL(request.url);
-  const crId = searchParams.get("crId");
-  const registrationId = searchParams.get("registrationId");
+  const crIdRaw = searchParams.get("crId");
+  const registrationIdRaw = searchParams.get("registrationId");
+
+  const crId = crIdRaw ? uuidSchema.safeParse(crIdRaw).data : null;
+  const registrationId = registrationIdRaw
+    ? uuidSchema.safeParse(registrationIdRaw).data
+    : null;
+
+  if ((crIdRaw && !crId) || (registrationIdRaw && !registrationId)) {
+    return NextResponse.json(
+      { error: "Invalid identifier parameter." },
+      { status: 400 }
+    );
+  }
 
   const admin = createSupabaseAdminClient();
 
@@ -145,6 +160,19 @@ export async function GET(request: NextRequest) {
     if (crProf?.full_name) {
       zipLabel = `${safeFileSegment(crProf.full_name)}-Passes`;
     }
+  }
+
+  if (!registrationId && usedNames.size > 0) {
+    await writeAuditLog({
+      staffId: auth.userId,
+      action: "PASSES_ZIP_DOWNLOADED",
+      targetId: crId ?? null,
+      meta: {
+        crId: crId ?? null,
+        count: usedNames.size,
+        scope: crId ? "cr_section" : "all",
+      },
+    });
   }
 
   return new NextResponse(new Uint8Array(zipBuffer), {

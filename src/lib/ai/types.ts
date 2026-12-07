@@ -39,6 +39,7 @@ export interface CrAiContextSnapshot {
     semester: number;
     section: string;
     ownFeeStatus: "due" | "pending_verification" | "verified";
+    ownFeeAmountPkr?: number;
   };
   event: {
     eventTitle: string;
@@ -51,12 +52,23 @@ export interface CrAiContextSnapshot {
     totalStudents: number;
     paidVerifiedCount: number;
     pendingUnpaidCount: number;
+    resubmitFlaggedCount?: number;
     rejectedCount: number;
     totalCollectedPkr: number;
+    onlineCollectedPkr?: number;
+    cashCollectedPkr?: number;
     approvedPkr: number;
     pendingTransfersPkr: number;
     approvedTransfersPkr: number;
+    settledCashPkr?: number;
+    settledOnlinePkr?: number;
     remainingDuePkr: number;
+  };
+  dashboardActions?: {
+    canRegisterStudents: boolean;
+    canSubmitSettlement: boolean;
+    canPayOwnFee: boolean;
+    passesAvailable: boolean;
   };
   unpaidStudents: Array<{
     regId: string;
