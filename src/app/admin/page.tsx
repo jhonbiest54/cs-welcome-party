@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { requireStaffPage } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { getEventFinanceSummary } from "@/lib/admin/expenses";
 import { Card } from "@/components/ui";
 import { StaleCardsBanner } from "@/components/admin/StaleCardsBanner";
 
@@ -27,6 +28,7 @@ export default async function AdminDashboardPage() {
     { data: passes },
     { data: settings },
     { count: pendingCrCount },
+    financeSummary,
   ] = await Promise.all([
     admin.from("registrations").select("status, pay_method, amount, photo_path"),
     admin.from("cash_handovers").select("amount"),
@@ -38,6 +40,7 @@ export default async function AdminDashboardPage() {
       .select("*", { count: "exact", head: true })
       .in("role", ["cr", "gr"])
       .in("onboarding_status", ["pending_approval", "fee_submitted"]),
+    getEventFinanceSummary(),
   ]);
 
   const regs = registrations ?? [];
@@ -218,6 +221,87 @@ export default async function AdminDashboardPage() {
             <p className="text-[10.5px] sm:text-[11px] text-slate-500 mt-1 leading-snug">
               Awaiting cash or online slip
             </p>
+          </div>
+        </div>
+
+        {/* Net Event Balance & Expenses Strip */}
+        <div className="border-t border-[#ede4d8] pt-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+              Net Event Balance &amp; Party Expenses
+            </p>
+            <Link
+              href="/admin/expenses"
+              className="text-xs font-bold text-orange-700 hover:text-orange-600 inline-flex items-center gap-1"
+            >
+              Manage Expenses <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+            <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3 sm:p-3.5 min-w-0">
+              <p className="text-[11px] font-medium text-slate-600">Paid Expenses</p>
+              <p className="mt-1 text-[14px] sm:text-lg font-extrabold text-slate-900 whitespace-nowrap tabular-nums">
+                {financeSummary.totalPaidExpenses.toLocaleString()}
+                <span className="ml-1 text-[10px] font-bold">PKR</span>
+              </p>
+              <p className="text-[10px] text-slate-500 mt-0.5 truncate">
+                Planned: {financeSummary.plannedExpenses.toLocaleString()} PKR
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3 sm:p-3.5 min-w-0">
+              <p className="text-[11px] font-medium text-slate-600">Net Cash in Hand</p>
+              <p
+                className={`mt-1 text-[14px] sm:text-lg font-extrabold whitespace-nowrap tabular-nums ${
+                  financeSummary.netCashInHand >= 0 ? "text-emerald-700" : "text-rose-700"
+                }`}
+              >
+                {financeSummary.netCashInHand.toLocaleString()}
+                <span className="ml-1 text-[10px] font-bold">PKR</span>
+              </p>
+              <p className="text-[10px] text-slate-500 mt-0.5 truncate">
+                Cash Out: {financeSummary.cashPaidExpenses.toLocaleString()} PKR
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3 sm:p-3.5 min-w-0">
+              <p className="text-[11px] font-medium text-slate-600">Net Online Balance</p>
+              <p
+                className={`mt-1 text-[14px] sm:text-lg font-extrabold whitespace-nowrap tabular-nums ${
+                  financeSummary.netOnlineBalance >= 0 ? "text-blue-700" : "text-rose-700"
+                }`}
+              >
+                {financeSummary.netOnlineBalance.toLocaleString()}
+                <span className="ml-1 text-[10px] font-bold">PKR</span>
+              </p>
+              <p className="text-[10px] text-slate-500 mt-0.5 truncate">
+                Online Out: {financeSummary.onlinePaidExpenses.toLocaleString()} PKR
+              </p>
+            </div>
+
+            <div
+              className={`rounded-2xl border p-3 sm:p-3.5 min-w-0 ${
+                financeSummary.netSurplusDeficit >= 0
+                  ? "border-emerald-200 bg-emerald-50/50"
+                  : "border-rose-200 bg-rose-50/60"
+              }`}
+            >
+              <p className="text-[11px] font-medium text-slate-600">
+                Net {financeSummary.netSurplusDeficit >= 0 ? "Surplus" : "Deficit"}
+              </p>
+              <p
+                className={`mt-1 text-[14px] sm:text-lg font-extrabold whitespace-nowrap tabular-nums ${
+                  financeSummary.netSurplusDeficit >= 0 ? "text-emerald-800" : "text-rose-800"
+                }`}
+              >
+                {financeSummary.netSurplusDeficit.toLocaleString()}
+                <span className="ml-1 text-[10px] font-bold">PKR</span>
+              </p>
+              <p className="text-[10px] text-slate-500 mt-0.5 truncate">
+                Verified Inflow − Paid Out
+              </p>
+            </div>
           </div>
         </div>
       </Card>

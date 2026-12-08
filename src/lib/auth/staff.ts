@@ -32,7 +32,6 @@ export type StaffAuthErrorCode =
   | "PROFILE_NOT_FOUND"
   | "ACCOUNT_INACTIVE"
   | "ROLE_FORBIDDEN"
-  | "MFA_REQUIRED"
   | "CR_ONBOARDING_PENDING";
 
 export type StaffCheckResult =
@@ -111,14 +110,12 @@ export async function checkStaffSession(options?: {
     return { ok: false, code: "ACCOUNT_INACTIVE", profile };
   }
 
-  const currentAal: "aal1" | "aal2" | null = null;
-
   return {
     ok: true,
     userId: user.id,
     email: user.email ?? profile.email,
     profile,
-    aal: currentAal,
+    aal: null,
   };
 }
 

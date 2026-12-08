@@ -29,11 +29,12 @@ export async function GET(request: NextRequest) {
   }
 
   const admin = createSupabaseAdminClient();
-  const [{ data: regs }, { data: staff }, { data: crTransfers }] =
+  const [{ data: regs }, { data: staff }, { data: crTransfers }, { data: partyExpenses }] =
     await Promise.all([
       admin.from("registrations").select("photo_path, receipt_path"),
       admin.from("staff_profiles").select("photo_path"),
       admin.from("cr_transfers").select("receipt_path, admin_receipt_path"),
+      admin.from("party_expenses").select("receipt_path"),
     ]);
 
   const referencedPhotos = new Set<string>();
@@ -49,6 +50,9 @@ export async function GET(request: NextRequest) {
   for (const t of crTransfers ?? []) {
     if (t.receipt_path) referencedReceipts.add(t.receipt_path);
     if (t.admin_receipt_path) referencedReceipts.add(t.admin_receipt_path);
+  }
+  for (const exp of partyExpenses ?? []) {
+    if (exp.receipt_path) referencedReceipts.add(exp.receipt_path);
   }
 
   const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;

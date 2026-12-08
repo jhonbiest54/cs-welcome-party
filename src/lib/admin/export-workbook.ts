@@ -2,6 +2,7 @@ import "server-only";
 import ExcelJS from "exceljs";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { applyOrangeSheetTheme } from "@/lib/admin/excel-theme";
+import { getExpenseCategoryLabel } from "@/lib/admin/expenses";
 import { stripRoleFromName } from "@/lib/format/author";
 
 function sanitizeCell(val: string | number | null | undefined): string {
@@ -51,6 +52,7 @@ export async function generateAdminWorkbookBuffer(options?: {
     { data: paymentAccounts },
     { data: passes },
     { data: scanLogs },
+    { data: partyExpenses },
   ] = await Promise.all([
     admin.from("registrations").select("*").order("serial_no", { ascending: true }),
     admin
@@ -64,6 +66,10 @@ export async function generateAdminWorkbookBuffer(options?: {
       : Promise.resolve({ data: [] }),
     admin.from("passes").select("*"),
     admin.from("scan_logs").select("*").order("scanned_at", { ascending: false }),
+    admin
+      .from("party_expenses")
+      .select("*")
+      .order("incurred_at", { ascending: false }),
   ]);
 
   const regs = registrations ?? [];
@@ -73,6 +79,7 @@ export async function generateAdminWorkbookBuffer(options?: {
   const accounts = paymentAccounts ?? [];
   const passRows = passes ?? [];
   const scans = scanLogs ?? [];
+  const expenseRows = partyExpenses ?? [];
 
   const staffById = new Map(staff.map((s) => [s.user_id, s]));
   const accountById = new Map(accounts.map((a) => [a.id, a]));
@@ -596,6 +603,152 @@ export async function generateAdminWorkbookBuffer(options?: {
         5: (a, b, c) => `COUNTIF(${c}${a}:${c}${b},"APPROVED")`,
       },
     },
+  });
+
+  // 12. Party Expenses
+  const expWs = wb.addWorksheet("Party Expenses");
+  expWs.columns = [
+    { header: "Date (PKT)", key: "incurredAt", width: 20 },
+    { header: "Expense Title", key: "title", width: 28 },
+    { header: "Category", key: "category", width: 22 },
+    { header: "Vendor", key: "vendor", width: 22 },
+    { header: "Payment Source", key: "paySource", width: 15 },
+    { header: "Status", key: "status", width: 14 },
+    { header: "Amount (PKR)", key: "amount", width: 15 },
+    { header: "Notes", key: "notes", width: 32 },
+    { header: "Recorded By", key: "recordedBy", width: 22 },
+  ];
+  for (const exp of expenseRows) {
+    expWs.addRow({
+      incurredAt: formatKarachi(exp.incurred_at),
+      title: sanitizeCell(exp.title),
+      category: sanitizeCell(
+        getExpenseCategoryLabel(exp.category, exp.custom_category_label)
+      ),
+      vendor: sanitizeCell(exp.vendor_name),
+      paySource: exp.pay_source.toUpperCase(),
+      status: exp.status.toUpperCase(),
+      amount: exp.amount,
+      notes: sanitizeCell(exp.notes),
+      recordedBy: sanitizeCell(
+        stripRoleFromName(staffById.get(exp.recorded_by)?.full_name, "Admin")
+      ),
+    });
+  }
+  applyOrangeSheetTheme(expWs, {
+    reportTitle: "AWKUM CS PARTY 2026 — PARTY EXPENSES & VENDOR BUDGET",
+    subtitle: `${scopeLabel} · ${expenseRows.length} Expense Entries · Generated ${generatedPkt} PKT`,
+    totalsRow: {
+      labelCol: 1,
+      label: "PAID / REIMBURSED TOTAL",
+      formulas: {
+        7: (a, b, c) => `SUMIF(F${a}:F${b},"<>PLANNED",${c}${a}:${c}${b})`,
+      },
+    },
+  });
+
+  // 13. Net P&L Summary (formula-linked across All Registrations, CR Settlements, and Party Expenses)
+  const pnlWs = wb.addWorksheet("Net P&L Summary");
+  pnlWs.columns = [
+    { header: "Financial Line Item", key: "item", width: 42 },
+    { header: "Amount (PKR)", key: "amount", width: 22 },
+    { header: "Formula Basis / Notes", key: "notes", width: 44 },
+  ];
+  const hasTransfers = transferRows.length > 0;
+  const transferLastRow = transferRows.length + 3;
+  const hasExpenses = expenseRows.length > 0;
+  const expLastRow = expenseRows.length + 3;
+
+  pnlWs.addRows([
+    {
+      item: "Student Direct Online / EasyPaisa Inflow",
+      amount: hasRegs
+        ? {
+            formula: `SUMIFS('All Registrations'!J4:J${allRegsLastRow},'All Registrations'!H4:H${allRegsLastRow},"<>CASH",'All Registrations'!M4:M${allRegsLastRow},"<>REJECTED")`,
+          }
+        : 0,
+      notes: "Non-rejected direct EasyPaisa & Bank registrations",
+    },
+    {
+      item: "CR/GR Online / EasyPaisa Settlements",
+      amount: hasTransfers
+        ? {
+            formula: `SUMIFS('CR Settlements'!B4:B${transferLastRow},'CR Settlements'!C4:C${transferLastRow},"<>CASH",'CR Settlements'!E4:E${transferLastRow},"APPROVED")`,
+          }
+        : 0,
+      notes: "Approved CR/GR online/bank transfers",
+    },
+    {
+      item: "Total Verified Online Inflow",
+      amount: { formula: "B4+B5" },
+      notes: "Combined verified online funds received",
+    },
+    {
+      item: "Physical Cash Handed Over by CRs/GRs",
+      amount: hasTransfers
+        ? {
+            formula: `SUMIFS('CR Settlements'!B4:B${transferLastRow},'CR Settlements'!C4:C${transferLastRow},"CASH",'CR Settlements'!E4:E${transferLastRow},"APPROVED")`,
+          }
+        : 0,
+      notes: "Approved physical cash handovers received by Admin",
+    },
+    {
+      item: "Total Verified Event Inflow",
+      amount: { formula: "B6+B7" },
+      notes: "Online Inflow + Physical Cash Handed Over",
+    },
+    {
+      item: "Cash Expenses Paid / Reimbursed",
+      amount: hasExpenses
+        ? {
+            formula: `SUMIFS('Party Expenses'!G4:G${expLastRow},'Party Expenses'!E4:E${expLastRow},"CASH",'Party Expenses'!F4:F${expLastRow},"<>PLANNED")`,
+          }
+        : 0,
+      notes: "Physical cash outflows from Party Expenses",
+    },
+    {
+      item: "Online / EasyPaisa Expenses Paid / Reimbursed",
+      amount: hasExpenses
+        ? {
+            formula: `SUMIFS('Party Expenses'!G4:G${expLastRow},'Party Expenses'!E4:E${expLastRow},"ONLINE",'Party Expenses'!F4:F${expLastRow},"<>PLANNED")`,
+          }
+        : 0,
+      notes: "Online/bank outflows from Party Expenses",
+    },
+    {
+      item: "Total Paid Party Expenses",
+      amount: { formula: "B9+B10" },
+      notes: "Cash Outflow + Online Outflow",
+    },
+    {
+      item: "Planned Expense Commitments (Unpaid)",
+      amount: hasExpenses
+        ? {
+            formula: `SUMIF('Party Expenses'!F4:F${expLastRow},"PLANNED",'Party Expenses'!G4:G${expLastRow})`,
+          }
+        : 0,
+      notes: "Budgeted / upcoming vendor quotes",
+    },
+    {
+      item: "Net Cash in Hand",
+      amount: { formula: "B7-B9" },
+      notes: "Physical Cash Handed Over minus Cash Paid Expenses",
+    },
+    {
+      item: "Net Online Balance",
+      amount: { formula: "B6-B10" },
+      notes: "Total Online Inflow minus Online Paid Expenses",
+    },
+    {
+      item: "Net Event Surplus / (Deficit)",
+      amount: { formula: "B8-B11" },
+      notes: "Total Verified Inflow minus Total Paid Expenses",
+    },
+  ]);
+
+  applyOrangeSheetTheme(pnlWs, {
+    reportTitle: "AWKUM CS PARTY 2026 — NET P&L SUMMARY",
+    subtitle: `${scopeLabel} · Formula-Linked Inflows, Outflows & Net Balance · Generated ${generatedPkt} PKT`,
   });
 
   const arrayBuffer = await wb.xlsx.writeBuffer();

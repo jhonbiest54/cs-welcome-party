@@ -98,13 +98,14 @@ export function Modal({
         onClick={() => onCloseRef.current()}
       />
       <div
-        className={`relative z-10 w-full ${
+        className={`relative z-10 w-full animate-[gpu-fade-slide-up_180ms_cubic-bezier(0.22,1,0.36,1)] ${
           size === "xl" ? "sm:max-w-4xl" : "sm:max-w-lg"
         } ${
           fullScreenMobile
             ? "h-[100dvh] sm:h-auto sm:max-h-[90dvh] rounded-none sm:rounded-3xl"
             : "max-h-[92dvh] rounded-t-3xl sm:rounded-3xl"
         } border border-[#e7dfd4] bg-white p-5 sm:p-6 shadow-2xl overflow-y-auto overflow-x-hidden no-scrollbar overscroll-contain pb-[calc(1.25rem+env(safe-area-inset-bottom))]`}
+        style={{ willChange: "transform, opacity" }}
       >
         <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#efe9e0]">
           <h2 className="text-lg font-bold text-slate-900">{title}</h2>

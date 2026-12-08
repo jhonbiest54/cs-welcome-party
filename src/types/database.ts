@@ -8,6 +8,21 @@ export type CrOnboardingStatus =
   | "fee_submitted"
   | "active"
   | "rejected";
+export type ExpenseCategory =
+  | "hall_booking"
+  | "hall_extra_charges"
+  | "band_music"
+  | "singer_artist"
+  | "hosting_anchor"
+  | "food_catering"
+  | "decor_stage"
+  | "sound_lighting"
+  | "printing_passes"
+  | "photography_media"
+  | "transport_logistics"
+  | "custom";
+export type ExpensePaySource = "cash" | "online";
+export type ExpenseStatus = "planned" | "paid" | "reimbursed";
 
 export interface Database {
   public: {
@@ -54,6 +69,7 @@ export interface Database {
           onboarding_status: CrOnboardingStatus;
           own_registration_id: string | null;
           reject_reason: string | null;
+          own_fee_remind_until: number | null;
           active: boolean;
           created_at: string;
         };
@@ -70,6 +86,7 @@ export interface Database {
           onboarding_status?: CrOnboardingStatus;
           own_registration_id?: string | null;
           reject_reason?: string | null;
+          own_fee_remind_until?: number | null;
           active?: boolean;
           created_at?: string;
         };
@@ -214,6 +231,7 @@ export interface Database {
           admin_notes: string | null;
           reviewed_by: string | null;
           reviewed_at: string | null;
+          is_own_fee: boolean;
           created_at: string;
         };
         Insert: {
@@ -229,6 +247,7 @@ export interface Database {
           admin_notes?: string | null;
           reviewed_by?: string | null;
           reviewed_at?: string | null;
+          is_own_fee?: boolean;
           created_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["cr_transfers"]["Insert"]>;
@@ -304,6 +323,80 @@ export interface Database {
           meta?: Record<string, unknown> | null;
         };
         Update: Partial<Database["public"]["Tables"]["audit_log"]["Insert"]>;
+        Relationships: [];
+      };
+      announcements: {
+        Row: {
+          id: string;
+          title: string;
+          message: string;
+          priority: "normal" | "urgent";
+          created_by: string | null;
+          active: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          title: string;
+          message: string;
+          priority?: "normal" | "urgent";
+          created_by?: string | null;
+          active?: boolean;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["announcements"]["Insert"]>;
+        Relationships: [];
+      };
+      announcement_acks: {
+        Row: {
+          announcement_id: string;
+          staff_id: string;
+          acknowledged_at: string;
+        };
+        Insert: {
+          announcement_id: string;
+          staff_id: string;
+          acknowledged_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["announcement_acks"]["Insert"]>;
+        Relationships: [];
+      };
+      party_expenses: {
+        Row: {
+          id: string;
+          title: string;
+          category: ExpenseCategory;
+          custom_category_label: string | null;
+          vendor_name: string | null;
+          amount: number;
+          pay_source: ExpensePaySource;
+          payment_account_id: string | null;
+          receipt_path: string | null;
+          status: ExpenseStatus;
+          notes: string | null;
+          incurred_at: string;
+          recorded_by: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          title: string;
+          category: ExpenseCategory;
+          custom_category_label?: string | null;
+          vendor_name?: string | null;
+          amount: number;
+          pay_source: ExpensePaySource;
+          payment_account_id?: string | null;
+          receipt_path?: string | null;
+          status?: ExpenseStatus;
+          notes?: string | null;
+          incurred_at?: string;
+          recorded_by: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["party_expenses"]["Insert"]>;
         Relationships: [];
       };
     };

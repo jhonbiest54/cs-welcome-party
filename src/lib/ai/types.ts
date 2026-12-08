@@ -177,6 +177,20 @@ export interface AdminAiContextSnapshot {
     status: string;
     createdAt: string;
   }>;
+  expensesSummary?: {
+    totalPaidExpensesPkr: number;
+    cashPaidExpensesPkr: number;
+    onlinePaidExpensesPkr: number;
+    plannedExpensesPkr: number;
+    netCashInHandPkr: number;
+    netOnlineBalancePkr: number;
+    netSurplusDeficitPkr: number;
+    topCategories: Array<{
+      label: string;
+      paidPkr: number;
+      plannedPkr: number;
+    }>;
+  };
   bottlenecks: string[];
 }
 

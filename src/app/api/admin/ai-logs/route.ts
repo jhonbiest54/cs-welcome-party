@@ -12,7 +12,6 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const session = await checkStaffSession({
     allowedRoles: ["super_admin"],
-    requireAdminAal2: true,
   });
 
   if (!session.ok) {
@@ -39,7 +38,6 @@ const toggleSchema = z.object({
 export async function PATCH(request: NextRequest) {
   const session = await checkStaffSession({
     allowedRoles: ["super_admin"],
-    requireAdminAal2: true,
   });
 
   if (!session.ok) {

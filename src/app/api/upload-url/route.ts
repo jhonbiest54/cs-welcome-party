@@ -73,7 +73,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const objectPath = `online/${crypto.randomUUID()}.${validated.ext}`;
+    const folderRaw = formData.get("folder");
+    const isAdminUser =
+      session.profile.role === "admin" ||
+      session.profile.role === "super_admin";
+    const folder =
+      folderRaw === "expenses" && purposeRaw === "receipt" && isAdminUser
+        ? "expenses"
+        : "online";
+
+    const objectPath = `${folder}/${crypto.randomUUID()}.${validated.ext}`;
     const admin = createSupabaseAdminClient();
     const { error: uploadError } = await admin.storage
       .from(cfg.bucket)

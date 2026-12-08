@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getRecurringQuestionPatterns } from "@/lib/admin/ai-chat-archive";
+import { calculateOutflowsAndNet } from "@/lib/admin/expenses";
 import {
   getCrOwnFeeStates,
   CR_OWN_FEE_TAG,
@@ -456,6 +457,22 @@ async function buildAdminContext(
     deps
   );
 
+  let expenseRows: Array<{
+    category: Database["public"]["Tables"]["party_expenses"]["Row"]["category"];
+    custom_category_label: string | null;
+    amount: number;
+    pay_source: "cash" | "online";
+    status: "planned" | "paid" | "reimbursed";
+  }> = [];
+  try {
+    const expRes = await supabase
+      .from("party_expenses")
+      .select("category, custom_category_label, amount, pay_source, status");
+    expenseRows = expRes.data ?? [];
+  } catch {
+    expenseRows = [];
+  }
+
   const nonRejected = regList.filter((r) => r.status !== "rejected");
   const approvedRegistrations = regList.filter((r) => r.status === "approved").length;
   const pendingRegistrations = regList.filter((r) => r.status === "pending").length;
@@ -616,6 +633,27 @@ async function buildAdminContext(
     );
   }
 
+  const crOnlineSettled = transferList
+    .filter((t) => t.status === "approved" && t.transfer_method !== "cash")
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+  const crCashHandoversOnly = transferList
+    .filter((t) => t.status === "approved" && t.transfer_method === "cash")
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+  const totalCrSettledAll = Math.max(
+    handoverList.reduce((sum, h) => sum + Number(h.amount || 0), 0),
+    crCashHandoversOnly + crOnlineSettled,
+    cashApprovedTotalPkr
+  );
+  const physicalCashHandedOverPkr = Math.max(0, totalCrSettledAll - crOnlineSettled);
+  const financeOutflows = calculateOutflowsAndNet({
+    onlineCollectedTotal: onlineCollectedPkr + crOnlineSettled,
+    physicalCashHandedOver: physicalCashHandedOverPkr,
+    crCashCollectedTotal: cashCollectedPkr,
+    totalCrSettled: totalCrSettledAll,
+    cashOutstanding: cashOutstandingPkr,
+    expenses: expenseRows,
+  });
+
   return {
     scope: "admin",
     generatedAtIso: nowIso,
@@ -650,6 +688,20 @@ async function buildAdminContext(
     crPendingDuesRanking,
     longestWaitingSettlements,
     recentSubmissions,
+    expensesSummary: {
+      totalPaidExpensesPkr: financeOutflows.totalPaidExpenses,
+      cashPaidExpensesPkr: financeOutflows.cashPaidExpenses,
+      onlinePaidExpensesPkr: financeOutflows.onlinePaidExpenses,
+      plannedExpensesPkr: financeOutflows.plannedExpenses,
+      netCashInHandPkr: financeOutflows.netCashInHand,
+      netOnlineBalancePkr: financeOutflows.netOnlineBalance,
+      netSurplusDeficitPkr: financeOutflows.netSurplusDeficit,
+      topCategories: financeOutflows.topCategories.slice(0, 6).map((c) => ({
+        label: c.label,
+        paidPkr: c.paidAmount,
+        plannedPkr: c.plannedAmount,
+      })),
+    },
     bottlenecks,
   };
 }

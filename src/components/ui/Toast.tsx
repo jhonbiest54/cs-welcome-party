@@ -44,12 +44,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed bottom-20 sm:bottom-5 right-4 left-4 sm:left-auto sm:w-96 z-50 flex flex-col gap-2"
+        className="pointer-events-none fixed bottom-4 sm:bottom-5 right-4 left-4 sm:left-auto sm:w-96 z-50 flex flex-col gap-2"
       >
         {items.map((item) => (
           <div
             key={item.id}
-            className={`pointer-events-auto flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm shadow-xl backdrop-blur-xl ${
+            style={{ willChange: "transform, opacity" }}
+            className={`pointer-events-auto animate-[gpu-fade-slide-up_160ms_cubic-bezier(0.22,1,0.36,1)] flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm shadow-xl backdrop-blur-xl ${
               item.kind === "success"
                 ? "border-emerald-300 bg-white text-emerald-950"
                 : item.kind === "error"

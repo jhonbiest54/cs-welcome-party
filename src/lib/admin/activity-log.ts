@@ -29,6 +29,7 @@ function classifyCategory(
     action.includes("TRANSFER") ||
     action.includes("OWN_FEE") ||
     action.includes("PAYMENT") ||
+    action.includes("EXPENSE") ||
     action.includes("CASH")
   ) {
     return "finance";
@@ -111,6 +112,12 @@ function summarizeAction(action: string, meta: Record<string, unknown>): string 
       return `Handed over ${meta.handedOverCount ?? 0} passes to ${meta.crName ?? "CR/GR"}`;
     case "CR_PASSES_HANDOVER_UNDONE":
       return `Unmarked passes handover for ${meta.crName ?? "CR/GR"}`;
+    case "CREATE_EXPENSE":
+      return `Recorded expense "${meta.title ?? "Expense"}" (${meta.amount ?? 0} PKR)`;
+    case "UPDATE_EXPENSE":
+      return `Updated expense "${meta.title ?? "Expense"}" (${meta.amount ?? 0} PKR)`;
+    case "DELETE_EXPENSE":
+      return `Deleted expense "${meta.title ?? "Expense"}" (${meta.amount ?? 0} PKR)`;
     default:
       return action.replace(/_/g, " ");
   }
