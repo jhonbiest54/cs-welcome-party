@@ -17,6 +17,7 @@ import {
   Save,
   Sparkles,
   Trash2,
+  User,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -40,6 +41,13 @@ export function PassDesignerCard({
   const { pushToast } = useToast();
 
   const [design, setDesign] = useState<PassDesignConfig>(initialDesign);
+  const [sampleStudent, setSampleStudent] = useState({
+    fullName: "Zaid Ali Khan",
+    regId: "CS-2026-0001",
+    program: "BSCS",
+    semester: 7,
+    section: "A",
+  });
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -49,13 +57,19 @@ export function PassDesignerCard({
 
   const bgInputRef = useRef<HTMLInputElement | null>(null);
 
-  async function generatePreview(nextDesign: PassDesignConfig = design) {
+  async function generatePreview(
+    nextDesign: PassDesignConfig = design,
+    nextStudent = sampleStudent
+  ) {
     setLoadingPreview(true);
     try {
       const res = await fetch("/api/admin/pass-design", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(nextDesign),
+        body: JSON.stringify({
+          ...nextDesign,
+          sampleStudent: nextStudent,
+        }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -109,9 +123,13 @@ export function PassDesignerCard({
 
   function handleDownloadPreviewPng() {
     if (!previewUrl) return;
+    const safeName =
+      sampleStudent.fullName.trim().replace(/[^a-zA-Z0-9_-]+/g, "_") || "Student";
+    const safeReg =
+      sampleStudent.regId.trim().replace(/[^a-zA-Z0-9_-]+/g, "_") || "PASS";
     const link = document.createElement("a");
     link.href = previewUrl;
-    link.download = `AWKUM-CS-Pass-${design.themePreset}-HD.png`;
+    link.download = `${safeName}-${safeReg}-${design.themePreset}-HD.png`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -387,6 +405,80 @@ export function PassDesignerCard({
               }
               placeholder="OFFICIAL CS DEPT PASS · NON-TRANSFERABLE"
             />
+          </div>
+
+          {/* Sample Student Details for Live Testing */}
+          <div className="rounded-xl border border-[#ede4d8] bg-[#faf7f2] p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold uppercase tracking-wide text-slate-700 flex items-center gap-1.5">
+                <User className="h-3.5 w-3.5 text-[#FF6B00]" />
+                Test Preview Student Details
+              </p>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={loadingPreview}
+                onClick={() => generatePreview(design, sampleStudent)}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                Apply Name
+              </Button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <Input
+                label="Student Full Name"
+                value={sampleStudent.fullName}
+                maxLength={60}
+                onChange={(e) =>
+                  setSampleStudent((s) => ({ ...s, fullName: e.target.value }))
+                }
+                placeholder="e.g. Muhammad Abdullah Khan"
+              />
+              <Input
+                label="Registration ID"
+                value={sampleStudent.regId}
+                maxLength={30}
+                onChange={(e) =>
+                  setSampleStudent((s) => ({ ...s, regId: e.target.value }))
+                }
+                placeholder="CS-2026-0001"
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2.5">
+              <Input
+                label="Program"
+                value={sampleStudent.program}
+                maxLength={24}
+                onChange={(e) =>
+                  setSampleStudent((s) => ({ ...s, program: e.target.value }))
+                }
+                placeholder="BSCS"
+              />
+              <Input
+                label="Semester"
+                type="number"
+                min={1}
+                max={12}
+                value={String(sampleStudent.semester)}
+                onChange={(e) =>
+                  setSampleStudent((s) => ({
+                    ...s,
+                    semester: Math.min(12, Math.max(1, Number(e.target.value) || 1)),
+                  }))
+                }
+                placeholder="7"
+              />
+              <Input
+                label="Section"
+                value={sampleStudent.section}
+                maxLength={8}
+                onChange={(e) =>
+                  setSampleStudent((s) => ({ ...s, section: e.target.value }))
+                }
+                placeholder="A"
+              />
+            </div>
           </div>
 
           {/* Crest Toggle */}

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { requireAdminApi } from "@/lib/admin/auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { passDesignConfigSchema } from "@/lib/pass/design";
@@ -74,6 +75,14 @@ export async function POST(request: NextRequest) {
   });
 }
 
+const previewSampleStudentSchema = z.object({
+  fullName: z.string().trim().min(1).max(60).optional(),
+  regId: z.string().trim().min(1).max(30).optional(),
+  program: z.string().trim().min(1).max(24).optional(),
+  semester: z.coerce.number().int().min(1).max(12).optional(),
+  section: z.string().trim().min(1).max(8).optional(),
+});
+
 export async function PUT(request: NextRequest) {
   const auth = await requireAdminApi({ superAdminOnly: true });
   if (!auth.ok) return auth.response;
@@ -86,6 +95,18 @@ export async function PUT(request: NextRequest) {
       { status: 400 }
     );
   }
+
+  const parsedSample = previewSampleStudentSchema.safeParse(
+    body && typeof body === "object" && "sampleStudent" in body
+      ? (body as { sampleStudent?: unknown }).sampleStudent
+      : undefined
+  );
+  const sample = parsedSample.success ? parsedSample.data : {};
+  const sampleRegId = sample.regId || "CS-2026-0001";
+  const sampleFullName = sample.fullName || "Zaid Ali Khan";
+  const sampleProgram = sample.program || "BSCS";
+  const sampleSemester = sample.semester ?? 7;
+  const sampleSection = sample.section || "A";
 
   const admin = createSupabaseAdminClient();
   const [{ data: settings }, assets] = await Promise.all([
@@ -115,18 +136,18 @@ export async function PUT(request: NextRequest) {
     "9a7f3e2c81b04d5e6f1234567890abcdef1234567890abcdef1234567890abcd";
   const cardVersion = (settings?.card_version ?? 1) + 1;
   const visualSeal = generatePassVisualSeal(
-    "CS-2026-0001",
+    sampleRegId,
     sampleHash,
     cardVersion,
     new Date().toISOString()
   );
 
   const pngBuffer = await renderPassCardPng({
-    regId: "CS-2026-0001",
-    fullName: "Zaid Ali Khan",
-    program: "BSCS",
-    semester: 7,
-    section: "A",
+    regId: sampleRegId,
+    fullName: sampleFullName,
+    program: sampleProgram,
+    semester: sampleSemester,
+    section: sampleSection,
     departmentName:
       settings?.department_name ?? "Department of Computer Science",
     eventTitle:
