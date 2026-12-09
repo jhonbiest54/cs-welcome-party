@@ -861,7 +861,9 @@ export function CashHandoverClient({
                     </p>
                     {t.isOwnFee && (
                       <span className="rounded-md border border-purple-200 bg-purple-50 px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase text-purple-800">
-                        CR OWN FEE
+                        {rows.find((row) => row.userId === t.crStaffId)?.role === "gr"
+                          ? "GR OWN FEE"
+                          : "CR OWN FEE"}
                       </span>
                     )}
                     <span
@@ -996,17 +998,17 @@ export function CashHandoverClient({
                 key={h.id}
                 className="py-2.5 flex flex-wrap items-center justify-between gap-2"
               >
-                <div>
+                <div className="min-w-0 flex-1">
                   <p className="font-semibold text-slate-900">{h.crName}</p>
                   {(() => {
                     const parsed = parseTransferNotes(h.notes);
                     return (
                       <>
                         {parsed.cleanNote && (
-                          <p className="text-xs text-slate-500">{parsed.cleanNote}</p>
+                          <p className="text-xs text-slate-500 break-words">{parsed.cleanNote}</p>
                         )}
                         {parsed.studentCodes.length > 0 && (
-                          <p className="font-mono-code text-[11px] text-slate-500">
+                          <p className="font-mono-code text-[11px] text-slate-500 break-words">
                             Students: {parsed.studentCodes.join(", ")}
                           </p>
                         )}
@@ -1241,30 +1243,30 @@ export function CashHandoverClient({
               </div>
             )}
 
-            <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3 text-xs space-y-2">
+            <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3 text-xs space-y-2 overflow-hidden">
               <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)] gap-2">
-                <div className="min-w-0">
-                  <p className="text-[11px] sm:text-xs font-medium text-slate-500 whitespace-nowrap">
+                <div className="min-w-0 overflow-hidden">
+                  <p className="text-[11px] sm:text-xs font-medium text-slate-500 whitespace-nowrap truncate">
                     Collected
                   </p>
-                  <p className="mt-0.5 font-mono-code text-sm sm:text-base font-extrabold text-slate-900 whitespace-nowrap tabular-nums">
+                  <p className="mt-0.5 font-mono-code text-sm sm:text-base font-extrabold text-slate-900 whitespace-nowrap truncate tabular-nums">
                     {r.collected.toLocaleString()}
                   </p>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] sm:text-xs font-medium text-slate-500 whitespace-nowrap">
+                <div className="min-w-0 overflow-hidden">
+                  <p className="text-[11px] sm:text-xs font-medium text-slate-500 whitespace-nowrap truncate">
                     Settled
                   </p>
-                  <p className="mt-0.5 font-mono-code text-sm sm:text-base font-extrabold text-emerald-700 whitespace-nowrap tabular-nums">
+                  <p className="mt-0.5 font-mono-code text-sm sm:text-base font-extrabold text-emerald-700 whitespace-nowrap truncate tabular-nums">
                     {r.handedOver.toLocaleString()}
                   </p>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] sm:text-xs font-medium text-slate-500 whitespace-nowrap">
+                <div className="min-w-0 overflow-hidden">
+                  <p className="text-[11px] sm:text-xs font-medium text-slate-500 whitespace-nowrap truncate">
                     Balance Due
                   </p>
                   <p
-                    className={`mt-0.5 font-mono-code text-sm sm:text-base font-extrabold whitespace-nowrap tabular-nums ${
+                    className={`mt-0.5 font-mono-code text-sm sm:text-base font-extrabold whitespace-nowrap truncate tabular-nums ${
                       r.outstanding > 0 ? "text-rose-700" : "text-slate-700"
                     }`}
                   >
@@ -1809,7 +1811,9 @@ export function CashHandoverClient({
                 </p>
                 {reviewTransfer?.isOwnFee && (
                   <span className="rounded-md border border-purple-200 bg-purple-50 px-2 py-0.5 font-mono-code text-[10px] font-bold uppercase text-purple-800">
-                    CR OWN FEE PAYMENT
+                    {rows.find((row) => row.userId === reviewTransfer.crStaffId)?.role === "gr"
+                      ? "GR OWN FEE PAYMENT"
+                      : "CR OWN FEE PAYMENT"}
                   </span>
                 )}
               </div>

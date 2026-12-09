@@ -62,14 +62,24 @@ function summarizeAction(action: string, meta: Record<string, unknown>): string 
       return `Changed staff active status to ${String(meta.active ?? "")}`;
     case "STAFF_ACCOUNT_DELETED":
       return `Deleted ${String(meta.role ?? "").toUpperCase()} account: ${meta.fullName ?? ""} (${meta.email ?? ""})`;
-    case "CR_OWN_FEE_PREPARED":
-      return `CR prepared own fee settlement (${meta.regId ?? ""} · ${meta.amount ?? 2000} PKR)`;
+    case "CR_OWN_FEE_PREPARED": {
+      const tag = meta.crRole === "gr" ? "GR" : "CR";
+      return `${tag} prepared own fee settlement (${meta.regId ?? ""} · ${meta.amount ?? 2000} PKR)`;
+    }
     case "CR_OWN_FEE_REMIND_LATER":
-      return "CR snoozed own fee reminder for 18 hours";
-    case "CR_OWN_FEE_VERIFIED":
-      return `Verified CR Own Fee (${meta.amount ?? 2000} PKR)`;
-    case "CR_TRANSFER_SUBMITTED":
-      return `${meta.crName ?? "CR"} submitted ${meta.isOwnFee ? "CR Own Fee" : "Settlement"} (${meta.amount ?? 0} PKR via ${String(meta.method ?? "cash").toUpperCase()})`;
+      return "CR/GR snoozed own fee reminder for 18 hours";
+    case "CR_OWN_FEE_VERIFIED": {
+      const tag = meta.crRole === "gr" ? "GR" : "CR";
+      return `Verified ${tag} Own Fee (${meta.amount ?? 2000} PKR)`;
+    }
+    case "CR_OWN_FEE_REVERSED": {
+      const tag = meta.crRole === "gr" ? "GR" : "CR";
+      return `Reversed ${tag} Own Fee (${meta.regId ?? ""} · ${meta.amount ?? 2000} PKR rejected)`;
+    }
+    case "CR_TRANSFER_SUBMITTED": {
+      const tag = meta.crRole === "gr" ? "GR" : "CR";
+      return `${meta.crName ?? tag} submitted ${meta.isOwnFee ? `${tag} Own Fee` : "Settlement"} (${meta.amount ?? 0} PKR via ${String(meta.method ?? "cash").toUpperCase()})`;
+    }
     case "CR_TRANSFER_APPROVED":
       return `Approved settlement (${meta.amount ?? 0} PKR · ${meta.approvedStudentsCount ?? 0} passes)`;
     case "CR_TRANSFER_REJECTED":

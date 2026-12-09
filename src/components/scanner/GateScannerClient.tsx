@@ -808,9 +808,9 @@ export function GateScannerClient({
             </div>
             <button
               type="button"
-              onClick={() => {
-                refreshManifest();
-                syncOfflineQueue();
+              onClick={async () => {
+                await syncOfflineQueue();
+                await refreshManifest();
               }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:border-orange-400 px-2.5 py-1 text-[11px] font-bold text-white shrink-0 cursor-pointer"
             >

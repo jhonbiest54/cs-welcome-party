@@ -493,7 +493,10 @@ function CashDeskInner({
       } | null;
 
       if (!res.ok || !json?.ok || !json.entry) {
-        pushToast(json?.error ?? "Unable to prepare your CR own fee entry.", "error");
+        pushToast(
+        json?.error ?? `Unable to prepare your ${role.toUpperCase()} own fee entry.`,
+        "error"
+      );
         return;
       }
 
@@ -1181,7 +1184,7 @@ function CashDeskInner({
     : null;
 
   return (
-    <div className="min-h-[100dvh] bg-[#faf8f5] bg-pass-grid text-slate-900 pb-28 sm:pb-24">
+    <div className="min-h-[100dvh] overflow-x-clip bg-[#faf8f5] bg-pass-grid text-slate-900 pb-28 sm:pb-24">
       <header className="sticky top-0 z-30 border-b border-[#e8e0d4] bg-[#faf8f5]/98">
         <div className="mx-auto max-w-2xl px-4 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1649,16 +1652,21 @@ function CashDeskInner({
                     {paginatedEntries.map((entry) => {
                       const isApproved = entry.status === "approved";
                       const isRejected = entry.status === "rejected";
+                      const isResubmit = entry.status === "resubmit";
                       const badgeClasses = isApproved
                         ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                         : isRejected
                           ? "border-rose-200 bg-rose-50 text-rose-700"
-                          : "border-amber-200 bg-amber-50 text-amber-800";
+                          : isResubmit
+                            ? "border-orange-300 bg-orange-50 text-orange-800"
+                            : "border-amber-200 bg-amber-50 text-amber-800";
                       const statusLabel = isApproved
                         ? "Approved"
                         : isRejected
                           ? "Rejected"
-                          : "Pending";
+                          : isResubmit
+                            ? "Resubmit"
+                            : "Pending";
                       return (
                         <div
                           key={entry.id}
@@ -1774,7 +1782,7 @@ function CashDeskInner({
                             : "Select All"}
                         </button>
                       </div>
-                      <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+                      <div className="max-h-56 overflow-y-auto overscroll-contain space-y-1.5 pr-1">
                         {selectablePendingEntries.map((student) => {
                           const checked = selectedStudentIds.includes(student.id);
                           return (
@@ -1800,7 +1808,7 @@ function CashDeskInner({
                                     </p>
                                     {ownRegId === student.id && (
                                       <span className="rounded-md border border-purple-200 bg-purple-50 px-1.5 py-0.5 font-mono-code text-[9px] font-bold uppercase text-purple-800">
-                                        CR OWN FEE
+                                        {role === "gr" ? "GR OWN FEE" : "CR OWN FEE"}
                                       </span>
                                     )}
                                   </div>
@@ -2632,7 +2640,7 @@ function CashDeskInner({
         staffUserId={staffUserId}
         staffName={staffName}
         role={role}
-        pausedByHigherModal={Boolean(activeAnnouncementId)}
+        pausedByHigherModal={Boolean(activeAnnouncementId) || showOwnFeeModal}
       />
 
       <AiCopilotDrawer

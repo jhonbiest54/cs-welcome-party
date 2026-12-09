@@ -31,20 +31,40 @@ export async function POST(request: NextRequest) {
   const admin = createSupabaseAdminClient();
 
   if (!targetHash && parsed.data.regId) {
+    if (auth.strictQrOnly) {
+      return NextResponse.json(
+        { error: "Strict QR-only mode is enabled. Scan the pass QR code directly." },
+        { status: 403 }
+      );
+    }
+
     const rawQuery = parsed.data.regId.trim();
     const digitsOnly = rawQuery.replace(/\D/g, "");
     let regIdLookup: string | null = null;
 
     if (digitsOnly.length === 13) {
       const formattedCnic = `${digitsOnly.slice(0, 5)}-${digitsOnly.slice(5, 12)}-${digitsOnly.slice(12)}`;
-      const { data: regByCnic } = await admin
+      const { data: approvedByCnic } = await admin
         .from("registrations")
         .select("id")
         .or(`cnic.eq.${formattedCnic},cnic.eq.${digitsOnly}`)
-        .neq("status", "rejected")
+        .eq("status", "approved")
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
+
+      const regByCnic = approvedByCnic
+        ? approvedByCnic
+        : (
+            await admin
+              .from("registrations")
+              .select("id")
+              .or(`cnic.eq.${formattedCnic},cnic.eq.${digitsOnly}`)
+              .neq("status", "rejected")
+              .order("created_at", { ascending: false })
+              .limit(1)
+              .maybeSingle()
+          ).data;
 
       if (!regByCnic) {
         return NextResponse.json({

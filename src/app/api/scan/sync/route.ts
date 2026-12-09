@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
 
   for (const item of parsed.data.scans) {
     const { data: verdictRaw, error } = await admin.rpc("verify_pass", {
-      p_hash: item.passHash,
+      p_hash: item.passHash.trim().toLowerCase(),
       p_mode: item.mode,
       p_staff: auth.userId,
       p_client_scan_id: item.clientScanId,

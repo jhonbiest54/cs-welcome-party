@@ -133,6 +133,7 @@ html {
 
 body {
   min-height: 100%;
+  overflow-x: clip;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;

@@ -93,7 +93,7 @@ export function Modal({
       className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-sm p-0 sm:p-4 overscroll-contain"
     >
       <div
-        className="absolute inset-0"
+        className="absolute inset-0 touch-none"
         aria-hidden="true"
         onClick={() => onCloseRef.current()}
       />
@@ -102,12 +102,12 @@ export function Modal({
           size === "xl" ? "sm:max-w-4xl" : "sm:max-w-lg"
         } ${
           fullScreenMobile
-            ? "h-[100dvh] sm:h-auto sm:max-h-[90dvh] rounded-none sm:rounded-3xl"
+            ? "h-[100dvh] sm:h-auto sm:max-h-[90dvh] rounded-none sm:rounded-3xl pt-[calc(1rem+env(safe-area-inset-top))] sm:pt-6"
             : "max-h-[92dvh] rounded-t-3xl sm:rounded-3xl"
-        } border border-[#e7dfd4] bg-white p-5 sm:p-6 shadow-2xl overflow-y-auto overflow-x-hidden no-scrollbar overscroll-contain pb-[calc(1.25rem+env(safe-area-inset-bottom))]`}
+        } border border-[#e7dfd4] bg-white px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-4 sm:p-6 shadow-2xl overflow-y-auto overflow-x-hidden no-scrollbar overscroll-contain`}
         style={{ willChange: "transform, opacity" }}
       >
-        <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#efe9e0]">
+        <div className="sticky top-0 z-10 -mx-5 sm:-mx-6 px-5 sm:px-6 pb-4 pt-1 bg-white flex items-center justify-between gap-4 border-b border-[#efe9e0]">
           <h2 className="text-lg font-bold text-slate-900">{title}</h2>
           <button
             type="button"

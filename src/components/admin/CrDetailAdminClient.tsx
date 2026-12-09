@@ -104,7 +104,7 @@ export function CrDetailAdminClient({
       const res = await fetch("/api/admin/approve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ registrationId: row.id }),
+        body: JSON.stringify({ id: row.id }),
       });
       const json = (await res.json().catch(() => null)) as {
         ok?: boolean;
@@ -138,7 +138,7 @@ export function CrDetailAdminClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          registrationId: rejectRow.id,
+          id: rejectRow.id,
           action: "reject",
           reason: rejectReason.trim(),
         }),

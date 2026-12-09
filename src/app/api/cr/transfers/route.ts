@@ -151,7 +151,9 @@ export async function POST(request: NextRequest) {
       .eq("collected_by_staff_id", session.userId)
       .in("id", uniqueIds);
 
-    const validPending = (selectedRegs ?? []).filter((r) => r.status === "pending");
+    const validPending = (selectedRegs ?? []).filter(
+      (r) => r.status === "pending" || r.status === "resubmit"
+    );
     if (validPending.length !== uniqueIds.length) {
       return NextResponse.json(
         { error: "One or more selected students are no longer pending." },
@@ -177,8 +179,11 @@ export async function POST(request: NextRequest) {
     finalNotes = finalNotes ? `${finalNotes} ${tag}` : tag;
   }
 
+  const roleTag = session.profile.role === "gr" ? "GR" : "CR";
   if (includesOwnFee && !finalNotes.includes("[CR_OWN_FEE]")) {
-    finalNotes = finalNotes ? `[CR_OWN_FEE] ${finalNotes}` : "[CR_OWN_FEE] CR Own Fee Settlement";
+    finalNotes = finalNotes
+      ? `[CR_OWN_FEE] ${finalNotes}`
+      : `[CR_OWN_FEE] ${roleTag} Own Fee Settlement`;
   }
 
   const cleanIssueFlag =
@@ -241,6 +246,7 @@ export async function POST(request: NextRequest) {
       target_id: inserted.id,
       meta: {
         crName: session.profile.full_name,
+        crRole: session.profile.role,
         amount: inserted.amount,
         method: inserted.transfer_method,
         isOwnFee: includesOwnFee,

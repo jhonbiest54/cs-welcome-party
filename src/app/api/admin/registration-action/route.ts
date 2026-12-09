@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
+import { revalidateAdminAndCrPaths } from "@/lib/admin/sync-cr-handover";
 import { issueOrRegeneratePassForRegistration } from "@/lib/pass/renderer";
 import { normalizePakPhone } from "@/lib/validation/upload";
 import { normalizeStudentName } from "@/lib/validation/registration";
@@ -68,6 +69,20 @@ export async function POST(request: NextRequest) {
 
   if (data.action === "reject" || data.action === "resubmit") {
     const nextStatus = data.action === "reject" ? "rejected" : "resubmit";
+
+    const { data: existingReg } = await admin
+      .from("registrations")
+      .select("id, reg_id, full_name, status, amount, pay_method, collected_by_staff_id")
+      .eq("id", data.id)
+      .maybeSingle();
+
+    if (!existingReg) {
+      return NextResponse.json(
+        { error: "Registration not found." },
+        { status: 404 }
+      );
+    }
+
     const { error } = await admin
       .from("registrations")
       .update({
@@ -85,21 +100,147 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (nextStatus === "rejected") {
+    if (nextStatus === "rejected" || existingReg.status === "approved") {
       await admin
         .from("passes")
         .update({ revoked: true })
         .eq("registration_id", data.id);
     }
 
+    let reversedPaymentAmount = 0;
+    if (
+      existingReg.status === "approved" &&
+      (nextStatus === "rejected" || nextStatus === "resubmit") &&
+      existingReg.collected_by_staff_id &&
+      existingReg.amount > 0
+    ) {
+      const crId = existingReg.collected_by_staff_id;
+      const [{ data: approvedTransfers }, { data: handovers }, { data: crProf }] =
+        await Promise.all([
+          admin
+            .from("cr_transfers")
+            .select("id, amount, notes, admin_notes")
+            .eq("cr_staff_id", crId)
+            .eq("status", "approved")
+            .order("reviewed_at", { ascending: false })
+            .order("created_at", { ascending: false }),
+          admin
+            .from("cash_handovers")
+            .select("id, amount, notes")
+            .eq("cr_gr_staff_id", crId)
+            .order("handed_over_at", { ascending: false }),
+          admin
+            .from("staff_profiles")
+            .select("own_registration_id, role")
+            .eq("user_id", crId)
+            .maybeSingle(),
+        ]);
+
+      // Prioritize transfers that explicitly tagged this registration's reg_id
+      const orderedTransfers = [...(approvedTransfers ?? [])].sort((a, b) => {
+        const aMatch = a.notes?.includes(existingReg.reg_id) ? 1 : 0;
+        const bMatch = b.notes?.includes(existingReg.reg_id) ? 1 : 0;
+        return bMatch - aMatch;
+      });
+
+      let remTransfer = existingReg.amount;
+      for (const tr of orderedTransfers) {
+        if (remTransfer <= 0) break;
+        const trAmount = Number(tr.amount || 0);
+        if (trAmount <= 0) continue;
+
+        if (trAmount > remTransfer) {
+          const noteSuffix = `[Adjusted -${remTransfer} PKR: ${existingReg.reg_id} rejected]`;
+          const nextAdminNote = tr.admin_notes
+            ? `${tr.admin_notes} · ${noteSuffix}`
+            : noteSuffix;
+          await admin
+            .from("cr_transfers")
+            .update({
+              amount: trAmount - remTransfer,
+              admin_notes: nextAdminNote,
+            })
+            .eq("id", tr.id);
+          reversedPaymentAmount += remTransfer;
+          remTransfer = 0;
+        } else {
+          const noteSuffix = `[Reversed: ${existingReg.reg_id} rejected]`;
+          const nextAdminNote = tr.admin_notes
+            ? `${tr.admin_notes} · ${noteSuffix}`
+            : noteSuffix;
+          await admin
+            .from("cr_transfers")
+            .update({
+              status: "rejected",
+              admin_notes: nextAdminNote,
+            })
+            .eq("id", tr.id);
+          reversedPaymentAmount += trAmount;
+          remTransfer -= trAmount;
+        }
+      }
+
+      let remHandover = existingReg.amount;
+      for (const h of handovers ?? []) {
+        if (remHandover <= 0) break;
+        const hAmount = Number(h.amount || 0);
+        if (hAmount <= 0) continue;
+
+        if (hAmount > remHandover) {
+          const noteSuffix = `[Adjusted -${remHandover} PKR: ${existingReg.reg_id} rejected]`;
+          const nextNote = h.notes ? `${h.notes} · ${noteSuffix}` : noteSuffix;
+          await admin
+            .from("cash_handovers")
+            .update({
+              amount: hAmount - remHandover,
+              notes: nextNote,
+            })
+            .eq("id", h.id);
+          remHandover = 0;
+        } else {
+          await admin.from("cash_handovers").delete().eq("id", h.id);
+          remHandover -= hAmount;
+        }
+      }
+
+      if (crProf?.own_registration_id === existingReg.id) {
+        await writeAuditLog({
+          staffId: auth.userId,
+          action: "CR_OWN_FEE_REVERSED",
+          targetId: crId,
+          meta: {
+            registrationId: existingReg.id,
+            regId: existingReg.reg_id,
+            amount: existingReg.amount,
+            crRole: crProf.role,
+          },
+        });
+      }
+    }
+
     await writeAuditLog({
       staffId: auth.userId,
       action: nextStatus === "rejected" ? "REJECT_REGISTRATION" : "REQUEST_RESUBMIT",
       targetId: data.id,
-      meta: { reason: data.reason },
+      meta: {
+        reason: data.reason,
+        previousStatus: existingReg.status,
+        regId: existingReg.reg_id,
+        ...(reversedPaymentAmount > 0 ? { reversedPaymentAmount } : {}),
+      },
     });
 
-    return NextResponse.json({ ok: true, status: nextStatus });
+    revalidateAdminAndCrPaths(existingReg.collected_by_staff_id);
+    revalidatePath(`/admin/registrations/${data.id}`);
+    revalidatePath("/admin/expenses");
+    revalidatePath("/admin/activity");
+    revalidatePath("/status");
+
+    return NextResponse.json({
+      ok: true,
+      status: nextStatus,
+      reversedPaymentAmount,
+    });
   }
 
   if (data.action === "override_fee") {
@@ -112,7 +253,7 @@ export async function POST(request: NextRequest) {
 
     const { data: current } = await admin
       .from("registrations")
-      .select("amount")
+      .select("amount, collected_by_staff_id")
       .eq("id", data.id)
       .single();
 
@@ -145,6 +286,11 @@ export async function POST(request: NextRequest) {
         reason: data.reason,
       },
     });
+
+    revalidateAdminAndCrPaths(current.collected_by_staff_id);
+    revalidatePath(`/admin/registrations/${data.id}`);
+    revalidatePath("/admin/expenses");
+    revalidatePath("/admin/activity");
 
     return NextResponse.json({ ok: true, amount: data.newAmount });
   }

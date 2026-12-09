@@ -9,6 +9,8 @@ import {
   setBrowserNotificationPref,
 } from "@/lib/client/browser-notify";
 import { Button, Card, Input, Select, useToast } from "@/components/ui";
+import { PassDesignerCard } from "@/components/admin/PassDesignerCard";
+import { DEFAULT_PASS_DESIGN, type PassDesignConfig } from "@/lib/pass/design";
 import type { Database } from "@/types/database";
 
 type EventSettingsRow = Database["public"]["Tables"]["event_settings"]["Row"];
@@ -18,12 +20,16 @@ export function SettingsManagerClient({
   settings,
   accounts,
   initialCrApplicationsOpen = false,
+  initialPassDesign = DEFAULT_PASS_DESIGN,
+  initialStalePassesCount = 0,
   currentUserId = "",
   isSuperAdmin,
 }: {
   settings: EventSettingsRow;
   accounts: PaymentAccountRow[];
   initialCrApplicationsOpen?: boolean;
+  initialPassDesign?: PassDesignConfig;
+  initialStalePassesCount?: number;
   currentUserId?: string;
   isSuperAdmin: boolean;
 }) {
@@ -488,6 +494,13 @@ export function SettingsManagerClient({
           </p>
         )}
       </Card>
+
+      {isSuperAdmin && (
+        <PassDesignerCard
+          initialDesign={initialPassDesign}
+          initialStaleCount={initialStalePassesCount}
+        />
+      )}
     </div>
   );
 }

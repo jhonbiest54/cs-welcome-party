@@ -78,9 +78,16 @@ export async function POST(request: NextRequest) {
   let ownFeeVerifiedNow = false;
   const isOwnFeeTransfer = Boolean(existing.notes?.includes("[CR_OWN_FEE]"));
 
+  const { data: transferOwnerProf } = await admin
+    .from("staff_profiles")
+    .select("own_registration_id, role")
+    .eq("user_id", existing.cr_staff_id)
+    .maybeSingle();
+  const ownerRoleTag = transferOwnerProf?.role === "gr" ? "GR" : "CR";
+
   if (decision === "approve") {
     const handoverNote = [
-      `CR Transfer (${existing.transfer_method.toUpperCase()})`,
+      `${ownerRoleTag} Transfer (${existing.transfer_method.toUpperCase()})`,
       existing.trx_id ? `TRX: ${existing.trx_id}` : null,
       adminNotes || existing.notes || null,
     ]
@@ -96,13 +103,8 @@ export async function POST(request: NextRequest) {
     });
 
     // Calculate cumulative settled credit for this CR (total handed over - already approved students)
-    const [{ data: crProf }, { data: allHandovers }, { data: approvedRegs }, { data: pendingRegs }] =
+    const [{ data: allHandovers }, { data: approvedRegs }, { data: pendingRegs }] =
       await Promise.all([
-        admin
-          .from("staff_profiles")
-          .select("own_registration_id")
-          .eq("user_id", existing.cr_staff_id)
-          .maybeSingle(),
         admin
           .from("cash_handovers")
           .select("amount")
@@ -116,9 +118,10 @@ export async function POST(request: NextRequest) {
           .from("registrations")
           .select("id, reg_id, amount")
           .eq("collected_by_staff_id", existing.cr_staff_id)
-          .eq("status", "pending")
+          .in("status", ["pending", "resubmit"])
           .order("created_at", { ascending: true }),
       ]);
+    const crProf = transferOwnerProf;
 
     const totalHandedOver = (allHandovers ?? []).reduce(
       (sum, h) => sum + (h.amount || 0),
@@ -188,7 +191,12 @@ export async function POST(request: NextRequest) {
         staffId: auth.userId,
         action: "CR_OWN_FEE_VERIFIED",
         targetId: existing.cr_staff_id,
-        meta: { transferId, amount: existing.amount, ownRegistrationId: crOwnRegId },
+        meta: {
+          transferId,
+          amount: existing.amount,
+          ownRegistrationId: crOwnRegId,
+          crRole: transferOwnerProf?.role ?? "cr",
+        },
       });
     }
   }
@@ -200,6 +208,7 @@ export async function POST(request: NextRequest) {
     targetId: transferId,
     meta: {
       crStaffId: existing.cr_staff_id,
+      crRole: transferOwnerProf?.role ?? "cr",
       amount: existing.amount,
       method: existing.transfer_method,
       isOwnFee: isOwnFeeTransfer,

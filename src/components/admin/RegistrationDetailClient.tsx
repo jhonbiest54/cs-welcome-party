@@ -392,9 +392,9 @@ export function RegistrationDetailClient({
               <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
                 Official Entry Pass Card
               </p>
-              {cardUrl && (
+              {reg.status === "approved" && (
                 <a
-                  href={cardUrl}
+                  href={`/api/admin/passes/zip?registrationId=${reg.id}`}
                   download={`${reg.full_name.replace(/[^a-zA-Z0-9_-]+/g, "_")}-${reg.reg_id}.png`}
                   className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-orange-600 hover:bg-orange-500 px-3.5 text-xs font-bold text-white transition-all active:scale-[0.97]"
                 >

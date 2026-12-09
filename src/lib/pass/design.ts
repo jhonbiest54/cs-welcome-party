@@ -1,0 +1,217 @@
+import { z } from "zod";
+
+export const PASS_DESIGN_ACTION = "PASS_DESIGN_CONFIG";
+
+export const passThemePresetSchema = z.enum([
+  "vip_gold",
+  "royal_orange",
+  "emerald_vip",
+  "ivory_gold",
+  "sapphire_platinum",
+  "crimson_velvet",
+]);
+
+export type PassThemePreset = z.infer<typeof passThemePresetSchema>;
+
+const hexColorSchema = z
+  .string()
+  .trim()
+  .regex(/^#[0-9a-fA-F]{6}$/, "Must be a 6-digit hex color like #fbbf24")
+  .nullable()
+  .optional();
+
+export const passDesignConfigSchema = z.object({
+  themePreset: passThemePresetSchema.default("vip_gold"),
+  customBgPrimary: hexColorSchema.default(null),
+  customBgSecondary: hexColorSchema.default(null),
+  customAccent: hexColorSchema.default(null),
+  showCrestLogo: z.boolean().default(true),
+  badgeText: z.string().trim().min(2).max(32).default("VIP ENTRY PASS"),
+  batchLabel: z.string().trim().max(48).default("SESSION 2026 · AWKUM CS"),
+  gateLabel: z.string().trim().max(48).default("MAIN AUDITORIUM · GATE A"),
+  footerNote: z
+    .string()
+    .trim()
+    .min(4)
+    .max(64)
+    .default("OFFICIAL CS DEPT PASS · NON-TRANSFERABLE"),
+  backgroundImagePath: z
+    .string()
+    .trim()
+    .max(200)
+    .regex(/^pass-assets\/[a-zA-Z0-9._-]+$/)
+    .nullable()
+    .optional()
+    .default(null),
+  backgroundOpacity: z.coerce.number().min(0.03).max(0.35).default(0.12),
+  backgroundOffsetX: z.coerce.number().min(-400).max(400).default(0),
+  backgroundOffsetY: z.coerce.number().min(-500).max(500).default(0),
+  backgroundScale: z.coerce.number().min(0.4).max(2.5).default(1),
+  signatureImagePath: z
+    .string()
+    .trim()
+    .max(200)
+    .regex(/^pass-assets\/[a-zA-Z0-9._-]+$/)
+    .nullable()
+    .optional()
+    .default(null),
+  signatureLabel: z.string().trim().max(40).default("AUTHORIZED SIGNATURE"),
+  signatureRemoveWhiteBg: z.boolean().default(true),
+  updatedAt: z.string().optional(),
+});
+
+export type PassDesignConfig = z.infer<typeof passDesignConfigSchema>;
+
+export const DEFAULT_PASS_DESIGN: PassDesignConfig = {
+  themePreset: "vip_gold",
+  customBgPrimary: null,
+  customBgSecondary: null,
+  customAccent: null,
+  showCrestLogo: true,
+  badgeText: "VIP ENTRY PASS",
+  batchLabel: "SESSION 2026 · AWKUM CS",
+  gateLabel: "MAIN AUDITORIUM · GATE A",
+  footerNote: "OFFICIAL CS DEPT PASS · NON-TRANSFERABLE",
+  backgroundImagePath: null,
+  backgroundOpacity: 0.12,
+  backgroundOffsetX: 0,
+  backgroundOffsetY: 0,
+  backgroundScale: 1,
+  signatureImagePath: null,
+  signatureLabel: "AUTHORIZED SIGNATURE",
+  signatureRemoveWhiteBg: true,
+};
+
+export interface PassThemePalette {
+  id: PassThemePreset;
+  name: string;
+  description: string;
+  isLight: boolean;
+  bgStart: string;
+  bgMid: string;
+  bgEnd: string;
+  accent: string;
+  accentStrong: string;
+  accentSoft: string;
+  textPrimary: string;
+  textSecondary: string;
+  textMuted: string;
+  panelBg: string;
+  panelBorder: string;
+}
+
+export const PASS_THEME_PALETTES: Record<PassThemePreset, PassThemePalette> = {
+  vip_gold: {
+    id: "vip_gold",
+    name: "VIP Gold & Obsidian",
+    description: "Deep midnight slate with brushed champagne gold borders",
+    isLight: false,
+    bgStart: "#0b1120",
+    bgMid: "#111827",
+    bgEnd: "#05070e",
+    accent: "#fbbf24",
+    accentStrong: "#d97706",
+    accentSoft: "#fef3c7",
+    textPrimary: "#ffffff",
+    textSecondary: "#e2e8f0",
+    textMuted: "#94a3b8",
+    panelBg: "rgba(15, 23, 42, 0.86)",
+    panelBorder: "rgba(251, 191, 36, 0.35)",
+  },
+  royal_orange: {
+    id: "royal_orange",
+    name: "Royal Orange & Midnight",
+    description: "Signature AWKUM CS orange glow on deep navy",
+    isLight: false,
+    bgStart: "#0f172a",
+    bgMid: "#111827",
+    bgEnd: "#050814",
+    accent: "#f97316",
+    accentStrong: "#ea580c",
+    accentSoft: "#fed7aa",
+    textPrimary: "#ffffff",
+    textSecondary: "#e2e8f0",
+    textMuted: "#94a3b8",
+    panelBg: "rgba(15, 23, 42, 0.86)",
+    panelBorder: "rgba(249, 115, 22, 0.35)",
+  },
+  emerald_vip: {
+    id: "emerald_vip",
+    name: "Emerald & Gold Gala",
+    description: "Rich emerald velvet gradient with warm gold trim",
+    isLight: false,
+    bgStart: "#041f1a",
+    bgMid: "#062e26",
+    bgEnd: "#02120f",
+    accent: "#34d399",
+    accentStrong: "#fbbf24",
+    accentSoft: "#d1fae5",
+    textPrimary: "#ffffff",
+    textSecondary: "#d1fae5",
+    textMuted: "#6ee7b7",
+    panelBg: "rgba(4, 31, 26, 0.86)",
+    panelBorder: "rgba(52, 211, 153, 0.38)",
+  },
+  ivory_gold: {
+    id: "ivory_gold",
+    name: "Ivory & Champagne",
+    description: "Warm luxury ivory card with bronze-gold foil accents",
+    isLight: true,
+    bgStart: "#fcfaf6",
+    bgMid: "#f5efe6",
+    bgEnd: "#ebe1d1",
+    accent: "#b45309",
+    accentStrong: "#92400e",
+    accentSoft: "#78350f",
+    textPrimary: "#0f172a",
+    textSecondary: "#334155",
+    textMuted: "#64748b",
+    panelBg: "rgba(255, 255, 255, 0.88)",
+    panelBorder: "rgba(180, 83, 9, 0.28)",
+  },
+  sapphire_platinum: {
+    id: "sapphire_platinum",
+    name: "Sapphire & Platinum",
+    description: "Deep sapphire midnight with crisp platinum-sky foil trim",
+    isLight: false,
+    bgStart: "#08142e",
+    bgMid: "#0d1f47",
+    bgEnd: "#040b1c",
+    accent: "#38bdf8",
+    accentStrong: "#0284c7",
+    accentSoft: "#e0f2fe",
+    textPrimary: "#ffffff",
+    textSecondary: "#e0f2fe",
+    textMuted: "#7dd3fc",
+    panelBg: "rgba(8, 20, 46, 0.86)",
+    panelBorder: "rgba(56, 189, 248, 0.36)",
+  },
+  crimson_velvet: {
+    id: "crimson_velvet",
+    name: "Crimson Velvet & Gold",
+    description: "Royal burgundy velvet with warm champagne gold accents",
+    isLight: false,
+    bgStart: "#260913",
+    bgMid: "#360d1c",
+    bgEnd: "#140409",
+    accent: "#f59e0b",
+    accentStrong: "#d97706",
+    accentSoft: "#fde68a",
+    textPrimary: "#ffffff",
+    textSecondary: "#fce7f3",
+    textMuted: "#f9a8d4",
+    panelBg: "rgba(38, 9, 19, 0.86)",
+    panelBorder: "rgba(245, 158, 11, 0.36)",
+  },
+};
+
+export function resolvePassPalette(config: PassDesignConfig): PassThemePalette {
+  const base = PASS_THEME_PALETTES[config.themePreset] ?? PASS_THEME_PALETTES.vip_gold;
+  return {
+    ...base,
+    bgStart: config.customBgPrimary || base.bgStart,
+    bgEnd: config.customBgSecondary || base.bgEnd,
+    accent: config.customAccent || base.accent,
+    accentStrong: config.customAccent || base.accentStrong,
+  };
+}

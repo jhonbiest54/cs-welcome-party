@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
   const [{ data: settings }, { data: reg }] = await Promise.all([
     admin
       .from("event_settings")
-      .select("cr_passes_enabled")
+      .select("cr_passes_enabled, card_version")
       .eq("id", 1)
       .maybeSingle(),
     admin
@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
 
   const { data: existingPass } = await admin
     .from("passes")
-    .select("card_path, revoked")
+    .select("card_path, card_version, revoked")
     .eq("registration_id", reg.id)
     .maybeSingle();
 
@@ -79,11 +79,14 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const targetCardVersion = settings?.card_version ?? 1;
   let cardPath = existingPass?.card_path ?? null;
-  if (!cardPath) {
+  const isStale = (existingPass?.card_version ?? 0) < targetCardVersion;
+  if (!cardPath || isStale) {
     const issued = await issueOrRegeneratePassForRegistration({
       registrationId: reg.id,
       adminUserId: session.userId,
+      rotateSalt: false,
     });
     cardPath = issued.cardPath;
   }

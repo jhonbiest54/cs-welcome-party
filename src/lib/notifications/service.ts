@@ -298,15 +298,16 @@ export async function getNotificationsFeedForUser(params: {
           if (seenTransferTargets.has(row.target_id)) continue;
           seenTransferTargets.add(row.target_id);
         }
-        const crName = typeof meta.crName === "string" ? meta.crName : "CR";
+        const crName = typeof meta.crName === "string" ? meta.crName : "CR/GR";
+        const roleTag = meta.crRole === "gr" ? "GR" : "CR";
         const amount = typeof meta.amount === "number" ? meta.amount : 0;
         const isOwnFee = Boolean(meta.isOwnFee);
         items.push({
           id: `audit-${row.id}`,
           kind: isOwnFee ? "own_fee" : "transfer",
           title: isOwnFee
-            ? `CR Own Fee Submitted · ${crName}`
-            : `CR Payment Request · ${crName}`,
+            ? `${roleTag} Own Fee Submitted · ${crName}`
+            : `${roleTag} Payment Request · ${crName}`,
           body: `${crName} submitted ${amount.toLocaleString()} PKR (${String(meta.method ?? "cash").toUpperCase()}) for verification.`,
           createdAt: row.at,
           read,

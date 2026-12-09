@@ -77,10 +77,13 @@ export async function POST(request: NextRequest) {
     const isAdminUser =
       session.profile.role === "admin" ||
       session.profile.role === "super_admin";
+    const isSuperAdmin = session.profile.role === "super_admin";
     const folder =
       folderRaw === "expenses" && purposeRaw === "receipt" && isAdminUser
         ? "expenses"
-        : "online";
+        : folderRaw === "pass-assets" && purposeRaw === "photo" && isSuperAdmin
+          ? "pass-assets"
+          : "online";
 
     const objectPath = `${folder}/${crypto.randomUUID()}.${validated.ext}`;
     const admin = createSupabaseAdminClient();

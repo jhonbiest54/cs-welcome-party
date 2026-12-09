@@ -307,7 +307,7 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
   const StatusIcon = statusMeta?.icon ?? Clock;
 
   return (
-    <main className="min-h-[100dvh] bg-[#faf8f5] bg-pass-grid text-slate-900 pb-12">
+    <main className="min-h-[100dvh] overflow-x-clip bg-[#faf8f5] bg-pass-grid text-slate-900 pb-12">
       <div className="mx-auto max-w-5xl px-4 sm:px-6 pt-5 sm:pt-8 space-y-6">
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -360,7 +360,7 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
             </div>
 
             {TURNSTILE_SITE_KEY && (
-              <div className="pt-1">
+              <div className="pt-1 max-w-full overflow-x-auto">
                 <Turnstile
                   siteKey={TURNSTILE_SITE_KEY}
                   onSuccess={(token) => setTurnstileToken(token)}

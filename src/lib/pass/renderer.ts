@@ -1,15 +1,23 @@
 import "server-only";
 import crypto from "node:crypto";
+import fs from "node:fs/promises";
 import path from "node:path";
 import { createCanvas, GlobalFonts, loadImage } from "@napi-rs/canvas";
 import QRCode from "qrcode";
 import { getServerEnv } from "@/lib/env";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import {
+  DEFAULT_PASS_DESIGN,
+  resolvePassPalette,
+  type PassDesignConfig,
+} from "@/lib/pass/design";
+import { getPassDesignConfig } from "@/lib/pass/design-server";
 import type { Database } from "@/types/database";
 
 type RegistrationRow = Database["public"]["Tables"]["registrations"]["Row"];
 
 let fontsRegistered = false;
+const brandBufferCache = new Map<string, Buffer | null>();
 
 function ensureFontsRegistered() {
   if (fontsRegistered) return;
@@ -31,6 +39,47 @@ function ensureFontsRegistered() {
     }
   }
   fontsRegistered = true;
+}
+
+async function loadBrandAsset(filename: string): Promise<Buffer | null> {
+  if (brandBufferCache.has(filename)) {
+    return brandBufferCache.get(filename) ?? null;
+  }
+  try {
+    const filePath = path.resolve(process.cwd(), "public", "images", "brand", filename);
+    const buf = await fs.readFile(filePath);
+    brandBufferCache.set(filename, buf);
+    return buf;
+  } catch {
+    brandBufferCache.set(filename, null);
+    return null;
+  }
+}
+
+export async function loadPassDesignAssets(design: PassDesignConfig): Promise<{
+  backgroundBuffer: Buffer | null;
+  signatureBuffer: Buffer | null;
+}> {
+  if (!design.backgroundImagePath && !design.signatureImagePath) {
+    return { backgroundBuffer: null, signatureBuffer: null };
+  }
+
+  const admin = createSupabaseAdminClient();
+  const [bgRes, sigRes] = await Promise.all([
+    design.backgroundImagePath
+      ? admin.storage.from("photos").download(design.backgroundImagePath)
+      : Promise.resolve({ data: null, error: null }),
+    design.signatureImagePath
+      ? admin.storage.from("photos").download(design.signatureImagePath)
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+
+  const backgroundBuffer =
+    !bgRes.error && bgRes.data ? Buffer.from(await bgRes.data.arrayBuffer()) : null;
+  const signatureBuffer =
+    !sigRes.error && sigRes.data ? Buffer.from(await sigRes.data.arrayBuffer()) : null;
+
+  return { backgroundBuffer, signatureBuffer };
 }
 
 export function generatePassHash(
@@ -78,6 +127,15 @@ function getInitials(fullName: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace("#", "");
+  if (clean.length !== 6) return `rgba(251, 191, 36, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 export async function renderPassCardPng(params: {
   regId: string;
   fullName: string;
@@ -92,54 +150,91 @@ export async function renderPassCardPng(params: {
   cardVersion?: number;
   visualSeal?: string;
   photoBuffer: Buffer | null;
+  design?: PassDesignConfig;
+  backgroundBuffer?: Buffer | null;
+  signatureBuffer?: Buffer | null;
 }): Promise<Buffer> {
   ensureFontsRegistered();
 
+  const design = params.design ?? DEFAULT_PASS_DESIGN;
+  const palette = resolvePassPalette(design);
+
   const W = 800;
   const H = 1200;
-  const canvas = createCanvas(W, H);
+  const DPR = 2; // 1600x2400 print-ready crisp output with compact lossless PNG size
+  const canvas = createCanvas(W * DPR, H * DPR);
   const ctx = canvas.getContext("2d");
+  ctx.scale(DPR, DPR);
 
-  // 3D-inspired deep midnight-indigo gradient
+  // VIP rich gradient background
   const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, "#0f172a");
-  bg.addColorStop(0.45, "#111827");
-  bg.addColorStop(1, "#050814");
+  bg.addColorStop(0, palette.bgStart);
+  bg.addColorStop(0.5, palette.bgMid);
+  bg.addColorStop(1, palette.bgEnd);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Top-right warm 3D radial glow
-  const glowTop = ctx.createRadialGradient(W * 0.78, 180, 20, W * 0.78, 180, 420);
-  glowTop.addColorStop(0, "rgba(249, 115, 22, 0.24)");
-  glowTop.addColorStop(0.5, "rgba(245, 158, 11, 0.08)");
-  glowTop.addColorStop(1, "rgba(15, 23, 42, 0)");
+  // Top-right VIP radial glow
+  const glowTop = ctx.createRadialGradient(W * 0.78, 170, 20, W * 0.78, 170, 440);
+  glowTop.addColorStop(0, hexToRgba(palette.accent, palette.isLight ? 0.16 : 0.24));
+  glowTop.addColorStop(0.55, hexToRgba(palette.accentStrong, 0.07));
+  glowTop.addColorStop(1, hexToRgba(palette.bgStart, 0));
   ctx.fillStyle = glowTop;
   ctx.fillRect(0, 0, W, H);
 
-  // Bottom-left cool indigo depth glow
+  // Bottom-left depth glow
   const glowBottom = ctx.createRadialGradient(W * 0.2, H * 0.85, 20, W * 0.2, H * 0.85, 380);
-  glowBottom.addColorStop(0, "rgba(56, 189, 248, 0.12)");
-  glowBottom.addColorStop(1, "rgba(15, 23, 42, 0)");
+  glowBottom.addColorStop(0, hexToRgba(palette.accent, palette.isLight ? 0.1 : 0.14));
+  glowBottom.addColorStop(1, hexToRgba(palette.bgEnd, 0));
   ctx.fillStyle = glowBottom;
   ctx.fillRect(0, 0, W, H);
 
-  // Clip decorative dot grid & diagonal anti-copy watermark strictly inside the inner frame
+  // Clip decorative layers strictly inside inner frame
   ctx.save();
   drawRoundedRect(ctx, 32, 32, W - 64, H - 64, 30);
   ctx.clip();
 
-  // Subtle dot grid (inside frame)
-  ctx.fillStyle = "rgba(255, 255, 255, 0.045)";
+  // Optional custom background watermark image with zoom & X/Y offset
+  if (params.backgroundBuffer) {
+    try {
+      const bgImg = await loadImage(params.backgroundBuffer);
+      const maxDim = 540;
+      const baseScale = Math.min(maxDim / bgImg.width, maxDim / bgImg.height);
+      const userScale = Math.min(2.5, Math.max(0.4, design.backgroundScale ?? 1));
+      const scale = baseScale * userScale;
+      const dw = bgImg.width * scale;
+      const dh = bgImg.height * scale;
+      const offsetX = Math.min(400, Math.max(-400, design.backgroundOffsetX ?? 0));
+      const offsetY = Math.min(500, Math.max(-500, design.backgroundOffsetY ?? 0));
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.35, Math.max(0.03, design.backgroundOpacity ?? 0.12));
+      ctx.drawImage(
+        bgImg,
+        (W - dw) / 2 + offsetX,
+        (H - dh) / 2 - 20 + offsetY,
+        dw,
+        dh
+      );
+      ctx.restore();
+    } catch {
+      // Ignore corrupt/unreadable background watermark
+    }
+  }
+
+  // Subtle dot grid
+  ctx.fillStyle = palette.isLight
+    ? "rgba(15, 23, 42, 0.045)"
+    : "rgba(255, 255, 255, 0.04)";
   for (let y = 44; y < H - 40; y += 28) {
     for (let x = 44; x < W - 40; x += 28) {
       ctx.beginPath();
-      ctx.arc(x, y, 1.3, 0, Math.PI * 2);
+      ctx.arc(x, y, 1.25, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
-  // Guilloche security wave mesh (harder to AI-clone or edit)
-  ctx.strokeStyle = "rgba(249, 115, 22, 0.055)";
+  // Guilloche security wave mesh
+  ctx.strokeStyle = hexToRgba(palette.accent, palette.isLight ? 0.09 : 0.065);
   ctx.lineWidth = 1.2;
   for (let wave = 0; wave < 12; wave++) {
     ctx.beginPath();
@@ -152,11 +247,13 @@ export async function renderPassCardPng(params: {
     ctx.stroke();
   }
 
-  // Student-bound diagonal anti-copy micro-watermark (strictly inside frame)
+  // Student-bound diagonal anti-copy micro-watermark
   ctx.save();
   ctx.translate(W / 2, H / 2);
   ctx.rotate(-Math.PI / 6);
-  ctx.fillStyle = "rgba(255, 255, 255, 0.036)";
+  ctx.fillStyle = palette.isLight
+    ? "rgba(15, 23, 42, 0.045)"
+    : "rgba(255, 255, 255, 0.035)";
   ctx.font = 'bold 14px "JetBrains Mono", monospace';
   ctx.textAlign = "center";
   const shortName = params.fullName.trim().toUpperCase().slice(0, 20);
@@ -170,51 +267,135 @@ export async function renderPassCardPng(params: {
   ctx.restore();
   ctx.restore();
 
-  // Outer 3D gradient frame + inner glass bevel
+  // Outer 3D metallic gradient frame + inner glass bevel
   const frameGrad = ctx.createLinearGradient(24, 24, W - 24, H - 24);
-  frameGrad.addColorStop(0, "#fb923c");
-  frameGrad.addColorStop(0.5, "#f97316");
-  frameGrad.addColorStop(1, "#ea580c");
+  frameGrad.addColorStop(0, palette.accent);
+  frameGrad.addColorStop(0.5, palette.accentStrong);
+  frameGrad.addColorStop(1, palette.accent);
   ctx.strokeStyle = frameGrad;
   ctx.lineWidth = 4;
   drawRoundedRect(ctx, 24, 24, W - 48, H - 48, 36);
   ctx.stroke();
 
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.strokeStyle = palette.isLight
+    ? "rgba(180, 83, 9, 0.16)"
+    : "rgba(255, 255, 255, 0.14)";
   ctx.lineWidth = 1.5;
   drawRoundedRect(ctx, 32, 32, W - 64, H - 64, 30);
   ctx.stroke();
 
+  // VIP Corner Accents
+  ctx.strokeStyle = palette.accent;
+  ctx.lineWidth = 3;
+  const cornerOffsets = [
+    [48, 48, 1, 1],
+    [W - 48, 48, -1, 1],
+    [48, H - 48, 1, -1],
+    [W - 48, H - 48, -1, -1],
+  ] as const;
+  for (const [cx0, cy0, dx, dy] of cornerOffsets) {
+    ctx.beginPath();
+    ctx.moveTo(cx0, cy0 + dy * 22);
+    ctx.lineTo(cx0, cy0);
+    ctx.lineTo(cx0 + dx * 22, cy0);
+    ctx.stroke();
+  }
+
   // Lanyard slot pill
-  ctx.fillStyle = "#050810";
-  ctx.strokeStyle = "#334155";
+  ctx.fillStyle = palette.isLight ? "#e2e8f0" : "#050810";
+  ctx.strokeStyle = palette.isLight ? "#cbd5e1" : "#334155";
   ctx.lineWidth = 2;
-  drawRoundedRect(ctx, W / 2 - 70, 52, 140, 20, 10);
+  drawRoundedRect(ctx, W / 2 - 64, 46, 128, 16, 8);
   ctx.fill();
   ctx.stroke();
 
-  // Department pill
+  // Optional University Crest (left) & CS Dept Badge (right)
+  if (design.showCrestLogo) {
+    const [awkumBuf, csBuf] = await Promise.all([
+      loadBrandAsset("awkum-crest.png"),
+      loadBrandAsset("cs-awkum-badge.png"),
+    ]);
+
+    const drawRoundedSquareLogo = async (
+      buf: Buffer | null,
+      lx: number,
+      ly: number
+    ) => {
+      if (!buf) return;
+      try {
+        const logo = await loadImage(buf);
+        const size = 64;
+        const radius = 16;
+        const pad = 6;
+        const x0 = lx - size / 2;
+        const y0 = ly - size / 2;
+
+        ctx.save();
+        drawRoundedRect(ctx, x0, y0, size, size, radius);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.clip();
+        ctx.drawImage(
+          logo,
+          x0 + pad,
+          y0 + pad,
+          size - pad * 2,
+          size - pad * 2
+        );
+        ctx.restore();
+
+        ctx.strokeStyle = palette.accent;
+        ctx.lineWidth = 2;
+        drawRoundedRect(ctx, x0, y0, size, size, radius);
+        ctx.stroke();
+      } catch {
+        // Ignore broken brand image
+      }
+    };
+
+    await Promise.all([
+      drawRoundedSquareLogo(awkumBuf, 94, 108),
+      drawRoundedSquareLogo(csBuf, W - 94, 108),
+    ]);
+  }
+
+  // Center VIP Badge Pill
   ctx.textAlign = "center";
-  ctx.fillStyle = "rgba(249, 115, 22, 0.14)";
-  ctx.strokeStyle = "#f97316";
-  ctx.lineWidth = 2;
-  drawRoundedRect(ctx, W / 2 - 250, 96, 500, 38, 19);
+  ctx.fillStyle = hexToRgba(palette.accent, palette.isLight ? 0.14 : 0.18);
+  ctx.strokeStyle = palette.accent;
+  ctx.lineWidth = 1.8;
+  drawRoundedRect(ctx, W / 2 - 140, 80, 280, 32, 16);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = "#fed7aa";
-  ctx.font = 'bold 16px "JetBrains Mono", monospace';
-  ctx.fillText(`${params.departmentName.toUpperCase()} · AWKUM`, W / 2, 120);
+  ctx.fillStyle = palette.isLight ? palette.accentStrong : palette.accentSoft;
+  ctx.font = 'bold 14px "JetBrains Mono", monospace';
+  ctx.fillText(
+    (design.badgeText || "VIP ENTRY PASS").toUpperCase(),
+    W / 2,
+    101,
+    256
+  );
 
-  // Event Title (sized cleanly inside card frame)
-  ctx.fillStyle = "#ffffff";
-  ctx.font = '800 26px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(params.eventTitle, W / 2, 180, W - 110);
+  // Department Label
+  ctx.fillStyle = palette.textMuted;
+  ctx.font = 'bold 13px "JetBrains Mono", monospace';
+  ctx.fillText(
+    `${params.departmentName.toUpperCase()} · AWKUM`,
+    W / 2,
+    136,
+    W - 240
+  );
+
+  // Event Title
+  ctx.fillStyle = palette.textPrimary;
+  ctx.font = '800 25px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(params.eventTitle, W / 2, 176, W - 110);
 
   // Circular monogram / portrait badge
   const cx = W / 2;
-  const cy = 286;
-  const radius = 78;
+  const cy = 272;
+  const radius = 70;
 
   ctx.save();
   ctx.beginPath();
@@ -244,27 +425,27 @@ export async function renderPassCardPng(params: {
       const dh = img.height * scale;
       ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
     } catch {
-      ctx.fillStyle = "#fb923c";
-      ctx.font = '800 50px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText(getInitials(params.fullName), cx, cy + 17);
+      ctx.fillStyle = palette.accent;
+      ctx.font = '800 46px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(getInitials(params.fullName), cx, cy + 16);
     }
   } else {
-    ctx.fillStyle = "#fb923c";
-    ctx.font = '800 52px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(getInitials(params.fullName), cx, cy + 18);
+    ctx.fillStyle = palette.accent;
+    ctx.font = '800 48px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(getInitials(params.fullName), cx, cy + 17);
   }
   ctx.restore();
 
-  // 3D Gradient Ring
+  // 3D VIP Gradient Ring
   const ringGrad = ctx.createLinearGradient(
     cx - radius,
     cy - radius,
     cx + radius,
     cy + radius
   );
-  ringGrad.addColorStop(0, "#fdba74");
-  ringGrad.addColorStop(0.5, "#f97316");
-  ringGrad.addColorStop(1, "#c2410c");
+  ringGrad.addColorStop(0, palette.accentSoft);
+  ringGrad.addColorStop(0.5, palette.accent);
+  ringGrad.addColorStop(1, palette.accentStrong);
   ctx.strokeStyle = ringGrad;
   ctx.lineWidth = 5;
   ctx.beginPath();
@@ -274,61 +455,76 @@ export async function renderPassCardPng(params: {
   // Verified emerald check badge
   ctx.fillStyle = "#10b981";
   ctx.beginPath();
-  ctx.arc(cx + 54, cy + 54, 19, 0, Math.PI * 2);
+  ctx.arc(cx + 49, cy + 49, 17, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = "#0b1220";
+  ctx.strokeStyle = palette.bgStart;
   ctx.lineWidth = 4;
   ctx.stroke();
 
   ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 3.5;
+  ctx.lineWidth = 3.2;
   ctx.beginPath();
-  ctx.moveTo(cx + 46, cy + 54);
-  ctx.lineTo(cx + 52, cy + 60);
-  ctx.lineTo(cx + 63, cy + 47);
+  ctx.moveTo(cx + 41, cy + 49);
+  ctx.lineTo(cx + 47, cy + 55);
+  ctx.lineTo(cx + 58, cy + 42);
   ctx.stroke();
 
-  // Uppercase Student Name (constrained cleanly inside frame)
-  ctx.fillStyle = "#ffffff";
-  ctx.font = '800 34px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(params.fullName.toUpperCase(), W / 2, 416, W - 120);
+  // Uppercase Student Name
+  ctx.fillStyle = palette.textPrimary;
+  ctx.font = '800 32px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(params.fullName.toUpperCase(), W / 2, 384, W - 120);
 
   // Monospace Reg ID + Program pill
-  ctx.fillStyle = "#0f172a";
-  ctx.strokeStyle = "#334155";
+  ctx.fillStyle = palette.panelBg;
+  ctx.strokeStyle = palette.panelBorder;
   ctx.lineWidth = 2;
-  drawRoundedRect(ctx, 110, 440, W - 220, 42, 21);
+  drawRoundedRect(ctx, 96, 404, W - 192, 40, 20);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = "#e2e8f0";
-  ctx.font = 'bold 19px "JetBrains Mono", monospace';
+  ctx.fillStyle = palette.textSecondary;
+  ctx.font = 'bold 18px "JetBrains Mono", monospace';
   ctx.fillText(
     `${params.regId} · ${params.program.toUpperCase()} - Sem ${params.semester} (${params.section})`,
     W / 2,
-    467
+    430,
+    W - 220
   );
 
-  // Event Date, Time & Venue Box
-  ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-  ctx.strokeStyle = "#1e293b";
+  // Event Date, Time, Venue & VIP Metadata Box
+  const metaItems = [design.batchLabel, design.gateLabel]
+    .map((v) => v?.trim())
+    .filter(Boolean);
+  const metaLine = metaItems.join("  ·  ");
+
+  ctx.fillStyle = palette.panelBg;
+  ctx.strokeStyle = palette.panelBorder;
   ctx.lineWidth = 2;
-  drawRoundedRect(ctx, 96, 504, W - 192, 88, 20);
+  drawRoundedRect(ctx, 78, 462, W - 156, metaLine ? 116 : 90, 20);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = "#ffffff";
-  ctx.font = 'bold 22px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(params.dateLine, W / 2, 540);
-  ctx.fillStyle = "#cbd5e1";
-  ctx.font = '600 19px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(params.venueLine, W / 2, 574);
+  ctx.fillStyle = palette.textPrimary;
+  ctx.font = 'bold 21px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(params.dateLine, W / 2, 496, W - 196);
 
-  // Larger crisp QR Container encoding ONLY 64-hex pass_hash
+  ctx.fillStyle = palette.textSecondary;
+  ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(params.venueLine, W / 2, 526, W - 196);
+
+  if (metaLine) {
+    ctx.fillStyle = palette.isLight ? palette.accentStrong : palette.accent;
+    ctx.font = 'bold 13px "JetBrains Mono", monospace';
+    ctx.fillText(metaLine.toUpperCase(), W / 2, 558, W - 196);
+  }
+
+  // Crisp HiDPI QR Container encoding ONLY 64-hex pass_hash
+  const qrTop = metaLine ? 604 : 584;
+  const qrSize = 304;
   const qrBuffer = await QRCode.toBuffer(params.passHash, {
     errorCorrectionLevel: "H",
     margin: 2,
-    width: 312,
+    width: qrSize * DPR,
     color: {
       dark: "#0f172a",
       light: "#ffffff",
@@ -337,26 +533,27 @@ export async function renderPassCardPng(params: {
   const qrImg = await loadImage(qrBuffer);
 
   ctx.fillStyle = "#ffffff";
-  ctx.strokeStyle = "#f97316";
+  ctx.strokeStyle = palette.accent;
   ctx.lineWidth = 4;
-  drawRoundedRect(ctx, W / 2 - 180, 620, 360, 360, 28);
+  drawRoundedRect(ctx, W / 2 - 172, qrTop, 344, 344, 26);
   ctx.fill();
   ctx.stroke();
 
-  ctx.drawImage(qrImg, W / 2 - 156, 644, 312, 312);
+  ctx.drawImage(qrImg, W / 2 - qrSize / 2, qrTop + 20, qrSize, qrSize);
 
-  // Cryptographic verification stamp below QR
-  const versionTag = params.cardVersion ?? 1;
+  // Perforated ticket-stub divider
+  const dividerY = qrTop + 370;
+  ctx.setLineDash([12, 10]);
+  ctx.strokeStyle = palette.panelBorder;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(56, dividerY);
+  ctx.lineTo(W - 56, dividerY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Deterministic tamper-evident micro-barcode strip
   const sealCode = (params.visualSeal ?? params.passHash).slice(0, 8).toUpperCase();
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = 'bold 12px "JetBrains Mono", monospace';
-  ctx.fillText(
-    `KEY: ${params.passHash.slice(0, 10).toUpperCase()} · SEAL: ${sealCode} · V${versionTag} · LIVE VERIFIED`,
-    W / 2,
-    1002
-  );
-
-  // Deterministic tamper-evident micro-barcode strip tied to passHash & seal bits
   const bitSource = `${params.passHash}${sealCode}`;
   const barWidth = 10;
   const totalBars = 48;
@@ -365,34 +562,33 @@ export async function renderPassCardPng(params: {
     const ch = bitSource.charCodeAt(b % bitSource.length);
     const active = (ch + b) % 2 === 0;
     ctx.fillStyle = active
-      ? "rgba(249, 115, 22, 0.72)"
-      : "rgba(148, 163, 184, 0.22)";
+      ? hexToRgba(palette.accent, 0.78)
+      : hexToRgba(palette.textMuted, 0.25);
     ctx.fillRect(
       startX + b * (barWidth + 2),
-      1028,
+      dividerY + 14,
       barWidth,
       active ? 10 : 5
     );
   }
 
-  // Perforated ticket-stub divider
-  ctx.setLineDash([12, 10]);
-  ctx.strokeStyle = "#334155";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(56, 1014);
-  ctx.lineTo(W - 56, 1014);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // Clean Official Footer Pill
-  ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
-  drawRoundedRect(ctx, 110, 1054, W - 220, 54, 16);
+  // Official Footer Pill
+  const footerY = 1054;
+  const footerH = 54;
+  ctx.fillStyle = palette.isLight
+    ? "rgba(15, 23, 42, 0.07)"
+    : "rgba(255, 255, 255, 0.08)";
+  drawRoundedRect(ctx, 96, footerY, W - 192, footerH, 16);
   ctx.fill();
 
-  ctx.fillStyle = "#ffffff";
-  ctx.font = 'bold 17px "JetBrains Mono", monospace';
-  ctx.fillText("OFFICIAL CS DEPT PASS · NON-TRANSFERABLE", W / 2, 1088);
+  ctx.fillStyle = palette.textPrimary;
+  ctx.font = 'bold 16px "JetBrains Mono", monospace';
+  ctx.fillText(
+    (design.footerNote || "OFFICIAL CS DEPT PASS · NON-TRANSFERABLE").toUpperCase(),
+    W / 2,
+    footerY + 34,
+    W - 224
+  );
 
   return canvas.toBuffer("image/png");
 }
@@ -404,29 +600,33 @@ export async function issueOrRegeneratePassForRegistration(options: {
 }): Promise<{ regId: string; cardPath: string; passHash: string }> {
   const admin = createSupabaseAdminClient();
 
-  const [{ data: reg, error: regErr }, { data: settings }] = await Promise.all([
+  const [{ data: reg, error: regErr }, { data: settings }, design] = await Promise.all([
     admin
       .from("registrations")
       .select("*")
       .eq("id", options.registrationId)
       .single<RegistrationRow>(),
     admin.from("event_settings").select("*").eq("id", 1).single(),
+    getPassDesignConfig(),
   ]);
 
   if (regErr || !reg) {
     throw new Error("REGISTRATION_NOT_FOUND");
   }
 
-  let photoBuffer: Buffer | null = null;
-  if (reg.photo_path) {
-    const { data: photoBlob, error: photoErr } = await admin.storage
-      .from("photos")
-      .download(reg.photo_path);
-
-    if (!photoErr && photoBlob) {
-      photoBuffer = Buffer.from(await photoBlob.arrayBuffer());
-    }
-  }
+  const [{ backgroundBuffer, signatureBuffer }, photoBuffer] = await Promise.all([
+    loadPassDesignAssets(design),
+    (async () => {
+      if (!reg.photo_path) return null;
+      const { data: photoBlob, error: photoErr } = await admin.storage
+        .from("photos")
+        .download(reg.photo_path);
+      if (!photoErr && photoBlob) {
+        return Buffer.from(await photoBlob.arrayBuffer());
+      }
+      return null;
+    })(),
+  ]);
 
   const { data: existingPass } = await admin
     .from("passes")
@@ -483,6 +683,9 @@ export async function issueOrRegeneratePassForRegistration(options: {
     cardVersion,
     visualSeal,
     photoBuffer,
+    design,
+    backgroundBuffer,
+    signatureBuffer,
   });
 
   const cardPath = `passes/${reg.reg_id}-v${cardVersion}-${crypto.randomUUID().slice(0, 8)}.png`;

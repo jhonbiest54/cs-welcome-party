@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isAuthorizedCronRequest } from "@/lib/security/cron-auth";
+import { getPassDesignConfig } from "@/lib/pass/design-server";
 
 async function listFolderRecursive(
   bucket: "photos" | "receipts",
@@ -29,16 +30,20 @@ export async function GET(request: NextRequest) {
   }
 
   const admin = createSupabaseAdminClient();
-  const [{ data: regs }, { data: staff }, { data: crTransfers }, { data: partyExpenses }] =
+  const [{ data: regs }, { data: staff }, { data: crTransfers }, { data: partyExpenses }, passDesign] =
     await Promise.all([
       admin.from("registrations").select("photo_path, receipt_path"),
       admin.from("staff_profiles").select("photo_path"),
       admin.from("cr_transfers").select("receipt_path, admin_receipt_path"),
       admin.from("party_expenses").select("receipt_path"),
+      getPassDesignConfig(),
     ]);
 
   const referencedPhotos = new Set<string>();
   const referencedReceipts = new Set<string>();
+
+  if (passDesign.backgroundImagePath) referencedPhotos.add(passDesign.backgroundImagePath);
+  if (passDesign.signatureImagePath) referencedPhotos.add(passDesign.signatureImagePath);
 
   for (const r of regs ?? []) {
     if (r.photo_path) referencedPhotos.add(r.photo_path);

@@ -53,14 +53,18 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const { data: passRows } = await admin
-    .from("passes")
-    .select("registration_id, card_path, revoked")
-    .in(
-      "registration_id",
-      regs.map((r) => r.id)
-    );
+  const [{ data: settingsRow }, { data: passRows }] = await Promise.all([
+    admin.from("event_settings").select("card_version").eq("id", 1).single(),
+    admin
+      .from("passes")
+      .select("registration_id, card_path, card_version, revoked")
+      .in(
+        "registration_id",
+        regs.map((r) => r.id)
+      ),
+  ]);
 
+  const targetCardVersion = settingsRow?.card_version ?? 1;
   const passMap = new Map((passRows ?? []).map((p) => [p.registration_id, p]));
 
   // Single-student PNG download
@@ -75,10 +79,12 @@ export async function GET(request: NextRequest) {
     }
 
     let cardPath = existing?.card_path ?? null;
-    if (!cardPath) {
+    const isStale = (existing?.card_version ?? 0) < targetCardVersion;
+    if (!cardPath || isStale) {
       const issued = await issueOrRegeneratePassForRegistration({
         registrationId: reg.id,
         adminUserId: auth.userId,
+        rotateSalt: false,
       });
       cardPath = issued.cardPath;
     }
@@ -118,10 +124,12 @@ export async function GET(request: NextRequest) {
         if (existing?.revoked) return;
 
         let cardPath = existing?.card_path ?? null;
-        if (!cardPath) {
+        const isStale = (existing?.card_version ?? 0) < targetCardVersion;
+        if (!cardPath || isStale) {
           const issued = await issueOrRegeneratePassForRegistration({
             registrationId: reg.id,
             adminUserId: auth.userId,
+            rotateSalt: false,
           });
           cardPath = issued.cardPath;
         }
