@@ -9,6 +9,7 @@ import {
   listStudentAnnouncements,
   updateRegistrationCampaign,
 } from "@/lib/notifications/student-portal";
+import { sendPushToAllStudents } from "@/lib/notifications/web-push";
 
 export const dynamic = "force-dynamic";
 
@@ -83,6 +84,13 @@ export async function POST(request: NextRequest) {
     message: parsed.data.message,
     priority: parsed.data.priority,
   });
+
+  void sendPushToAllStudents({
+    title: parsed.data.title,
+    body: parsed.data.message.slice(0, 140),
+    url: "/status",
+    tag: `student-notice-${announcement.id}`,
+  }).catch(() => {});
 
   return NextResponse.json({ ok: true, announcement });
 }

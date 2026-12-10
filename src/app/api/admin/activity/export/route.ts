@@ -5,6 +5,15 @@ import { getSuperAdminActivityLog } from "@/lib/admin/activity-log";
 import { applyOrangeSheetTheme } from "@/lib/admin/excel-theme";
 import { stripRoleFromName } from "@/lib/format/author";
 
+function sanitizeCell(val: string | null | undefined): string {
+  if (!val) return "";
+  const str = String(val).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ");
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
 export async function GET() {
   const auth = await requireAdminApi({ superAdminOnly: true });
   if (!auth.ok) return auth.response;
@@ -35,12 +44,14 @@ export async function GET() {
     ws.addRow({
       id: r.id,
       atPkt,
-      category: r.category.toUpperCase(),
-      action: r.action,
-      actorName: stripRoleFromName(r.actorName, "System"),
-      actorRole: r.actorRole === "SUPER_ADMIN" ? "ADMIN" : r.actorRole,
-      summary: r.summary,
-      details: r.details,
+      category: sanitizeCell(r.category.toUpperCase()),
+      action: sanitizeCell(r.action),
+      actorName: sanitizeCell(stripRoleFromName(r.actorName, "System")),
+      actorRole: sanitizeCell(
+        r.actorRole === "SUPER_ADMIN" ? "ADMIN" : r.actorRole
+      ),
+      summary: sanitizeCell(r.summary),
+      details: sanitizeCell(r.details),
     });
   }
 

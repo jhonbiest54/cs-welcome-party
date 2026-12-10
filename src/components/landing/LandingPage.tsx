@@ -88,8 +88,8 @@ const GALLERY_PHOTOS: GalleryPhoto[] = [
 
 const FAQ_ITEMS: FaqItem[] = [
   {
-    q: "Do I need my university roll number to register?",
-    a: "No. Your Class Representative (CR) only needs your full name, active mobile number, program (BSCS, BSAI, BSSE, or BSCYS), semester, section, and a clear portrait photo.",
+    q: "Do I need my university roll number or photo to register?",
+    a: "No. Your Class Representative (CR or GR) only needs your Full Name, active Mobile Number, CNIC (and optional Email). Program, semester, and section are assigned from your CR/GR's class.",
   },
   {
     q: "How do I register and pay the entry fee?",
@@ -359,7 +359,7 @@ export function LandingPage({
                 </h2>
                 <p className="text-sm sm:text-base text-slate-600">
                   Every registration receives a unique{" "}
-                  <code className="font-mono-code text-orange-700 font-semibold">
+                  <code className="font-mono-code text-orange-700 font-semibold whitespace-nowrap">
                     AWKUM-CS-2026-xxxx
                   </code>{" "}
                   ID.
@@ -373,8 +373,8 @@ export function LandingPage({
                 {[
                   {
                     step: "01",
-                    title: "CR Records Details",
-                    desc: "Your Class Representative (CR) enters your name, mobile, program, semester, and portrait photo.",
+                    title: "CR / GR Records Details",
+                    desc: "Your Class Representative (CR or GR) enters your Full Name, Mobile Number, and CNIC.",
                     Svg: StepRegisterSvg,
                   },
                   {
@@ -492,10 +492,10 @@ export function LandingPage({
                     )}
                   </div>
                   <Link
-                    href="/register"
+                    href="/status"
                     className="animated-underline text-xs font-semibold text-orange-600"
                   >
-                    Open Online Registration →
+                    Check Registration Status →
                   </Link>
                 </TiltSpotlightCard>
               ))}

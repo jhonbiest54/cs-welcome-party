@@ -56,3 +56,14 @@ export function getOptionalRedisEnv(
     .safeParse({ url, token });
   return parsed.success ? parsed.data : null;
 }
+
+export function getOptionalVapidEnv(
+  source: Record<string, string | undefined> = process.env
+): { publicKey: string; privateKey: string; subject: string } | null {
+  const publicKey = normalizeOptionalString(source.NEXT_PUBLIC_VAPID_PUBLIC_KEY);
+  const privateKey = normalizeOptionalString(source.VAPID_PRIVATE_KEY);
+  if (!publicKey || !privateKey) return null;
+  const subject =
+    normalizeOptionalString(source.VAPID_SUBJECT) ?? "mailto:admin@awkum.edu.pk";
+  return { publicKey, privateKey, subject };
+}

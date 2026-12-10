@@ -1,26 +1,61 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Turnstile } from "@marsidev/react-turnstile";
 import {
   AlertTriangle,
   ArrowLeft,
+  Bell,
   CheckCircle2,
   Clock,
   HelpCircle,
+  Megaphone,
   MessageSquarePlus,
   Phone,
   RefreshCw,
   Search,
   Send,
   ShieldCheck,
+  Volume2,
+  VolumeX,
   XCircle,
 } from "lucide-react";
 import { Button, Card, Input, Modal, Select, ToastProvider, useToast } from "@/components/ui";
 import { compressImageClient } from "@/lib/client/compress-image";
+import {
+  attachServiceWorkerToneListener,
+  enableBrowserNotifications,
+  ensureWebPushSubscription,
+  getBrowserNotificationPref,
+  isBrowserNotificationSupported,
+  registerNotificationServiceWorker,
+} from "@/lib/client/browser-notify";
+import {
+  isNotificationSoundMuted,
+  playNotificationTone,
+  setNotificationSoundMuted,
+  unlockNotificationAudio,
+} from "@/lib/client/notify-sound";
 import type { PublicStatusPayload } from "@/lib/status/lookup";
 import { ApprovedPassPreview } from "./ApprovedPassPreview";
+
+const STUDENT_NOTIFY_PREF_KEY = "awkum_student_browser_notify";
+
+interface StudentPortalAnnouncement {
+  id: string;
+  title: string;
+  message: string;
+  priority: "normal" | "urgent";
+  createdAt: string;
+}
+
+interface StudentPortalCampaign {
+  active: boolean;
+  headline: string;
+  body: string;
+  ctaLabel: string;
+}
 
 function formatDisplayDate(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -118,6 +153,88 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
 
   // Student feedback state
   const [fbName, setFbName] = useState("");
+  const [alertsEnabled, setAlertsEnabled] = useState(false);
+  const [soundMuted, setSoundMuted] = useState(false);
+  const [enablingAlerts, setEnablingAlerts] = useState(false);
+  const [portalCampaign, setPortalCampaign] =
+    useState<StudentPortalCampaign | null>(null);
+  const [portalAnnouncements, setPortalAnnouncements] = useState<
+    StudentPortalAnnouncement[]
+  >([]);
+
+  useEffect(() => {
+    setSoundMuted(isNotificationSoundMuted());
+    const permGranted =
+      typeof Notification !== "undefined" &&
+      Notification.permission === "granted";
+    setAlertsEnabled(
+      permGranted && getBrowserNotificationPref(STUDENT_NOTIFY_PREF_KEY)
+    );
+    void registerNotificationServiceWorker();
+    const detachTone = attachServiceWorkerToneListener();
+
+    let cancelled = false;
+    fetch("/api/student-portal", { cache: "no-store" })
+      .then((r) => r.json())
+      .then(
+        (json: {
+          ok?: boolean;
+          campaign?: StudentPortalCampaign | null;
+          announcements?: StudentPortalAnnouncement[];
+        }) => {
+          if (cancelled || !json?.ok) return;
+          if (json.campaign?.active) setPortalCampaign(json.campaign);
+          if (Array.isArray(json.announcements)) {
+            setPortalAnnouncements(json.announcements);
+          }
+        }
+      )
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      detachTone();
+    };
+  }, []);
+
+  async function handleEnableStudentAlerts() {
+    unlockNotificationAudio();
+    if (!isBrowserNotificationSupported()) {
+      pushToast("Browser notifications are not supported on this device.", "error");
+      return;
+    }
+    setEnablingAlerts(true);
+    try {
+      const res = await enableBrowserNotifications(STUDENT_NOTIFY_PREF_KEY);
+      if (!res.ok) {
+        pushToast(res.reason ?? "Could not enable notifications.", "error");
+        return;
+      }
+      setAlertsEnabled(true);
+      await ensureWebPushSubscription({
+        scope: "student",
+        regId: regId.trim() || undefined,
+        phone: phone.trim() || undefined,
+      });
+      playNotificationTone(true);
+      pushToast(
+        "Background alerts enabled! You will be notified of pass & portal updates.",
+        "success"
+      );
+    } finally {
+      setEnablingAlerts(false);
+    }
+  }
+
+  function handleToggleSoundMute() {
+    unlockNotificationAudio();
+    const next = !soundMuted;
+    setSoundMuted(next);
+    setNotificationSoundMuted(next);
+    if (!next) {
+      playNotificationTone(true);
+    }
+  }
   const [fbRegId, setFbRegId] = useState("");
   const [fbCategory, setFbCategory] = useState<
     "registration" | "payment" | "pass" | "general"
@@ -195,6 +312,16 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
 
       setResult(json.registration);
       syncResubmitDefaults(json.registration);
+      if (
+        typeof Notification !== "undefined" &&
+        Notification.permission === "granted"
+      ) {
+        void ensureWebPushSubscription({
+          scope: "student",
+          regId: json.registration.regId,
+          phone: phone.trim(),
+        });
+      }
     } catch {
       setLookupError("Network error while checking status. Please try again.");
     } finally {
@@ -310,15 +437,107 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
     <main className="min-h-[100dvh] overflow-x-clip bg-[#faf8f5] bg-pass-grid text-slate-900 pb-12">
       <div className="mx-auto max-w-5xl px-4 sm:px-6 pt-5 sm:pt-8 space-y-6">
         {/* Top Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <Link
             href="/"
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-[#e7dfd4] bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:border-orange-300 hover:text-orange-700 transition-colors"
+            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-[#e7dfd4] bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:border-orange-300 hover:text-orange-700 transition-colors"
           >
             <ArrowLeft className="h-4 w-4" />
             Home
           </Link>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleToggleSoundMute}
+              title={soundMuted ? "Unmute notification tone" : "Mute notification tone"}
+              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-[#e7dfd4] bg-white px-3 text-xs font-semibold text-slate-700 hover:border-orange-300 cursor-pointer"
+            >
+              {soundMuted ? (
+                <VolumeX className="h-4 w-4 text-slate-400" />
+              ) : (
+                <Volume2 className="h-4 w-4 text-orange-600" />
+              )}
+              <span className="hidden sm:inline">
+                {soundMuted ? "Sound Off" : "Tone On"}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={enablingAlerts}
+              onClick={() => void handleEnableStudentAlerts()}
+              className={`min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border px-3.5 text-xs font-bold transition-colors cursor-pointer ${
+                alertsEnabled
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                  : "border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100"
+              }`}
+            >
+              <Bell className="h-3.5 w-3.5" />
+              {enablingAlerts
+                ? "Enabling..."
+                : alertsEnabled
+                  ? "Alerts Active"
+                  : "Enable Alerts"}
+            </button>
+          </div>
         </div>
+
+        {/* Active Student Campaign & Announcements */}
+        {(portalCampaign || portalAnnouncements.length > 0) && (
+          <div className="space-y-3">
+            {portalCampaign && (
+              <div className="rounded-2xl border border-orange-200 bg-gradient-to-r from-orange-50 via-amber-50/70 to-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-orange-700 flex items-center gap-1.5">
+                    <Megaphone className="h-3.5 w-3.5" />
+                    {portalCampaign.headline}
+                  </p>
+                  <p className="text-xs sm:text-sm text-slate-700">
+                    {portalCampaign.body}
+                  </p>
+                </div>
+                {portalCampaign.ctaLabel && (
+                  <span className="inline-flex items-center rounded-xl bg-orange-600 px-3 py-1.5 text-xs font-bold text-white shrink-0 self-start sm:self-center">
+                    {portalCampaign.ctaLabel}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {portalAnnouncements.length > 0 && (
+              <Card className="p-4 space-y-2.5">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                  <Bell className="h-3.5 w-3.5 text-orange-600" />
+                  Latest Student Notices ({portalAnnouncements.length})
+                </p>
+                <div className="space-y-2">
+                  {portalAnnouncements.slice(0, 3).map((a) => (
+                    <div
+                      key={a.id}
+                      className={`rounded-xl border px-3 py-2.5 text-xs ${
+                        a.priority === "urgent"
+                          ? "border-rose-200 bg-rose-50/70"
+                          : "border-[#ede4d8] bg-[#faf7f2]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-bold text-slate-900">{a.title}</p>
+                        {a.priority === "urgent" && (
+                          <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[9px] font-extrabold uppercase text-white">
+                            Urgent
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-slate-700 mt-1 whitespace-pre-line">
+                        {a.message}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
+          </div>
+        )}
 
         {/* Page Header + Lookup Card */}
         <Card className="p-5 sm:p-7 space-y-5">

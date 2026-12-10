@@ -198,9 +198,8 @@ export function BlurReveal({
   children,
   className,
   delay = 0,
-  duration = 0.55,
+  duration = 0.28,
   yOffset = MOTION.blurReveal.y,
-  blur = MOTION.blurReveal.blur,
   inView = false,
 }: BlurRevealProps) {
   const reduced = useReducedMotionFlag();
@@ -210,14 +209,14 @@ export function BlurReveal({
 
   return (
     <m.div
-      initial={{ opacity: 0, y: yOffset, filter: `blur(${blur}px)` }}
+      initial={{ opacity: 0, y: yOffset }}
       {...(inView
         ? {
-            whileInView: { opacity: 1, y: 0, filter: "blur(0px)" },
+            whileInView: { opacity: 1, y: 0 },
             viewport: { once: true, amount: 0.05 },
           }
         : {
-            animate: { opacity: 1, y: 0, filter: "blur(0px)" },
+            animate: { opacity: 1, y: 0 },
           })}
       transition={{
         duration,
@@ -269,12 +268,11 @@ export function BlurRevealText({
             initial={{
               opacity: 0,
               y: MOTION.blurReveal.y,
-              filter: `blur(${MOTION.blurReveal.blur}px)`,
             }}
-            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            animate={{ opacity: 1, y: 0 }}
             transition={{
-              duration: 0.5,
-              delay: delay + index * stagger,
+              duration: 0.26,
+              delay: delay + index * Math.min(stagger, 0.025),
               ease: MOTION.easeOut,
             }}
             className={cn("inline-block", isHighlighted && highlightClassName)}

@@ -103,7 +103,8 @@ function buildCrOfflineReply(
   }
 
   // Default concise CR/GR status + recommendations
-  const onlinePkr = snapshot.summary.onlineCollectedPkr ?? 0;
+  const settledOnlinePkr = snapshot.summary.settledOnlinePkr ?? 0;
+  const settledCashPkr = snapshot.summary.settledCashPkr ?? 0;
   const cashPkr = snapshot.summary.cashCollectedPkr ?? snapshot.summary.totalCollectedPkr;
   const ownFeeLabel =
     snapshot.staff.ownFeeStatus === "verified"
@@ -114,8 +115,8 @@ function buildCrOfflineReply(
 
   lines.push("**Your Live Dashboard Summary**");
   lines.push(`- **Students:** ${snapshot.summary.totalStudents} active (**${snapshot.summary.paidVerifiedCount}** verified, **${snapshot.summary.pendingUnpaidCount}** pending${snapshot.summary.rejectedCount > 0 ? `, **${snapshot.summary.rejectedCount}** rejected` : ""})`);
-  lines.push(`- **Online / EasyPaisa Collected:** ${formatPkr(onlinePkr)} · **Physical Cash Collected:** ${formatPkr(cashPkr)}`);
-  lines.push(`- **Settled with Admin:** ${formatPkr(snapshot.summary.approvedTransfersPkr)} · **Remaining Balance Due:** ${formatPkr(snapshot.summary.remainingDuePkr)}`);
+  lines.push(`- **Total Collected:** ${formatPkr(cashPkr)} · **Settled with Admin:** ${formatPkr(snapshot.summary.approvedTransfersPkr)} (**Cash:** ${formatPkr(settledCashPkr)} · **Online / EasyPaisa:** ${formatPkr(settledOnlinePkr)})`);
+  lines.push(`- **Remaining Balance Due:** ${formatPkr(snapshot.summary.remainingDuePkr)}`);
   lines.push(`- **Your Own Fee:** **${ownFeeLabel}**`);
   lines.push(`- **Passes:** ${snapshot.event.crPassesEnabled ? "OPEN in Passes tab" : "Currently OFF by Admin (opens after registrations complete)"}`);
   if (snapshot.summary.remainingDuePkr > 0) {
@@ -131,9 +132,9 @@ function buildAdminOfflineReply(snapshot: AdminAiContextSnapshot): string {
   const lines: string[] = [
     `Live AI providers are temporarily busy, so here is your live **Admin Portal Summary** for **${snapshot.staff.fullName}**:`,
     "",
-    `- **Active Registrations:** ${snapshot.overall.totalActiveRegistrations} (**${snapshot.overall.approvedRegistrations}** approved, **${snapshot.overall.pendingRegistrations}** pending)`,
-    `- **Online Collected:** ${formatPkr(snapshot.overall.onlineCollectedPkr)}`,
-    `- **Cash Collected:** ${formatPkr(snapshot.overall.cashCollectedPkr)} (**${formatPkr(snapshot.overall.cashOutstandingPkr)}** outstanding)`,
+    `- **Active Registrations:** ${snapshot.overall.totalActiveRegistrations} (**${snapshot.overall.approvedRegistrations}** approved, **${snapshot.overall.pendingRegistrations}** pending, **${snapshot.overall.rejectedRegistrations}** rejected)`,
+    `- **Online / EasyPaisa Total:** ${formatPkr(snapshot.overall.onlineCollectedPkr)} (Student: ${formatPkr(snapshot.overall.studentOnlineCollectedPkr)} + CR/GR Online: ${formatPkr(snapshot.overall.crOnlineSettledPkr)})`,
+    `- **Physical Cash Handed Over:** ${formatPkr(snapshot.overall.physicalCashHandedOverPkr)} · **CR/GR Intake:** ${formatPkr(snapshot.overall.cashCollectedPkr)} (**${formatPkr(snapshot.overall.cashOutstandingPkr)}** due)`,
     `- **Pending CR/GR Settlements:** ${snapshot.overall.pendingTransfersCount} (**${formatPkr(snapshot.overall.pendingTransfersTotalPkr)}**)`,
     `- **CR/GR Passes Tab:** ${snapshot.event.crPassesEnabled ? "OPEN" : "OFF (waiting for registrations to complete)"}`,
   ];

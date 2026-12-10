@@ -2,7 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { checkStaffSession } from "@/lib/auth/staff";
 import { buildAiContextForUser } from "@/lib/ai/context";
-import { buildChatSystemPrompt, sanitizeHumanAiReply } from "@/lib/ai/prompts";
+import {
+  buildChatSystemPrompt,
+  resolveAiLanguage,
+  sanitizeHumanAiReply,
+} from "@/lib/ai/prompts";
 import { detectAiGuardrailViolation } from "@/lib/ai/guardrails";
 import { enforceAiRateLimit } from "@/lib/ai/rate-limit";
 import { AiRouterError, callAi } from "@/lib/ai/router";
@@ -82,10 +86,10 @@ function buildRelevantActionLinks(
       label:
         snapshot.scope === "cr_gr"
           ? snapshot.event.crPassesEnabled
-            ? "Check Status & Passes"
-            : "Check Registration Status"
+            ? "Students & Passes"
+            : "Students Status"
           : "View Status Portal",
-      href: snapshot.scope === "cr_gr" ? "/cr/status" : "/status",
+      href: snapshot.scope === "cr_gr" ? "/cr?tab=collect" : "/status",
     });
   }
 
@@ -183,7 +187,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const resolvedLang = "en" as const;
+    const resolvedLang = resolveAiLanguage(parsed.data.message, parsed.data.language);
     const scope =
       session.profile.role === "admin" || session.profile.role === "super_admin"
         ? "admin"

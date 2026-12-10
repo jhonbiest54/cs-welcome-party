@@ -54,9 +54,12 @@ const crIntakeSchema = z
       .trim()
       .optional()
       .nullable()
-      .refine((p) => !p || p.startsWith("online/"), {
-        message: "Invalid receipt reference",
-      }),
+      .refine(
+        (p) => !p || /^online\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$/i.test(p),
+        {
+          message: "Invalid receipt reference",
+        }
+      ),
   })
   .superRefine((val, ctx) => {
     if (val.payMethod !== "cash") {

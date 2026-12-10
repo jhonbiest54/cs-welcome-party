@@ -6,6 +6,7 @@ import {
   syncCrHandoverAfterApproval,
 } from "@/lib/admin/sync-cr-handover";
 import { issueOrRegeneratePassForRegistration } from "@/lib/pass/renderer";
+import { sendPushToRegistrations } from "@/lib/notifications/web-push";
 
 const schema = z.object({
   id: z.string().uuid("Invalid registration ID"),
@@ -40,6 +41,13 @@ export async function POST(request: NextRequest) {
       targetId: parsed.data.id,
       meta: { regId: result.regId, cardPath: result.cardPath },
     });
+
+    void sendPushToRegistrations([parsed.data.id], {
+      title: "Registration Approved!",
+      body: `Your registration (${result.regId}) is verified and approved. Check Status for updates.`,
+      url: `/status?regId=${encodeURIComponent(result.regId)}`,
+      tag: `reg-approved-${result.regId}`,
+    }).catch(() => {});
 
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {

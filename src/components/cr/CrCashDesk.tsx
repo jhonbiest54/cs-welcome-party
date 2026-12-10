@@ -832,9 +832,9 @@ function CashDeskInner({
     setBusy(true);
     try {
       const compressed = await compressImageClient(file, {
-        maxLongEdge: 1400,
-        quality: 0.78,
-        maxBytes: 550 * 1024,
+        maxLongEdge: 1600,
+        quality: 0.8,
+        maxBytes: 700 * 1024,
         centerFace: false,
       });
       const fd = new FormData();

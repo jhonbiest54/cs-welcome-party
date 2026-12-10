@@ -44,9 +44,8 @@ export default async function AdminCashPage() {
       .in("role", ["cr", "gr"]),
     admin
       .from("registrations")
-      .select("id, reg_id, full_name, phone, cnic, collected_by_staff_id, amount, status, created_at")
-      .eq("pay_method", "cash")
-      .neq("status", "rejected")
+      .select("id, reg_id, full_name, phone, cnic, collected_by_staff_id, amount, status, pay_method, created_at")
+      .not("collected_by_staff_id", "is", null)
       .order("created_at", { ascending: true }),
     admin
       .from("cash_handovers")
@@ -167,8 +166,11 @@ export default async function AdminCashPage() {
 
   const rows: CrCashSummaryItem[] = (crList ?? [])
     .map((cr) => {
-      const entries = (cashRegs ?? []).filter(
+      const allAssigned = (cashRegs ?? []).filter(
         (r) => r.collected_by_staff_id === cr.user_id
+      );
+      const entries = allAssigned.filter(
+        (r) => r.pay_method === "cash" && r.status !== "rejected"
       );
       const collected = entries.reduce((acc, r) => acc + r.amount, 0);
       const approvedTotal = entries
@@ -189,6 +191,11 @@ export default async function AdminCashPage() {
         .filter((r) => r.status === "pending")
         .map((r) => r.id);
 
+      const approvedCount = allAssigned.filter((r) => r.status === "approved").length;
+      const pendingCount = allAssigned.filter((r) => r.status === "pending").length;
+      const resubmitCount = allAssigned.filter((r) => r.status === "resubmit").length;
+      const rejectedCount = allAssigned.filter((r) => r.status === "rejected").length;
+
       const pendingTransfers = (crTransfers ?? [])
         .filter((t) => t.cr_staff_id === cr.user_id && t.status === "pending")
         .map((t) => ({
@@ -204,6 +211,18 @@ export default async function AdminCashPage() {
         role: cr.role as "cr" | "gr",
         classLabel: `${(cr.assigned_program ?? "").toUpperCase()} Sem ${cr.assigned_semester ?? ""} (${cr.assigned_section ?? ""})`,
         totalStudents: entries.length,
+        approvedCount,
+        pendingCount,
+        resubmitCount,
+        rejectedCount,
+        students: allAssigned.map((s) => ({
+          id: s.id,
+          regId: s.reg_id,
+          fullName: s.full_name,
+          status: s.status,
+          amount: s.amount,
+          payMethod: s.pay_method,
+        })),
         photoReadyPendingIds,
         collected,
         handedOver,

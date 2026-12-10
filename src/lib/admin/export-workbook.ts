@@ -74,7 +74,6 @@ export async function generateAdminWorkbookBuffer(options?: {
 
   const regs = registrations ?? [];
   const staff = staffList ?? [];
-  const handoverRows = handovers ?? [];
   const transferRows = crTransfers ?? [];
   const accounts = paymentAccounts ?? [];
   const passRows = passes ?? [];
@@ -196,45 +195,65 @@ export async function generateAdminWorkbookBuffer(options?: {
         { header: "Role", key: "role", width: 10 },
         { header: "Email", key: "email", width: 28 },
         { header: "Assigned Class", key: "cls", width: 22 },
-        { header: "Students", key: "submitted", width: 14 },
+        { header: "Students", key: "submitted", width: 12 },
         { header: "Approved", key: "approved", width: 12 },
         { header: "Pending", key: "pending", width: 12 },
-        { header: "Cash Collected (PKR)", key: "collected", width: 22 },
-        { header: "Handed Over (PKR)", key: "handed", width: 22 },
-        { header: "Outstanding (PKR)", key: "outstanding", width: 22 },
+        { header: "Resubmit", key: "resubmit", width: 12 },
+        { header: "Rejected", key: "rejected", width: 12 },
+        { header: "Cash Collected (PKR)", key: "collected", width: 20 },
+        { header: "Cash Settled (PKR)", key: "settledCash", width: 18 },
+        { header: "Online Settled (PKR)", key: "settledOnline", width: 20 },
+        { header: "Total Settled (PKR)", key: "handed", width: 20 },
+        { header: "Balance Due (PKR)", key: "outstanding", width: 20 },
       ]
     : [
         { header: "Name", key: "name", width: 24 },
         { header: "Role", key: "role", width: 10 },
         { header: "Assigned Class", key: "cls", width: 24 },
-        { header: "Students", key: "submitted", width: 14 },
+        { header: "Students", key: "submitted", width: 12 },
         { header: "Approved", key: "approved", width: 12 },
         { header: "Pending", key: "pending", width: 12 },
-        { header: "Cash Collected (PKR)", key: "collected", width: 22 },
-        { header: "Handed Over (PKR)", key: "handed", width: 22 },
-        { header: "Outstanding (PKR)", key: "outstanding", width: 22 },
+        { header: "Resubmit", key: "resubmit", width: 12 },
+        { header: "Rejected", key: "rejected", width: 12 },
+        { header: "Cash Collected (PKR)", key: "collected", width: 20 },
+        { header: "Cash Settled (PKR)", key: "settledCash", width: 18 },
+        { header: "Online Settled (PKR)", key: "settledOnline", width: 20 },
+        { header: "Total Settled (PKR)", key: "handed", width: 20 },
+        { header: "Balance Due (PKR)", key: "outstanding", width: 20 },
       ];
 
   const crStaff = staff.filter((s) => s.role === "cr" || s.role === "gr");
   for (const s of crStaff) {
-    const crRegs = regs.filter(
-      (r) => r.collected_by_staff_id === s.user_id && r.status !== "rejected"
+    const allAssigned = regs.filter((r) => r.collected_by_staff_id === s.user_id);
+    const crRegs = allAssigned.filter(
+      (r) => r.pay_method === "cash" && r.status !== "rejected"
     );
     const collected = sumAmount(crRegs);
-    const handed = handoverRows
-      .filter((h) => h.cr_gr_staff_id === s.user_id)
-      .reduce((acc, h) => acc + (h.amount || 0), 0);
+    const approvedTransfers = transferRows.filter(
+      (t) => t.cr_staff_id === s.user_id && t.status === "approved"
+    );
+    const settledCash = approvedTransfers
+      .filter((t) => t.transfer_method === "cash")
+      .reduce((acc, t) => acc + (t.amount || 0), 0);
+    const settledOnline = approvedTransfers
+      .filter((t) => t.transfer_method !== "cash")
+      .reduce((acc, t) => acc + (t.amount || 0), 0);
+    const handed = settledCash + settledOnline;
 
     const rowData: Record<string, string | number> = {
       name: sanitizeCell(s.full_name),
       role: s.role.toUpperCase(),
       cls: `${(s.assigned_program ?? "").toUpperCase()} Sem ${s.assigned_semester ?? ""} (${s.assigned_section ?? ""})`,
       submitted: crRegs.length,
-      approved: crRegs.filter((r) => r.status === "approved").length,
-      pending: crRegs.filter((r) => r.status === "pending").length,
+      approved: allAssigned.filter((r) => r.status === "approved").length,
+      pending: allAssigned.filter((r) => r.status === "pending").length,
+      resubmit: allAssigned.filter((r) => r.status === "resubmit").length,
+      rejected: allAssigned.filter((r) => r.status === "rejected").length,
       collected,
+      settledCash,
+      settledOnline,
       handed,
-      outstanding: collected - handed,
+      outstanding: Math.max(0, collected - handed),
     };
     if (isSuperAdmin) rowData.email = sanitizeCell(s.email);
     crWs.addRow(rowData);
@@ -254,6 +273,10 @@ export async function generateAdminWorkbookBuffer(options?: {
             8: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
             9: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
             10: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            11: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            12: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            13: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            14: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
           }
         : {
             4: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
@@ -262,6 +285,10 @@ export async function generateAdminWorkbookBuffer(options?: {
             7: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
             8: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
             9: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            10: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            11: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            12: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+            13: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
           },
     },
   });
@@ -287,9 +314,14 @@ export async function generateAdminWorkbookBuffer(options?: {
       { header: "Checked In", key: "checkedIn", width: 14 },
     ];
     for (const r of rows) {
+      const collector = r.collected_by_staff_id
+        ? staffById.get(r.collected_by_staff_id)
+        : undefined;
       const source =
         r.pay_method === "cash"
-          ? staffById.get(r.collected_by_staff_id ?? "")?.full_name ?? "CR"
+          ? collector
+            ? `${collector.full_name} (${collector.role.toUpperCase()})`
+            : "CR"
           : isSuperAdmin
             ? accountById.get(r.paid_to_account_id ?? "")?.label ?? r.pay_method
             : r.pay_method.toUpperCase();
@@ -569,19 +601,22 @@ export async function generateAdminWorkbookBuffer(options?: {
   // 11. CR Settlements (cr_transfers)
   const transferWs = wb.addWorksheet("CR Settlements");
   transferWs.columns = [
-    { header: "CR Name", key: "crName", width: 24 },
+    { header: "CR / GR Name", key: "crName", width: 24 },
+    { header: "Role", key: "role", width: 10 },
     { header: "Amount (PKR)", key: "amount", width: 15 },
     { header: "Method", key: "method", width: 14 },
     { header: "TRX ID", key: "trxId", width: 20, style: { numFmt: "@" } },
     { header: "Status", key: "status", width: 14 },
-    { header: "CR Notes", key: "notes", width: 28 },
+    { header: "CR / GR Notes", key: "notes", width: 28 },
     { header: "Admin Notes", key: "adminNotes", width: 28 },
     { header: "Submitted At (PKT)", key: "createdAt", width: 22 },
     { header: "Reviewed At (PKT)", key: "reviewedAt", width: 22 },
   ];
   for (const t of transferRows) {
+    const senderProf = staffById.get(t.cr_staff_id);
     transferWs.addRow({
-      crName: sanitizeCell(staffById.get(t.cr_staff_id)?.full_name ?? "CR"),
+      crName: sanitizeCell(senderProf?.full_name ?? "CR"),
+      role: (senderProf?.role ?? "cr").toUpperCase(),
       amount: t.amount,
       method: t.transfer_method.toUpperCase(),
       trxId: sanitizeCell(t.trx_id),
@@ -593,14 +628,14 @@ export async function generateAdminWorkbookBuffer(options?: {
     });
   }
   applyOrangeSheetTheme(transferWs, {
-    reportTitle: "AWKUM CS PARTY 2026 — CR SETTLEMENT TRANSFERS",
+    reportTitle: "AWKUM CS PARTY 2026 — CR & GR SETTLEMENT TRANSFERS",
     subtitle: `${scopeLabel} · ${transferRows.length} Settlements · Generated ${generatedPkt} PKT`,
     totalsRow: {
       labelCol: 1,
       label: "APPROVED / TOTALS",
       formulas: {
-        2: (a, b, c) => `SUMIF(E${a}:E${b},"APPROVED",${c}${a}:${c}${b})`,
-        5: (a, b, c) => `COUNTIF(${c}${a}:${c}${b},"APPROVED")`,
+        3: (a, b, c) => `SUMIF(F${a}:F${b},"APPROVED",${c}${a}:${c}${b})`,
+        6: (a, b, c) => `COUNTIF(${c}${a}:${c}${b},"APPROVED")`,
       },
     },
   });
@@ -673,7 +708,7 @@ export async function generateAdminWorkbookBuffer(options?: {
       item: "CR/GR Online / EasyPaisa Settlements",
       amount: hasTransfers
         ? {
-            formula: `SUMIFS('CR Settlements'!B4:B${transferLastRow},'CR Settlements'!C4:C${transferLastRow},"<>CASH",'CR Settlements'!E4:E${transferLastRow},"APPROVED")`,
+            formula: `SUMIFS('CR Settlements'!C4:C${transferLastRow},'CR Settlements'!D4:D${transferLastRow},"<>CASH",'CR Settlements'!F4:F${transferLastRow},"APPROVED")`,
           }
         : 0,
       notes: "Approved CR/GR online/bank transfers",
@@ -687,7 +722,7 @@ export async function generateAdminWorkbookBuffer(options?: {
       item: "Physical Cash Handed Over by CRs/GRs",
       amount: hasTransfers
         ? {
-            formula: `SUMIFS('CR Settlements'!B4:B${transferLastRow},'CR Settlements'!C4:C${transferLastRow},"CASH",'CR Settlements'!E4:E${transferLastRow},"APPROVED")`,
+            formula: `SUMIFS('CR Settlements'!C4:C${transferLastRow},'CR Settlements'!D4:D${transferLastRow},"CASH",'CR Settlements'!F4:F${transferLastRow},"APPROVED")`,
           }
         : 0,
       notes: "Approved physical cash handovers received by Admin",

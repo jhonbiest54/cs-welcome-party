@@ -1,5 +1,7 @@
 "use client";
 
+import { playNotificationTone } from "@/lib/client/notify-sound";
+
 export function isBrowserNotificationSupported(): boolean {
   return typeof window !== "undefined" && "Notification" in window;
 }
@@ -167,4 +169,90 @@ export function sendBrowserNotification(
   } catch {
     // ignore
   }
+}
+
+function urlBase64ToUint8Array(base64String: string): ArrayBuffer {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray.buffer;
+}
+
+export async function ensureWebPushSubscription(params: {
+  scope: "student" | "staff";
+  regId?: string;
+  phone?: string;
+}): Promise<{ ok: boolean; subscribed: boolean; reason?: string }> {
+  if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+    return { ok: false, subscribed: false, reason: "unsupported" };
+  }
+  if (Notification.permission !== "granted") {
+    return { ok: false, subscribed: false, reason: "permission_not_granted" };
+  }
+
+  try {
+    const reg = await registerNotificationServiceWorker();
+    if (!reg) return { ok: false, subscribed: false, reason: "sw_failed" };
+
+    const keyRes = await fetch("/api/push/subscribe", { cache: "no-store" });
+    const keyJson = (await keyRes.json().catch(() => null)) as {
+      enabled?: boolean;
+      publicKey?: string | null;
+    } | null;
+
+    if (!keyJson?.enabled || !keyJson.publicKey) {
+      return { ok: true, subscribed: false, reason: "vapid_not_configured" };
+    }
+
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyJson.publicKey),
+      });
+    }
+
+    const jsonSub = sub.toJSON();
+    if (!jsonSub.endpoint || !jsonSub.keys?.p256dh || !jsonSub.keys?.auth) {
+      return { ok: false, subscribed: false, reason: "invalid_subscription" };
+    }
+
+    const saveRes = await fetch("/api/push/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        scope: params.scope,
+        regId: params.regId,
+        phone: params.phone,
+        subscription: {
+          endpoint: jsonSub.endpoint,
+          keys: {
+            p256dh: jsonSub.keys.p256dh,
+            auth: jsonSub.keys.auth,
+          },
+        },
+      }),
+    });
+
+    return { ok: saveRes.ok, subscribed: saveRes.ok };
+  } catch {
+    return { ok: false, subscribed: false, reason: "error" };
+  }
+}
+
+export function attachServiceWorkerToneListener(): () => void {
+  if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
+    return () => {};
+  }
+  const onMessage = (event: MessageEvent) => {
+    if (event.data && event.data.type === "PUSH_RECEIVED") {
+      playNotificationTone();
+    }
+  };
+  navigator.serviceWorker.addEventListener("message", onMessage);
+  return () => navigator.serviceWorker.removeEventListener("message", onMessage);
 }

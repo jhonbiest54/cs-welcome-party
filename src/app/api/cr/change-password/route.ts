@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
 import { checkStaffSession } from "@/lib/auth/staff";
+import { enforceRateLimit } from "@/lib/redis/ratelimit";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { recordStaffPasswordSnapshot } from "@/lib/security/staff-credential-vault";
@@ -43,6 +44,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { error: "Staff authorization failed." },
       { status: session.code === "UNAUTHENTICATED" ? 401 : 403 }
+    );
+  }
+
+  const rl = await enforceRateLimit("changePassword", session.userId);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many password attempts. Please try again in 10 minutes." },
+      { status: 429 }
     );
   }
 

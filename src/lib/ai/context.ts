@@ -231,7 +231,7 @@ async function buildCrContext(
       .select("id, amount, transfer_method, trx_id, notes, status, admin_notes, created_at")
       .eq("cr_staff_id", profile.user_id)
       .order("created_at", { ascending: false })
-      .limit(100),
+      .limit(500),
     supabase
       .from("event_settings")
       .select(
@@ -477,8 +477,9 @@ async function buildAdminContext(
   const approvedRegistrations = regList.filter((r) => r.status === "approved").length;
   const pendingRegistrations = regList.filter((r) => r.status === "pending").length;
   const resubmitRegistrations = regList.filter((r) => r.status === "resubmit").length;
+  const rejectedRegistrations = regList.filter((r) => r.status === "rejected").length;
 
-  const onlineCollectedPkr = nonRejected
+  const studentOnlineCollectedPkr = nonRejected
     .filter((r) => r.pay_method !== "cash")
     .reduce((sum, r) => sum + Number(r.amount || 0), 0);
 
@@ -487,19 +488,53 @@ async function buildAdminContext(
   const cashApprovedTotalPkr = cashRegs
     .filter((r) => r.status === "approved")
     .reduce((sum, r) => sum + Number(r.amount || 0), 0);
-  const cashHandedOverPkr = Math.max(
+
+  const crOnlineSettled = transferList
+    .filter((t) => t.status === "approved" && t.transfer_method !== "cash")
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+  const crCashHandoversOnly = transferList
+    .filter((t) => t.status === "approved" && t.transfer_method === "cash")
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+  const totalCrSettledAll = Math.max(
     handoverList.reduce((sum, h) => sum + Number(h.amount || 0), 0),
+    crCashHandoversOnly + crOnlineSettled,
     cashApprovedTotalPkr
   );
-  const cashOutstandingPkr = Math.max(0, cashCollectedPkr - cashHandedOverPkr);
+  const physicalCashHandedOverPkr = Math.max(0, totalCrSettledAll - crOnlineSettled);
+  const onlineCollectedPkr = studentOnlineCollectedPkr + crOnlineSettled;
+  const cashHandedOverPkr = physicalCashHandedOverPkr;
+  const cashOutstandingPkr = Math.max(0, cashCollectedPkr - totalCrSettledAll);
 
   let todaySubmissionsCount = 0;
   let todayCollectedPkr = 0;
+  let todayCashPkr = 0;
+  let todayOnlinePkr = 0;
   for (const r of nonRejected) {
     const createdMs = Date.parse(r.created_at);
     if (Number.isFinite(createdMs) && createdMs >= pktStartOfDayMs) {
+      const amt = Number(r.amount || 0);
       todaySubmissionsCount += 1;
-      todayCollectedPkr += Number(r.amount || 0);
+      todayCollectedPkr += amt;
+      if (r.pay_method === "cash") {
+        todayCashPkr += amt;
+      } else {
+        todayOnlinePkr += amt;
+      }
+    }
+  }
+
+  let todayCrTransfersCount = 0;
+  let todayCrTransfersPkr = 0;
+  for (const t of transferList) {
+    if (t.status !== "approved") continue;
+    const createdMs = Date.parse(t.created_at);
+    if (Number.isFinite(createdMs) && createdMs >= pktStartOfDayMs) {
+      const amt = Number(t.amount || 0);
+      todayCrTransfersCount += 1;
+      todayCrTransfersPkr += amt;
+      if (t.transfer_method !== "cash") {
+        todayOnlinePkr += amt;
+      }
     }
   }
 
@@ -523,13 +558,26 @@ async function buildAdminContext(
   const staffNameMap = new Map(crList.map((c) => [c.user_id, c.full_name]));
 
   const crPendingDuesRanking = crList
+    .filter((cr) => cr.active !== false)
     .map((cr) => {
-      const collectedPkr = cashRegs
-        .filter((r) => r.collected_by_staff_id === cr.user_id)
-        .reduce((sum, r) => sum + Number(r.amount || 0), 0);
-      const handedOverPkr = transferList
-        .filter((t) => t.cr_staff_id === cr.user_id && t.status === "approved")
+      const crAllRegs = regList.filter((r) => r.collected_by_staff_id === cr.user_id);
+      const crCashNonRejected = cashRegs.filter(
+        (r) => r.collected_by_staff_id === cr.user_id
+      );
+      const collectedPkr = crCashNonRejected.reduce(
+        (sum, r) => sum + Number(r.amount || 0),
+        0
+      );
+      const approvedCrTransfers = transferList.filter(
+        (t) => t.cr_staff_id === cr.user_id && t.status === "approved"
+      );
+      const settledCashPkr = approvedCrTransfers
+        .filter((t) => t.transfer_method === "cash")
         .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+      const settledOnlinePkr = approvedCrTransfers
+        .filter((t) => t.transfer_method !== "cash")
+        .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+      const handedOverPkr = settledCashPkr + settledOnlinePkr;
       const outstandingPkr = Math.max(0, collectedPkr - handedOverPkr);
       const crPendingCount = pendingTransfers.filter(
         (t) => t.cr_staff_id === cr.user_id
@@ -544,7 +592,14 @@ async function buildAdminContext(
           cr.assigned_semester,
           cr.assigned_section
         ),
+        totalStudents: crCashNonRejected.length,
+        approvedCount: crAllRegs.filter((r) => r.status === "approved").length,
+        pendingCount: crAllRegs.filter((r) => r.status === "pending").length,
+        resubmitCount: crAllRegs.filter((r) => r.status === "resubmit").length,
+        rejectedCount: crAllRegs.filter((r) => r.status === "rejected").length,
         collectedPkr,
+        settledCashPkr,
+        settledOnlinePkr,
         handedOverPkr,
         outstandingPkr,
         pendingTransfersCount: crPendingCount,
@@ -557,8 +612,7 @@ async function buildAdminContext(
         b.pendingTransfersCount - a.pendingTransfersCount ||
         b.collectedPkr - a.collectedPkr ||
         a.fullName.localeCompare(b.fullName)
-    )
-    .slice(0, 25);
+    );
 
   const longestWaitingSettlements = [...pendingTransfers]
     .sort(
@@ -633,26 +687,18 @@ async function buildAdminContext(
     );
   }
 
-  const crOnlineSettled = transferList
-    .filter((t) => t.status === "approved" && t.transfer_method !== "cash")
-    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
-  const crCashHandoversOnly = transferList
-    .filter((t) => t.status === "approved" && t.transfer_method === "cash")
-    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
-  const totalCrSettledAll = Math.max(
-    handoverList.reduce((sum, h) => sum + Number(h.amount || 0), 0),
-    crCashHandoversOnly + crOnlineSettled,
-    cashApprovedTotalPkr
-  );
-  const physicalCashHandedOverPkr = Math.max(0, totalCrSettledAll - crOnlineSettled);
   const financeOutflows = calculateOutflowsAndNet({
-    onlineCollectedTotal: onlineCollectedPkr + crOnlineSettled,
+    onlineCollectedTotal: onlineCollectedPkr,
     physicalCashHandedOver: physicalCashHandedOverPkr,
     crCashCollectedTotal: cashCollectedPkr,
     totalCrSettled: totalCrSettledAll,
     cashOutstanding: cashOutstandingPkr,
     expenses: expenseRows,
   });
+
+  const activeCrGrList = crList.filter((c) => c.active !== false);
+  const crCount = activeCrGrList.filter((c) => c.role === "cr").length;
+  const grCount = activeCrGrList.filter((c) => c.role === "gr").length;
 
   return {
     scope: "admin",
@@ -674,16 +720,28 @@ async function buildAdminContext(
       approvedRegistrations,
       pendingRegistrations,
       resubmitRegistrations,
+      rejectedRegistrations,
       onlineCollectedPkr,
+      studentOnlineCollectedPkr,
+      crOnlineSettledPkr: crOnlineSettled,
       cashCollectedPkr,
       cashHandedOverPkr,
+      physicalCashHandedOverPkr,
+      totalCrSettledPkr: totalCrSettledAll,
       cashOutstandingPkr,
       todaySubmissionsCount,
       todayCollectedPkr,
+      todayCashPkr,
+      todayOnlinePkr,
+      todayCrTransfersCount,
+      todayCrTransfersPkr,
       pendingTransfersCount,
       pendingTransfersTotalPkr,
       pendingCrOnboardingCount,
       duplicateWarningCount,
+      totalCrGrCount: activeCrGrList.length,
+      crCount,
+      grCount,
     },
     crPendingDuesRanking,
     longestWaitingSettlements,

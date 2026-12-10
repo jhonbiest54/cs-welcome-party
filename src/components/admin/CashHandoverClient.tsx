@@ -33,6 +33,7 @@ import { Button, Card, Input, LoadMoreControls, Modal, useToast } from "@/compon
 import { CameraCaptureModal } from "@/components/ui/CameraCaptureModal";
 import { AdminReceiptReadout } from "@/components/ai/AdminReceiptReadout";
 import { AiDraftAssistant } from "@/components/ai/AiDraftAssistant";
+import { CrGrReportsPanel } from "@/components/admin/CrGrReportsPanel";
 import { compressImageClient } from "@/lib/client/compress-image";
 import { parseTransferNotes } from "@/lib/format/transfer-notes";
 import { compareByLatestRequestDesc } from "@/lib/admin/sort-cr-requests";
@@ -56,6 +57,18 @@ export interface CrCashSummaryItem {
   role: "cr" | "gr";
   classLabel: string;
   totalStudents: number;
+  approvedCount?: number;
+  pendingCount?: number;
+  resubmitCount?: number;
+  rejectedCount?: number;
+  students?: Array<{
+    id: string;
+    regId: string;
+    fullName: string;
+    status: string;
+    amount: number;
+    payMethod: string;
+  }>;
   photoReadyPendingIds: string[];
   collected: number;
   handedOver: number;
@@ -258,7 +271,7 @@ export function CashHandoverClient({
     });
   }, [reviewTransfer?.id]);
 
-  const [activeTab, setActiveTab] = useState<"cards" | "requests" | "passes">("cards");
+  const [activeTab, setActiveTab] = useState<"cards" | "reports" | "requests" | "passes">("cards");
   const [passesRows, setPassesRows] = useState<PassesHandoverItem[]>(
     initialPassesHandoverRows
   );
@@ -780,14 +793,19 @@ export function CashHandoverClient({
         </div>
       </div>
 
-      {/* 3-Tab Switcher */}
-      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#e7dfd4] bg-white p-1.5 shadow-xs">
+      {/* 4-Tab Switcher */}
+      <div className="grid grid-cols-4 gap-1.5 rounded-2xl border border-[#e7dfd4] bg-white p-1.5 shadow-xs">
         {(
           [
             {
               id: "cards",
               shortLabel: `CR/GR (${rows.length})`,
               label: `CR & GR Cards (${rows.length})`,
+            },
+            {
+              id: "reports",
+              shortLabel: `Reports`,
+              label: `Reports (${rows.length})`,
             },
             {
               id: "requests",
@@ -834,6 +852,9 @@ export function CashHandoverClient({
           );
         })}
       </div>
+
+      {/* Section-Wise CR & GR Reports Tab */}
+      {activeTab === "reports" && <CrGrReportsPanel rows={rows} />}
 
       {/* Unified Payment Requests & History Tab */}
       {activeTab === "requests" && (

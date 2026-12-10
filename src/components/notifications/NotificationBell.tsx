@@ -14,11 +14,17 @@ import {
   RefreshCw,
 } from "lucide-react";
 import {
+  attachServiceWorkerToneListener,
   enableBrowserNotifications,
+  ensureWebPushSubscription,
   getBrowserNotificationPref,
   sendBrowserNotification,
   setBrowserNotificationPref,
 } from "@/lib/client/browser-notify";
+import {
+  playNotificationTone,
+  unlockNotificationAudio,
+} from "@/lib/client/notify-sound";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { safeRandomId } from "@/lib/client/safe-id";
 import { Modal, LoadMoreControls, useToast } from "@/components/ui";
@@ -173,9 +179,12 @@ export function NotificationBell({
             );
             for (const f of nextItems) seenIdsRef.current.add(f.id);
 
-            if (notifyNew && fresh.length > 0 && browserEnabledRef.current) {
-              const top = fresh[0];
-              sendBrowserNotification(top.title, top.body, top.id);
+            if (notifyNew && fresh.length > 0) {
+              playNotificationTone();
+              if (browserEnabledRef.current) {
+                const top = fresh[0];
+                sendBrowserNotification(top.title, top.body, top.id);
+              }
             }
           }
 
@@ -198,6 +207,7 @@ export function NotificationBell({
 
   useEffect(() => {
     void fetchFeed(false);
+    const detachSwTone = attachServiceWorkerToneListener();
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
         void fetchFeed(true);
@@ -264,6 +274,7 @@ export function NotificationBell({
     window.addEventListener("awkum-sync-notifications", onManualSync);
 
     return () => {
+      detachSwTone();
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
       window.removeEventListener("awkum-sync-notifications", onManualSync);
       clearInterval(interval);
@@ -315,6 +326,7 @@ export function NotificationBell({
 
     setTogglingNotify(true);
     try {
+      unlockNotificationAudio();
       const res = await enableBrowserNotifications(storageKey);
       if (!res.ok) {
         const msg = res.reason ?? "Could not enable browser notifications.";
@@ -324,6 +336,8 @@ export function NotificationBell({
       }
       setBrowserEnabled(true);
       browserEnabledRef.current = true;
+      void ensureWebPushSubscription({ scope: "staff" });
+      playNotificationTone(true);
       pushToast("Browser notifications activated!", "success");
     } finally {
       setTogglingNotify(false);

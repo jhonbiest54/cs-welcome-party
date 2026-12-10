@@ -112,8 +112,9 @@ function OwnFeeInner({
     setUploading(true);
     try {
       const compressed = await compressImageClient(file, {
-        maxLongEdge: 1080,
-        quality: 0.72,
+        maxLongEdge: 1600,
+        quality: 0.8,
+        maxBytes: 700 * 1024,
       });
       const fd = new FormData();
       fd.set("purpose", "receipt");

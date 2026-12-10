@@ -7,6 +7,9 @@ import { getServerEnv } from "@/lib/env";
  */
 export function isAuthorizedCronRequest(request: NextRequest): boolean {
   const { CRON_SECRET } = getServerEnv();
+  if (!CRON_SECRET || CRON_SECRET.length < 16) {
+    return false;
+  }
   const authHeader = request.headers.get("authorization") ?? "";
   const expected = `Bearer ${CRON_SECRET}`;
   const a = Buffer.from(authHeader, "utf8");

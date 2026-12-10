@@ -5,6 +5,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
 import { revalidateAdminAndCrPaths } from "@/lib/admin/sync-cr-handover";
 import { issueOrRegeneratePassForRegistration } from "@/lib/pass/renderer";
+import { sendPushToRegistrations } from "@/lib/notifications/web-push";
 import { normalizePakPhone } from "@/lib/validation/upload";
 import { normalizeStudentName } from "@/lib/validation/registration";
 
@@ -235,6 +236,19 @@ export async function POST(request: NextRequest) {
     revalidatePath("/admin/expenses");
     revalidatePath("/admin/activity");
     revalidatePath("/status");
+
+    void sendPushToRegistrations([data.id], {
+      title:
+        nextStatus === "rejected"
+          ? "Registration Update"
+          : "Action Needed on Registration",
+      body:
+        nextStatus === "rejected"
+          ? `Your registration (${existingReg.reg_id}) was not approved. Reason: ${data.reason}`
+          : `Please update/resubmit your details for ${existingReg.reg_id}: ${data.reason}`,
+      url: `/status?regId=${encodeURIComponent(existingReg.reg_id)}`,
+      tag: `reg-action-${existingReg.reg_id}`,
+    }).catch(() => {});
 
     return NextResponse.json({
       ok: true,

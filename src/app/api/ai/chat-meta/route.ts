@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { checkStaffSession } from "@/lib/auth/staff";
 import { getAiBotNudgesEnabled } from "@/lib/admin/ai-chat-archive";
 import { buildAiContextForUser } from "@/lib/ai/context";
+import { enforceAiRateLimit } from "@/lib/ai/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,14 @@ export async function GET() {
     return NextResponse.json(
       { error: "Authentication required." },
       { status: session.code === "UNAUTHENTICATED" ? 401 : 403 }
+    );
+  }
+
+  const rl = await enforceAiRateLimit("chat", session.userId);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many AI requests. Please wait a moment." },
+      { status: 429 }
     );
   }
 

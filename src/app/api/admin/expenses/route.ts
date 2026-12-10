@@ -35,9 +35,14 @@ const createExpenseSchema = z
       .string()
       .trim()
       .max(240)
-      .refine((v) => !v || v.startsWith("expenses/") || v.startsWith("online/"), {
-        message: "Invalid receipt storage path.",
-      })
+      .refine(
+        (v) =>
+          !v ||
+          /^(?:expenses|online)\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$/i.test(v),
+        {
+          message: "Invalid receipt storage path.",
+        }
+      )
       .nullable()
       .optional(),
     status: z.enum(["planned", "paid", "reimbursed"]).default("paid"),

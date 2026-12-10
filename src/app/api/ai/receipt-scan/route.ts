@@ -11,6 +11,8 @@ import { enforceAiRateLimit } from "@/lib/ai/rate-limit";
 import { AiRouterError, callAi } from "@/lib/ai/router";
 import type { AiReceiptScanResponseBody } from "@/lib/ai/types";
 
+export const maxDuration = 30;
+
 const MAX_DECODED_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_BASE64_CHARS = 5_600_000;
 const MAX_JSON_BODY_BYTES = 6_000_000;
@@ -320,8 +322,8 @@ export async function POST(request: NextRequest) {
       jsonMode: true,
       maxOutputTokens: 550,
       temperature: 0.1,
-      timeoutMs: 8500,
-      providerOrder: ["gemini", "openrouter"],
+      timeoutMs: 6500,
+      providerOrder: ["gemini", "groq", "openrouter"],
     });
 
     const extraction = normalizeReceiptExtraction(

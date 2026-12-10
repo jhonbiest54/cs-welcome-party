@@ -1,9 +1,23 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+import {
+  enforceRateLimit,
+  getClientIpFromHeaders,
+  hashClientIp,
+} from "@/lib/redis/ratelimit";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const ipHash = hashClientIp(getClientIpFromHeaders(request.headers));
+  const rl = await enforceRateLimit("publicGet", ipHash);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many requests. Please slow down." },
+      { status: 429 }
+    );
+  }
+
   try {
     const admin = createSupabaseAdminClient();
     const [{ data: settings, error: sErr }, { data: accounts, error: aErr }] =

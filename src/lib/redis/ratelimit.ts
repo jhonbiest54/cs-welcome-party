@@ -23,7 +23,10 @@ type LimiterKey =
   | "recover"
   | "scan"
   | "crRegister"
-  | "uploadUrl";
+  | "uploadUrl"
+  | "publicGet"
+  | "changePassword"
+  | "push";
 
 const limiters: Partial<Record<LimiterKey, Ratelimit>> = {};
 
@@ -39,6 +42,9 @@ function getLimiter(key: LimiterKey): Ratelimit {
     scan: { requests: 180, window: "1 m" },
     crRegister: { requests: 30, window: "1 h" },
     uploadUrl: { requests: 15, window: "10 m" },
+    publicGet: { requests: 60, window: "1 m" },
+    changePassword: { requests: 5, window: "10 m" },
+    push: { requests: 20, window: "5 m" },
   };
 
   const cfg = configs[key];
@@ -62,6 +68,16 @@ export async function enforceRateLimit(key: LimiterKey, identifier: string) {
     reset: result.reset,
     limit: result.limit,
   };
+}
+
+export function getClientIpFromHeaders(headers: Headers): string | null {
+  return (
+    headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
+    headers.get("cf-connecting-ip")?.trim() ||
+    headers.get("x-real-ip")?.trim() ||
+    headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    null
+  );
 }
 
 export function hashClientIp(ip: string | null): string {

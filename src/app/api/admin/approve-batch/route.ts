@@ -6,6 +6,7 @@ import {
   syncCrHandoverAfterApproval,
 } from "@/lib/admin/sync-cr-handover";
 import { issueOrRegeneratePassForRegistration } from "@/lib/pass/renderer";
+import { sendPushToRegistrations } from "@/lib/notifications/web-push";
 
 const schema = z.object({
   ids: z.array(z.string().uuid()).min(1).max(10),
@@ -61,6 +62,15 @@ export async function POST(request: NextRequest) {
       failedCount: failed.length,
     },
   });
+
+  if (succeeded.length > 0) {
+    void sendPushToRegistrations(succeeded, {
+      title: "Registration Approved!",
+      body: "Your AWKUM CS Party registration has been verified and approved.",
+      url: "/status",
+      tag: "reg-batch-approved",
+    }).catch(() => {});
+  }
 
   return NextResponse.json({
     ok: true,

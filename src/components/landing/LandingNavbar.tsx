@@ -48,7 +48,10 @@ export function LandingNavbar() {
             />
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-bold text-slate-900 truncate">
+            <p className="text-sm font-bold text-slate-900 truncate sm:hidden">
+              AWKUM CS Party 2026
+            </p>
+            <p className="text-sm font-bold text-slate-900 truncate hidden sm:block">
               AWKUM CS Welcome &amp; Farewell 2026
             </p>
             <p className="text-[11px] text-slate-500 truncate hidden sm:block">

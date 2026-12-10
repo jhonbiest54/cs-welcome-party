@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
       tokenSha256,
       regId: reg?.reg_id ?? "",
       name: reg?.full_name ?? "",
-      cnic: reg?.cnic ?? null,
+      cnic: reg?.cnic ? `****-*******-${reg.cnic.replace(/\D/g, "").slice(-4)}` : null,
       program: reg?.program ?? "",
       semester: reg?.semester ?? 1,
       section: reg?.section ?? "A",
@@ -45,10 +45,13 @@ export async function GET(request: NextRequest) {
     };
   });
 
-  return NextResponse.json({
-    ok: true,
-    generatedAt: new Date().toISOString(),
-    count: items.length,
-    items,
-  });
+  return NextResponse.json(
+    {
+      ok: true,
+      generatedAt: new Date().toISOString(),
+      count: items.length,
+      items,
+    },
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
 }

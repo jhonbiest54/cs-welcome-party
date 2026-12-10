@@ -282,8 +282,9 @@ export function AiCopilotDrawer({
   );
   const [botFirstName, setBotFirstName] = useState<string>("");
   const [ambientEnv, setAmbientEnv] = useState<{
-    env: "sunny" | "rainy" | "chilly" | "night" | "mild";
+    env: "sunny" | "hot" | "rainy" | "chilly" | "night" | "mild";
     label: string;
+    icon: string;
     tempC?: number;
   }>(() => {
     const now = new Date();
@@ -301,19 +302,19 @@ export function AiCopilotDrawer({
       }).format(now)
     );
     const isWinterMonth = pktMonth === 11 || pktMonth === 12 || pktMonth === 1 || pktMonth === 2;
-    const isNightHour = pktHour >= 21 || pktHour < 6;
+    const isNightHour = pktHour >= 20 || pktHour < 6;
     if (isNightHour && isWinterMonth) {
-      return { env: "chilly", label: "Cozy Night" };
+      return { env: "chilly", label: "Cozy Night", icon: "❄️" };
     }
     if (isNightHour) {
-      return { env: "night", label: "Late Night" };
+      return { env: "night", label: "Night", icon: "🌙" };
     }
     if (isWinterMonth) {
-      return { env: "chilly", label: "Cool Day" };
+      return { env: "chilly", label: "Cool Day", icon: "❄️" };
     }
-    if (pktHour >= 5 && pktHour < 12) return { env: "mild", label: "Morning" };
-    if (pktHour >= 12 && pktHour < 17) return { env: "mild", label: "Afternoon" };
-    return { env: "mild", label: "Evening" };
+    if (pktHour >= 5 && pktHour < 12) return { env: "sunny", label: "Morning", icon: "☀️" };
+    if (pktHour >= 12 && pktHour < 17) return { env: "sunny", label: "Afternoon", icon: "☀️" };
+    return { env: "mild", label: "Evening", icon: "🌤️" };
   });
   const [nudgeQuotes, setNudgeQuotes] = useState<
     Array<{ label: string; prompt: string }>
@@ -550,28 +551,35 @@ export function AiCopilotDrawer({
   useEffect(() => {
     let active = true;
     const getTimeSlot = () => {
-      const hr = new Date().getHours();
-      if (hr >= 5 && hr < 12) return "Morning";
-      if (hr >= 12 && hr < 17) return "Afternoon";
-      if (hr >= 17 && hr < 21) return "Evening";
-      return "Late Night";
+      const pktHour = Number(
+        new Intl.DateTimeFormat("en-US", {
+          timeZone: "Asia/Karachi",
+          hour: "numeric",
+          hour12: false,
+        }).format(new Date())
+      );
+      if (pktHour >= 5 && pktHour < 12) return "Morning";
+      if (pktHour >= 12 && pktHour < 17) return "Afternoon";
+      if (pktHour >= 17 && pktHour < 20) return "Evening";
+      return "Night";
     };
 
     const applyAmbientFromWeather = (tempC?: number, weatherCode?: number) => {
-      if (!active) return;
+      if (!active || typeof tempC !== "number") return;
       const slot = getTimeSlot();
-      const isNight = slot === "Late Night";
+      const isNight = slot === "Night";
       const isRainy = typeof weatherCode === "number" && weatherCode >= 51;
-      const isCold = typeof tempC === "number" && tempC <= 15;
+      const isCold = tempC <= 15;
+      const isHot = !isNight && !isRainy && tempC >= 31;
       const isWarmSun =
         !isNight &&
         !isRainy &&
         !isCold &&
-        typeof tempC === "number" &&
-        tempC >= 22 &&
-        (weatherCode === undefined || weatherCode <= 2);
+        !isHot &&
+        tempC >= 20 &&
+        (weatherCode === undefined || weatherCode <= 3);
 
-      const env: "sunny" | "rainy" | "chilly" | "night" | "mild" = isRainy
+      const env: "sunny" | "hot" | "rainy" | "chilly" | "night" | "mild" = isRainy
         ? "rainy"
         : isNight
           ? isCold
@@ -579,25 +587,37 @@ export function AiCopilotDrawer({
             : "night"
           : isCold
             ? "chilly"
-            : isWarmSun
-              ? "sunny"
-              : "mild";
+            : isHot
+              ? "hot"
+              : isWarmSun
+                ? "sunny"
+                : "mild";
 
       const weatherWord = isRainy
         ? "Rainy"
         : isCold
-          ? "Cozy"
-          : isWarmSun
-            ? "Sunny"
-            : slot;
-      const label =
-        typeof tempC === "number"
-          ? `${weatherWord} · ${Math.round(tempC)}°C`
-          : slot;
-      setAmbientEnv({ env, label, tempC });
+          ? isNight
+            ? "Cozy Night"
+            : "Chilly"
+          : isHot
+            ? "Hot"
+            : isWarmSun
+              ? "Sunny"
+              : slot;
+      const icon = isRainy
+        ? "🌧️"
+        : isCold
+          ? "❄️"
+          : isNight
+            ? "🌙"
+            : isHot
+              ? "🔥"
+              : isWarmSun
+                ? "☀️"
+                : "🌤️";
+      const label = `${weatherWord} · ${Math.round(tempC)}°C`;
+      setAmbientEnv({ env, label, icon, tempC });
     };
-
-    applyAmbientFromWeather();
 
     const cacheKey = "awkum_bot_ambient_v1";
     try {
@@ -1210,9 +1230,13 @@ export function AiCopilotDrawer({
     ? "cb-sleepy"
     : isLockedOut || Boolean(errorMsg)
       ? "cb-concerned"
-      : sending || isPoked
-        ? "cb-happy"
-        : `cb-${botMood}`;
+      : sending
+        ? "cb-thinking"
+        : streamingMsgId !== null
+          ? "cb-talking"
+          : isPoked
+            ? "cb-happy"
+            : `cb-${botMood}`;
 
   if (!open) {
     const positionStyle = dragPos
@@ -1280,6 +1304,38 @@ export function AiCopilotDrawer({
             aria-hidden="true"
             className="cb-bot-3d relative w-full h-full flex flex-col items-center justify-center overflow-hidden"
           >
+            {/* Atmospheric Glass / Frost Cracks / Night Stars / Rain Overlay */}
+            <svg
+              viewBox="0 0 48 48"
+              className="pointer-events-none absolute inset-0 w-full h-full"
+              aria-hidden="true"
+            >
+              {ambientEnv.env === "chilly" && (
+                <g stroke="rgba(224,242,254,0.85)" strokeWidth="1" fill="none" strokeLinecap="round">
+                  <path d="M5 14 L12 18 L9 24 M12 18 L17 16" />
+                  <path d="M43 16 L36 20 L39 26 M36 20 L31 19" />
+                  <path d="M14 42 L18 36 L23 39" strokeOpacity="0.65" />
+                  <path d="M34 6 L29 11 L33 14" strokeOpacity="0.7" />
+                </g>
+              )}
+              {ambientEnv.env === "night" && (
+                <g fill="rgba(255,255,255,0.85)">
+                  <circle cx="11" cy="10" r="1.1" />
+                  <circle cx="37" cy="9" r="0.9" />
+                  <circle cx="40" cy="18" r="0.7" fillOpacity="0.7" />
+                  <circle cx="9" cy="21" r="0.7" fillOpacity="0.65" />
+                </g>
+              )}
+              {ambientEnv.env === "rainy" && (
+                <g stroke="rgba(224,242,254,0.75)" strokeWidth="1.2" strokeLinecap="round">
+                  <line x1="11" y1="8" x2="9" y2="14" />
+                  <line x1="38" y1="9" x2="36" y2="15" />
+                  <line x1="13" y1="33" x2="11" y2="39" />
+                  <line x1="37" y1="31" x2="35" y2="37" />
+                </g>
+              )}
+            </svg>
+
             {/* Tracking / Blinking / Closed Sleeping Eyes */}
             <span className="cb-eyes mt-0.5">
               {[0, 1].map((idx) => (
@@ -1290,13 +1346,15 @@ export function AiCopilotDrawer({
                   }`}
                 >
                   <span
-                    className="cb-pupil w-1.5 h-1.5 rounded-full transition-transform duration-75"
+                    className="cb-pupil w-1.5 h-1.5 rounded-full relative transition-transform duration-75"
                     style={{
                       transform: isSleepy
                         ? undefined
                         : `translate3d(${pupilOffset.x}px, ${pupilOffset.y}px, 0)`,
                     }}
-                  />
+                  >
+                    <span className="cb-glint" />
+                  </span>
                 </span>
               ))}
             </span>
@@ -1347,7 +1405,7 @@ export function AiCopilotDrawer({
             }
           : {}),
       }}
-      className={`fixed bottom-2 right-2 left-2 sm:left-auto sm:bottom-6 sm:right-6 z-50 w-auto sm:w-[380px] h-[min(520px,calc(100dvh-1.25rem))] sm:max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-1.25rem)] flex flex-col bg-[#fffdf9] border border-[#e7dfd4] rounded-2xl shadow-[0_18px_42px_rgba(24,20,16,0.14)] overflow-hidden overscroll-contain transition-all duration-200 origin-bottom-right ${
+      className={`fixed bottom-2 right-2 left-2 sm:left-auto sm:bottom-6 sm:right-6 z-50 w-auto sm:w-[390px] h-[min(540px,calc(100dvh-1.25rem))] sm:max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-1.25rem)] flex flex-col bg-[#fffdf9] border border-[#e2d7c7] rounded-3xl shadow-[0_22px_54px_rgba(24,20,16,0.18)] overflow-hidden overscroll-contain transition-all duration-200 origin-bottom-right ${
         panelVisible
           ? "opacity-100 translate-y-0 scale-100"
           : "opacity-0 translate-y-4 scale-95 pointer-events-none"
@@ -1365,13 +1423,39 @@ export function AiCopilotDrawer({
       </button>
 
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-gradient-to-r from-[#FF6B00] to-[#ea580c] text-white shrink-0">
+      <div className="flex items-center justify-between gap-2 px-4 py-3 bg-gradient-to-r from-[#FF6B00] via-[#f97316] to-[#ea580c] text-white shrink-0 shadow-xs">
         <div className="flex items-center gap-2.5 min-w-0">
-          {/* Matching 3D Header Bot Icon (same weather shape, mood & cheeks; eye tracking disabled inside open chat) */}
+          {/* Matching 3D Header Bot Icon (same weather atmosphere, mood & cheeks; eye tracking disabled inside open chat) */}
           <div
             ref={headerBotRef}
-            className={`cb-header-bot-3d w-10 h-10 flex flex-col items-center justify-center shrink-0 overflow-hidden transition-[border-radius,box-shadow] duration-300 ${moodClass} ${envClass}`}
+            className={`cb-header-bot-3d relative w-10 h-10 flex flex-col items-center justify-center shrink-0 overflow-hidden transition-[border-radius,box-shadow] duration-300 ${moodClass} ${envClass}`}
           >
+            <svg
+              viewBox="0 0 48 48"
+              className="pointer-events-none absolute inset-0 w-full h-full"
+              aria-hidden="true"
+            >
+              {ambientEnv.env === "chilly" && (
+                <g stroke="rgba(224,242,254,0.85)" strokeWidth="1" fill="none" strokeLinecap="round">
+                  <path d="M5 14 L12 18 L9 24 M12 18 L17 16" />
+                  <path d="M43 16 L36 20 L39 26 M36 20 L31 19" />
+                  <path d="M34 6 L29 11 L33 14" strokeOpacity="0.7" />
+                </g>
+              )}
+              {ambientEnv.env === "night" && (
+                <g fill="rgba(255,255,255,0.85)">
+                  <circle cx="11" cy="10" r="1.1" />
+                  <circle cx="37" cy="9" r="0.9" />
+                  <circle cx="40" cy="18" r="0.7" fillOpacity="0.7" />
+                </g>
+              )}
+              {ambientEnv.env === "rainy" && (
+                <g stroke="rgba(224,242,254,0.75)" strokeWidth="1.2" strokeLinecap="round">
+                  <line x1="11" y1="8" x2="9" y2="14" />
+                  <line x1="38" y1="9" x2="36" y2="15" />
+                </g>
+              )}
+            </svg>
             <span className="cb-eyes !gap-1.5 mt-0.5">
               {[0, 1].map((idx) => (
                 <span
@@ -1380,7 +1464,9 @@ export function AiCopilotDrawer({
                     isBlinking ? "scale-y-[0.1]" : ""
                   }`}
                 >
-                  <span className="cb-pupil w-1.5 h-1.5 rounded-full" />
+                  <span className="cb-pupil w-1.5 h-1.5 rounded-full relative">
+                    <span className="cb-glint" />
+                  </span>
                 </span>
               ))}
             </span>
@@ -1453,14 +1539,19 @@ export function AiCopilotDrawer({
       >
         {messages.length === 0 ? (
           <div className="space-y-3 py-1">
-            <div className="rounded-xl bg-white border border-[#e7dfd4] p-3 text-[12.5px] text-[#4a4238] leading-relaxed shadow-2xs">
-              <p className="font-semibold text-[#181410] mb-1">
-                Assalam-o-Alaikum {greetingName}!
-              </p>
+            <div className="rounded-2xl bg-gradient-to-br from-white to-[#fff8f1] border border-[#eadfce] p-3.5 text-[12.5px] text-[#4a4238] leading-relaxed shadow-xs">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <p className="font-extrabold text-[#181410]">
+                  Assalam-o-Alaikum {greetingName}!
+                </p>
+                <span className="rounded-full bg-orange-100 border border-orange-200 px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wide text-[#c2410c]">
+                  Live Synced
+                </span>
+              </div>
               <p>
                 {roleScope === "cr_gr"
-                  ? `Welcome to your ${roleWord} AI Assistant. Ask anything about student registration, fee collection, EasyPaisa/Bank numbers, settlements, passes, or announcements.`
-                  : "Welcome to the Admin AI Assistant. Ask for collection summaries, pending approvals, or CR/GR dues rankings."}
+                  ? `Welcome to your ${roleWord} AI Assistant. I have live access to your entire class ledger, students, payment accounts, settlements, passes, and announcements.`
+                  : "Welcome to the Admin AI Assistant. I have full live visibility across all CR & GR accounts, section counts, settlements, party expenses, and announcements."}
               </p>
             </div>
             {starterChips.length > 0 && (
