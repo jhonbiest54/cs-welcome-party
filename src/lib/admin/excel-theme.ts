@@ -18,6 +18,7 @@ export function colLetter(colIndex: number): string {
 export interface SheetThemeOptions {
   reportTitle: string;
   subtitle: string;
+  autoFilter?: boolean;
   /** Optional footer summary config applied before styling */
   totalsRow?: {
     labelCol: number;
@@ -103,15 +104,17 @@ export function applyOrangeSheetTheme(
 
   // Freeze banner + table header rows
   ws.views = [{ state: "frozen", ySplit: HEADER_ROW_NUM }];
-  ws.autoFilter = {
-    from: { row: HEADER_ROW_NUM, column: 1 },
-    to: { row: HEADER_ROW_NUM, column: colCount },
-  };
+  if (opts.autoFilter !== false) {
+    ws.autoFilter = {
+      from: { row: HEADER_ROW_NUM, column: 1 },
+      to: { row: HEADER_ROW_NUM, column: colCount },
+    };
+  }
 
   // Style data rows (4..LAST_DATA_ROW)
   for (let r = FIRST_DATA_ROW; r <= LAST_DATA_ROW; r++) {
     const row = ws.getRow(r);
-    row.height = 20;
+    row.height = 22;
     const isEven = (r - FIRST_DATA_ROW) % 2 === 1;
     row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
       if (colNumber > colCount) return;
@@ -125,8 +128,12 @@ export function applyOrangeSheetTheme(
       cell.border = {
         bottom: { style: "thin", color: { argb: "FFE7DFD4" } },
       };
-      cell.alignment = { vertical: "middle" };
-      if (typeof cell.value === "number" && cell.numFmt !== "@") {
+      cell.alignment = { vertical: "middle", wrapText: true };
+      const isFormula =
+        typeof cell.value === "object" &&
+        cell.value !== null &&
+        "formula" in cell.value;
+      if ((typeof cell.value === "number" || isFormula) && cell.numFmt !== "@") {
         const colHeader = String(headerRow.getCell(colNumber).value ?? "");
         if (colHeader.includes("PKR") || colHeader === "Amount") {
           cell.numFmt = '#,##0 "PKR"';

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Bell, BellOff, CreditCard, Save, Settings } from "lucide-react";
+import { Bell, BellOff, CloudUpload, CreditCard, DatabaseBackup, Download, FileSpreadsheet, Save, Settings } from "lucide-react";
 import {
   enableBrowserNotifications,
   getBrowserNotificationPref,
@@ -24,6 +24,7 @@ export function SettingsManagerClient({
   initialStalePassesCount = 0,
   currentUserId = "",
   isSuperAdmin,
+  latestBackupAt = null,
 }: {
   settings: EventSettingsRow;
   accounts: PaymentAccountRow[];
@@ -32,6 +33,7 @@ export function SettingsManagerClient({
   initialStalePassesCount?: number;
   currentUserId?: string;
   isSuperAdmin: boolean;
+  latestBackupAt?: string | null;
 }) {
   const router = useRouter();
   const { pushToast } = useToast();
@@ -39,6 +41,8 @@ export function SettingsManagerClient({
   const [browserNotifyOn, setBrowserNotifyOn] = useState(false);
   const [togglingNotify, setTogglingNotify] = useState(false);
   const [notifyHint, setNotifyHint] = useState<string | null>(null);
+  const [savingCloudBackup, setSavingCloudBackup] = useState(false);
+  const [lastBackupTime, setLastBackupTime] = useState<string | null>(latestBackupAt);
 
   useEffect(() => {
     setBrowserNotifyOn(
@@ -494,6 +498,87 @@ export function SettingsManagerClient({
           </p>
         )}
       </Card>
+
+      {isSuperAdmin && (
+        <Card className="p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-center shrink-0">
+                <DatabaseBackup className="h-5 w-5 text-orange-600" />
+              </div>
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  System Backup &amp; Full Data Export
+                </h2>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Download a complete disaster-recovery archive (JSON database dump + full Excel workbook) or save an instant cloud snapshot.
+                </p>
+                <p className="text-[11px] font-semibold text-slate-500 mt-1">
+                  Automated Daily Backup:{" "}
+                  {lastBackupTime
+                    ? new Date(lastBackupTime).toLocaleString("en-PK", {
+                        timeZone: "Asia/Karachi",
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })
+                    : "Scheduled nightly (2:00 AM PKT)"}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <a
+              href="/api/admin/backup"
+              download
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#ea580c] hover:bg-[#f97316] px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-xs transition-all active:scale-[0.97]"
+            >
+              <Download className="h-4 w-4" />
+              Download Full Backup (ZIP)
+            </a>
+
+            <a
+              href="/api/admin/export"
+              download
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-[#dfd7cb] bg-white hover:border-orange-400 px-4 py-2 text-xs sm:text-sm font-bold text-slate-800 transition-all"
+            >
+              <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+              Excel Workbook Only
+            </a>
+
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={savingCloudBackup}
+              onClick={async () => {
+                setSavingCloudBackup(true);
+                try {
+                  const res = await fetch("/api/admin/backup?saveToCloud=1&mode=json");
+                  const json = (await res.json().catch(() => null)) as {
+                    ok?: boolean;
+                    savedAt?: string;
+                    error?: string;
+                  } | null;
+                  if (!res.ok || !json?.ok) {
+                    pushToast(json?.error ?? "Could not save cloud backup.", "error");
+                    return;
+                  }
+                  setLastBackupTime(json.savedAt ?? new Date().toISOString());
+                  pushToast("Cloud backup snapshot saved to Supabase Storage!", "success");
+                } catch {
+                  pushToast("Network error while saving cloud backup.", "error");
+                } finally {
+                  setSavingCloudBackup(false);
+                }
+              }}
+            >
+              <CloudUpload className="h-4 w-4 text-orange-600" />
+              Save Cloud Snapshot
+            </Button>
+          </div>
+        </Card>
+      )}
 
       {isSuperAdmin && (
         <PassDesignerCard

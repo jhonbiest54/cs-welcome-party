@@ -179,6 +179,7 @@ export async function generateAdminWorkbookBuffer(options?: {
   applyOrangeSheetTheme(summaryWs, {
     reportTitle: "AWKUM CS PARTY 2026 — EXECUTIVE SUMMARY",
     subtitle: `${scopeLabel} · Generated ${generatedPkt} PKT${byActor}`,
+    autoFilter: false,
   });
 
   // Format PKR rows specifically in Summary
@@ -230,7 +231,10 @@ export async function generateAdminWorkbookBuffer(options?: {
     );
     const collected = sumAmount(crRegs);
     const approvedTransfers = transferRows.filter(
-      (t) => t.cr_staff_id === s.user_id && t.status === "approved"
+      (t) =>
+        t.cr_staff_id === s.user_id &&
+        t.status === "approved" &&
+        !t.is_own_fee
     );
     const settledCash = approvedTransfers
       .filter((t) => t.transfer_method === "cash")
@@ -312,6 +316,9 @@ export async function generateAdminWorkbookBuffer(options?: {
       { header: "Status", key: "status", width: 14 },
       { header: "Verified By", key: "verifiedBy", width: 22 },
       { header: "Checked In", key: "checkedIn", width: 14 },
+      { header: "Email", key: "email", width: 26 },
+      { header: "Reject / Resubmit Reason", key: "rejectReason", width: 32 },
+      { header: "Submitted At (PKT)", key: "createdAt", width: 22 },
     ];
     for (const r of rows) {
       const collector = r.collected_by_staff_id
@@ -349,6 +356,9 @@ export async function generateAdminWorkbookBuffer(options?: {
         status: r.status.toUpperCase(),
         verifiedBy: sanitizeCell(verifier),
         checkedIn: pass?.checked_in ? "YES" : "NO",
+        email: sanitizeCell(r.email),
+        rejectReason: sanitizeCell(r.reject_reason),
+        createdAt: formatKarachi(r.created_at),
       });
     }
 
@@ -784,6 +794,42 @@ export async function generateAdminWorkbookBuffer(options?: {
   applyOrangeSheetTheme(pnlWs, {
     reportTitle: "AWKUM CS PARTY 2026 — NET P&L SUMMARY",
     subtitle: `${scopeLabel} · Formula-Linked Inflows, Outflows & Net Balance · Generated ${generatedPkt} PKT`,
+    autoFilter: false,
+  });
+
+  // 14. Cash Handovers Log
+  const handoverRows = handovers ?? [];
+  const handoverWs = wb.addWorksheet("Cash Handovers");
+  handoverWs.columns = [
+    { header: "CR / GR Name", key: "crName", width: 24 },
+    { header: "Role", key: "role", width: 10 },
+    { header: "Amount (PKR)", key: "amount", width: 16 },
+    { header: "Notes", key: "notes", width: 38 },
+    { header: "Recorded By", key: "recordedBy", width: 22 },
+    { header: "Handed Over At (PKT)", key: "handedAt", width: 22 },
+  ];
+  for (const h of handoverRows) {
+    const crProf = staffById.get(h.cr_gr_staff_id);
+    const recProf = staffById.get(h.received_by);
+    handoverWs.addRow({
+      crName: sanitizeCell(crProf?.full_name ?? h.cr_gr_staff_id),
+      role: (crProf?.role ?? "cr").toUpperCase(),
+      amount: h.amount,
+      notes: sanitizeCell(h.notes),
+      recordedBy: sanitizeCell(stripRoleFromName(recProf?.full_name, "Admin")),
+      handedAt: formatKarachi(h.handed_over_at),
+    });
+  }
+  applyOrangeSheetTheme(handoverWs, {
+    reportTitle: "AWKUM CS PARTY 2026 — PHYSICAL & VERIFIED HANDOVERS",
+    subtitle: `${scopeLabel} · ${handoverRows.length} Handover Entries · Generated ${generatedPkt} PKT`,
+    totalsRow: {
+      labelCol: 1,
+      label: "TOTAL HANDED OVER",
+      formulas: {
+        3: (a, b, c) => `SUM(${c}${a}:${c}${b})`,
+      },
+    },
   });
 
   const arrayBuffer = await wb.xlsx.writeBuffer();

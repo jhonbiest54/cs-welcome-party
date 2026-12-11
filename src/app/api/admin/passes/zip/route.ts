@@ -5,6 +5,8 @@ import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { issueOrRegeneratePassForRegistration } from "@/lib/pass/renderer";
 
+export const maxDuration = 60;
+
 const uuidSchema = z.string().uuid();
 
 function safeFileSegment(name: string): string {
@@ -154,8 +156,7 @@ export async function GET(request: NextRequest) {
 
   const zipBuffer = await zip.generateAsync({
     type: "nodebuffer",
-    compression: "DEFLATE",
-    compressionOptions: { level: 6 },
+    compression: "STORE",
   });
 
   let zipLabel = "AWKUM-CS-2026-Passes";

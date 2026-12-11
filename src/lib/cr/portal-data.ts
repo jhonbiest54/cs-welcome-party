@@ -58,29 +58,31 @@ export async function buildCrEntriesAndTransfers(params: {
   const passUrlMap = new Map<string, { url: string | null; checkedIn: boolean }>();
   const passRows = passRowsRes.data ?? [];
   if (passRows.length > 0) {
-    await Promise.all(
-      passRows.map(async (p) => {
-        if (p.revoked) return;
-        let signedUrl: string | null = null;
-        if (p.card_path && crPassesEnabled) {
-          const reg = entryById.get(p.registration_id);
-          const safeName = (reg?.full_name ?? "student").replace(
-            /[^a-zA-Z0-9_-]+/g,
-            "_"
-          );
-          const { data: signed } = await admin.storage
-            .from("cards")
-            .createSignedUrl(p.card_path, 300, {
-              download: `${safeName}-${reg?.reg_id ?? "pass"}.png`,
-            });
-          signedUrl = signed?.signedUrl ?? null;
+    const activePassRows = passRows.filter((p) => !p.revoked);
+    const pathsToSign = crPassesEnabled
+      ? activePassRows
+          .map((p) => p.card_path)
+          .filter((p): p is string => Boolean(p))
+      : [];
+
+    const signedByPath = new Map<string, string>();
+    if (pathsToSign.length > 0) {
+      const { data: batchSigned } = await admin.storage
+        .from("cards")
+        .createSignedUrls(pathsToSign, 300);
+      for (const item of batchSigned ?? []) {
+        if (item.path && item.signedUrl) {
+          signedByPath.set(item.path, item.signedUrl);
         }
-        passUrlMap.set(p.registration_id, {
-          url: signedUrl,
-          checkedIn: Boolean(p.checked_in),
-        });
-      })
-    );
+      }
+    }
+
+    for (const p of activePassRows) {
+      passUrlMap.set(p.registration_id, {
+        url: p.card_path ? signedByPath.get(p.card_path) ?? null : null,
+        checkedIn: Boolean(p.checked_in),
+      });
+    }
   }
 
   const entries = recentEntries.map((e) => {

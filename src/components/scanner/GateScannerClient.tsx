@@ -62,17 +62,36 @@ export interface RecentScanEntry {
   synced?: boolean;
 }
 
+let sharedScannerAudioCtx: AudioContext | null = null;
+
+function getSharedScannerAudioCtx(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  if (sharedScannerAudioCtx) {
+    if (sharedScannerAudioCtx.state === "suspended") {
+      void sharedScannerAudioCtx.resume().catch(() => undefined);
+    }
+    return sharedScannerAudioCtx;
+  }
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
+  if (!AudioCtx) return null;
+  try {
+    sharedScannerAudioCtx = new AudioCtx();
+    return sharedScannerAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
 function playFeedback(kind: "success" | "warn" | "error") {
   try {
     if (navigator.vibrate) {
       navigator.vibrate(kind === "success" ? [60] : [90, 50, 90]);
     }
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    const ctx = getSharedScannerAudioCtx();
+    if (!ctx) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = kind === "success" ? "sine" : "triangle";
@@ -292,7 +311,7 @@ export function GateScannerClient({
       if (navigator.onLine && document.visibilityState === "visible") {
         syncOfflineQueue().then(() => refreshManifest());
       }
-    }, 12000);
+    }, 45000);
 
     const onOnline = () => {
       setOnline(true);
@@ -304,19 +323,29 @@ export function GateScannerClient({
     window.addEventListener("offline", onOffline);
 
     let wakeLock: WakeLockSentinel | null = null;
-    if ("wakeLock" in navigator) {
-      navigator.wakeLock
-        .request("screen")
-        .then((wl) => {
-          wakeLock = wl;
-        })
-        .catch(() => undefined);
-    }
+    const requestWakeLock = () => {
+      if ("wakeLock" in navigator && document.visibilityState === "visible") {
+        navigator.wakeLock
+          .request("screen")
+          .then((wl) => {
+            wakeLock = wl;
+          })
+          .catch(() => undefined);
+      }
+    };
+    requestWakeLock();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        requestWakeLock();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       clearInterval(syncTimer);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+      document.removeEventListener("visibilitychange", onVisibility);
       wakeLock?.release().catch(() => undefined);
     };
   }, [refreshManifest, syncOfflineQueue]);
@@ -379,9 +408,12 @@ export function GateScannerClient({
     }
   }
 
+  const processingRef = useRef(false);
+
   const verifyPassPayload = useCallback(
     async (payload: { passHash?: string; regId?: string }) => {
-      if (processing) return;
+      if (processingRef.current) return;
+      processingRef.current = true;
       setProcessing(true);
       const clientScanId = safeRandomId();
       const scannedAt = new Date().toISOString();
@@ -436,6 +468,7 @@ export function GateScannerClient({
       } catch {
         // Offline or > 2.5s latency -> fall back to IndexedDB manifest
       } finally {
+        processingRef.current = false;
         setProcessing(false);
       }
 
@@ -526,8 +559,10 @@ export function GateScannerClient({
         }
         applyVerdict({ result: "INVALID", offline: true }, clientScanId);
       }
+      processingRef.current = false;
+      setProcessing(false);
     },
-    [applyVerdict, mode, processing]
+    [applyVerdict, mode]
   );
 
   // Camera + BarcodeDetector / jsQR loop
@@ -555,13 +590,14 @@ export function GateScannerClient({
         {
           video: {
             facingMode: { ideal: "environment" },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: 960 },
+            height: { ideal: 540 },
+            frameRate: { ideal: 15, max: 20 },
           },
           audio: false,
         },
         {
-          video: { facingMode: "environment" },
+          video: { facingMode: "environment", frameRate: { ideal: 15, max: 20 } },
           audio: false,
         },
         {
@@ -625,7 +661,12 @@ export function GateScannerClient({
         const tick = async () => {
           if (stopped) return;
           const video = videoRef.current;
-          if (!verdictRef.current && video && video.readyState >= 2) {
+          if (
+            document.visibilityState === "visible" &&
+            !verdictRef.current &&
+            video &&
+            video.readyState >= 2
+          ) {
             let detected = "";
 
             if (detector) {
@@ -633,15 +674,13 @@ export function GateScannerClient({
                 const codes = await detector.detect(video);
                 detected = codes[0]?.rawValue ?? "";
               } catch {
-                // Fall through to jsQR
+                // Fall through only if native detector throws
               }
-            }
-
-            if (!detected && canvasRef.current) {
+            } else if (canvasRef.current) {
               const canvas = canvasRef.current;
               const size = 280;
-              canvas.width = size;
-              canvas.height = size;
+              if (canvas.width !== size) canvas.width = size;
+              if (canvas.height !== size) canvas.height = size;
               const ctx = canvas.getContext("2d", { willReadFrequently: true });
               if (ctx && video.videoWidth > 0 && video.videoHeight > 0) {
                 const side = Math.min(video.videoWidth, video.videoHeight);
@@ -650,7 +689,7 @@ export function GateScannerClient({
                 ctx.drawImage(video, sx, sy, side, side, 0, 0, size, size);
                 const imgData = ctx.getImageData(0, 0, size, size);
                 const qr = jsQR(imgData.data, size, size, {
-                  inversionAttempts: "attemptBoth",
+                  inversionAttempts: "dontInvert",
                 });
                 if (qr?.data) detected = qr.data;
               }

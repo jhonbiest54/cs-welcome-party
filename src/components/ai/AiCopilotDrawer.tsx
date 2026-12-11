@@ -301,16 +301,9 @@ export function AiCopilotDrawer({
         month: "numeric",
       }).format(now)
     );
-    const isWinterMonth = pktMonth === 11 || pktMonth === 12 || pktMonth === 1 || pktMonth === 2;
     const isNightHour = pktHour >= 20 || pktHour < 6;
-    if (isNightHour && isWinterMonth) {
-      return { env: "chilly", label: "Cozy Night", icon: "❄️" };
-    }
     if (isNightHour) {
       return { env: "night", label: "Night", icon: "🌙" };
-    }
-    if (isWinterMonth) {
-      return { env: "chilly", label: "Cool Day", icon: "❄️" };
     }
     if (pktHour >= 5 && pktHour < 12) return { env: "sunny", label: "Morning", icon: "☀️" };
     if (pktHour >= 12 && pktHour < 17) return { env: "sunny", label: "Afternoon", icon: "☀️" };
@@ -569,14 +562,14 @@ export function AiCopilotDrawer({
       const slot = getTimeSlot();
       const isNight = slot === "Night";
       const isRainy = typeof weatherCode === "number" && weatherCode >= 51;
-      const isCold = tempC <= 15;
+      const isCold = tempC <= 12;
       const isHot = !isNight && !isRainy && tempC >= 31;
       const isWarmSun =
         !isNight &&
         !isRainy &&
         !isCold &&
         !isHot &&
-        tempC >= 20 &&
+        tempC >= 16 &&
         (weatherCode === undefined || weatherCode <= 3);
 
       const env: "sunny" | "hot" | "rainy" | "chilly" | "night" | "mild" = isRainy
@@ -640,10 +633,12 @@ export function AiCopilotDrawer({
     }
 
     const fetchWeather = async (lat: number, lon: number) => {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 2500);
       try {
         const res = await fetch(
           `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code`,
-          { signal: AbortSignal.timeout(2500) }
+          { signal: ac.signal }
         );
         if (!res.ok) return;
         const json = (await res.json().catch(() => null)) as {
@@ -664,6 +659,8 @@ export function AiCopilotDrawer({
         }
       } catch {
         // clean time-based fallback already set
+      } finally {
+        clearTimeout(timer);
       }
     };
 
@@ -1232,11 +1229,9 @@ export function AiCopilotDrawer({
       ? "cb-concerned"
       : sending
         ? "cb-thinking"
-        : streamingMsgId !== null
-          ? "cb-talking"
-          : isPoked
-            ? "cb-happy"
-            : `cb-${botMood}`;
+        : isPoked || streamingMsgId !== null
+          ? "cb-happy"
+          : `cb-${botMood}`;
 
   if (!open) {
     const positionStyle = dragPos
@@ -1405,7 +1400,7 @@ export function AiCopilotDrawer({
             }
           : {}),
       }}
-      className={`fixed bottom-2 right-2 left-2 sm:left-auto sm:bottom-6 sm:right-6 z-50 w-auto sm:w-[390px] h-[min(540px,calc(100dvh-1.25rem))] sm:max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-1.25rem)] flex flex-col bg-[#fffdf9] border border-[#e2d7c7] rounded-3xl shadow-[0_22px_54px_rgba(24,20,16,0.18)] overflow-hidden overscroll-contain transition-all duration-200 origin-bottom-right ${
+      className={`fixed bottom-2 right-2 left-2 sm:left-auto sm:bottom-6 sm:right-6 z-50 w-auto sm:w-[390px] h-[min(540px,calc(100vh-1.25rem))] h-[min(540px,calc(100dvh-1.25rem))] sm:max-w-[calc(100vw-2rem)] max-h-[calc(100vh-1.25rem)] max-h-[calc(100dvh-1.25rem)] flex flex-col bg-[#fffdf9] border border-[#e2d7c7] rounded-3xl shadow-[0_22px_54px_rgba(24,20,16,0.18)] overflow-hidden overscroll-contain transition-all duration-200 origin-bottom-right ${
         panelVisible
           ? "opacity-100 translate-y-0 scale-100"
           : "opacity-0 translate-y-4 scale-95 pointer-events-none"
@@ -1540,11 +1535,11 @@ export function AiCopilotDrawer({
         {messages.length === 0 ? (
           <div className="space-y-3 py-1">
             <div className="rounded-2xl bg-gradient-to-br from-white to-[#fff8f1] border border-[#eadfce] p-3.5 text-[12.5px] text-[#4a4238] leading-relaxed shadow-xs">
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <p className="font-extrabold text-[#181410]">
+              <div className="flex items-start justify-between gap-2 mb-1">
+                <p className="font-extrabold text-[#181410] min-w-0">
                   Assalam-o-Alaikum {greetingName}!
                 </p>
-                <span className="rounded-full bg-orange-100 border border-orange-200 px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wide text-[#c2410c]">
+                <span className="rounded-full bg-orange-100 border border-orange-200 px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wide text-[#c2410c] whitespace-nowrap shrink-0">
                   Live Synced
                 </span>
               </div>

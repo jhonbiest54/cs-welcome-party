@@ -245,7 +245,14 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
 
   async function handleFeedbackSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!fbName.trim() || fbMessage.trim().length < 8) return;
+    if (!fbName.trim()) {
+      pushToast("Please enter your full name.", "error");
+      return;
+    }
+    if (fbMessage.trim().length < 8) {
+      pushToast("Please enter at least 8 characters describing your issue.", "error");
+      return;
+    }
     setFbSubmitting(true);
     try {
       const res = await fetch("/api/student-feedback", {
@@ -497,9 +504,16 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
                   </p>
                 </div>
                 {portalCampaign.ctaLabel && (
-                  <span className="inline-flex items-center rounded-xl bg-orange-600 px-3 py-1.5 text-xs font-bold text-white shrink-0 self-start sm:self-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const el = document.getElementById("status-lookup-form");
+                      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+                    }}
+                    className="inline-flex items-center rounded-xl bg-[#ea580c] hover:bg-[#f97316] px-3 py-1.5 text-xs font-bold text-white shrink-0 self-start sm:self-center cursor-pointer transition-colors"
+                  >
                     {portalCampaign.ctaLabel}
-                  </span>
+                  </button>
                 )}
               </div>
             )}
@@ -555,7 +569,7 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
             </p>
           </div>
 
-          <form onSubmit={handleLookupSubmit} className="space-y-4">
+          <form id="status-lookup-form" onSubmit={handleLookupSubmit} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Input
                 label="Registration ID"
@@ -994,7 +1008,12 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
                 />
               </div>
 
-              <Button type="submit" variant="primary" loading={fbSubmitting}>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={fbSubmitting}
+                className="w-full sm:w-auto"
+              >
                 <Send className="w-4 h-4" />
                 Submit to Administration
               </Button>
@@ -1012,7 +1031,7 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
         <form onSubmit={handleRecoverSubmit} className="space-y-4">
           <p className="text-sm text-slate-600">
             Enter the exact full name and mobile number used during
-            registration. Rate-limited to 5 attempts every 15 minutes.
+            registration to look up your Registration ID.
           </p>
           <Input
             label="Exact Full Name"

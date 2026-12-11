@@ -15,6 +15,7 @@ export default async function AdminSettingsPage() {
     { data: accounts },
     crApplicationsOpen,
     passDesign,
+    backupListRes,
   ] = await Promise.all([
     admin.from("event_settings").select("*").eq("id", 1).single(),
     admin
@@ -23,7 +24,15 @@ export default async function AdminSettingsPage() {
       .order("sort_order", { ascending: true }),
     getCrApplicationsOpen(),
     getPassDesignConfig(),
+    profile.role === "super_admin"
+      ? admin.storage
+          .from("backups")
+          .list("daily", { limit: 1, sortBy: { column: "created_at", order: "desc" } })
+          .catch(() => ({ data: null }))
+      : Promise.resolve({ data: null }),
   ]);
+
+  const latestBackupAt = backupListRes?.data?.[0]?.created_at ?? null;
 
   if (!settings) {
     throw new Error("Missing event_settings row id=1");
@@ -44,6 +53,7 @@ export default async function AdminSettingsPage() {
       initialStalePassesCount={stalePassesCount ?? 0}
       currentUserId={profile.user_id}
       isSuperAdmin={profile.role === "super_admin"}
+      latestBackupAt={latestBackupAt}
     />
   );
 }

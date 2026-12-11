@@ -101,7 +101,7 @@ const FAQ_ITEMS: FaqItem[] = [
   },
   {
     q: "When do I receive my QR entry pass?",
-    a: "Once your CR settlement is verified by the organizing team and your portrait photo is on file, your 800×1200 cryptographic QR pass becomes ready to download on /status.",
+    a: "Once your CR or GR settlement is verified by the organizing team and passes are released by Admin, your 1600×2400 HD cryptographic QR pass becomes ready to download on /status or via your CR/GR.",
   },
   {
     q: "Can one QR pass be shared or used twice at the gate?",
@@ -195,10 +195,10 @@ export function LandingPage({
 
                 <BlurReveal delay={0.14}>
                   <p className="text-fluid-lead text-slate-600 max-w-2xl">
-                    Fast, straightforward online registration &amp; payment for
-                    AWKUM Computer Science students — celebrating incoming
-                    freshers and graduating seniors with verified QR entry
-                    passes.
+                    Streamlined registration &amp; fee verification for AWKUM
+                    Computer Science students via your Class Representative (CR
+                    or GR) — celebrating incoming freshers and graduating seniors
+                    with verified QR entry passes.
                   </p>
                 </BlurReveal>
 
@@ -275,8 +275,9 @@ export function LandingPage({
                 </h2>
                 <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
                   Whether you are joining Semester 1 or celebrating your final
-                  year in Semester 7, online registration takes under two
-                  minutes on any phone—no roll numbers or confusing forms.
+                  year in Semester 7, registration through your class CR or GR
+                  takes under two minutes—only your Full Name, Mobile Number, and
+                  CNIC are needed.
                 </p>
 
                 <AnimatedGroup
@@ -392,7 +393,7 @@ export function LandingPage({
                   {
                     step: "04",
                     title: "Download & Scan QR",
-                    desc: "Download your 800×1200 PNG pass on /status and scan once at the gate.",
+                    desc: "Download your 1600×2400 HD PNG pass on /status (once released) and scan once at the gate.",
                     Svg: StepGateScanSvg,
                   },
                 ].map((item) => {
@@ -610,13 +611,21 @@ export function LandingPage({
               {eventInfo.feeAmount} PKR
             </p>
           </div>
-          <Link
-            href="/login"
-            className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 hover:bg-orange-500 px-4 text-sm font-bold text-white transition-all active:scale-[0.97] whitespace-nowrap"
-          >
-            Portal Login
-            <ArrowRight className="h-4 w-4 shrink-0" />
-          </Link>
+          <div className="flex items-center gap-2 flex-1">
+            <Link
+              href="/status"
+              className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#dfd7cb] bg-white px-3 text-xs font-bold text-slate-800 transition-all active:scale-[0.97] whitespace-nowrap"
+            >
+              Check Status
+            </Link>
+            <Link
+              href="/login"
+              className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#ea580c] hover:bg-[#f97316] px-3 text-xs font-bold text-white transition-all active:scale-[0.97] whitespace-nowrap"
+            >
+              Portal Login
+              <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+            </Link>
+          </div>
         </div>
       </div>
     </MotionProvider>
