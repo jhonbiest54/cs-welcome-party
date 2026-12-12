@@ -4,7 +4,10 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCrStats } from "@/lib/cr/stats";
 import { getCrOwnFeeStates } from "@/lib/cr/own-fee";
-import { buildCrEntriesAndTransfers } from "@/lib/cr/portal-data";
+import {
+  buildCrEntriesAndTransfers,
+  getCrHandedOverRegistrationIds,
+} from "@/lib/cr/portal-data";
 import { listActiveAnnouncements } from "@/lib/notifications/service";
 import { CrCashDesk } from "@/components/cr/CrCashDesk";
 
@@ -62,6 +65,14 @@ export default async function CrCashPortalPage() {
     crPassesEnabled: Boolean(settings?.cr_passes_enabled),
   });
 
+  const approvedIds = entries
+    .filter((e) => e.status === "approved")
+    .map((e) => e.id);
+  const initialHandedOverRegistrationIds = await getCrHandedOverRegistrationIds(
+    profile.user_id,
+    approvedIds
+  );
+
   const userMeta =
     (authUserRes?.user?.user_metadata as Record<string, unknown> | undefined) ??
     {};
@@ -97,6 +108,7 @@ export default async function CrCashPortalPage() {
       paymentAccounts={paymentAccounts ?? []}
       initialEntries={entries}
       initialTransfers={transferItems}
+      initialHandedOverRegistrationIds={initialHandedOverRegistrationIds}
     />
   );
 }

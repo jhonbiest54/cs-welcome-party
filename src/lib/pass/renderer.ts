@@ -160,10 +160,12 @@ async function renderAwkumVipEmeraldGoldPng(params: {
 
   const W = 800;
   const H = 1200;
-  const DPR = 2; // 1600x2400 print-ready crisp output with compact lossless PNG size
+  const DPR = 3; // 2400x3600 ultra-crisp print-ready output
   const canvas = createCanvas(W * DPR, H * DPR);
   const ctx = canvas.getContext("2d");
   ctx.scale(DPR, DPR);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
 
   const GOLD = "#D4AF37";
   const GOLD_LIGHT = "#F3E2A9";
@@ -603,7 +605,7 @@ export async function renderPassCardPng(params: {
 
   const W = 800;
   const H = 1200;
-  const DPR = 2; // 1600x2400 print-ready crisp output with compact lossless PNG size
+  const DPR = 3; // 2400x3600 ultra-crisp print-ready output
   const canvas = createCanvas(W * DPR, H * DPR);
   const ctx = canvas.getContext("2d");
   ctx.scale(DPR, DPR);

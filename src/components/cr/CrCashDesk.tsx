@@ -124,6 +124,7 @@ interface CrCashDeskProps {
   paymentAccounts: CrPaymentAccount[];
   initialEntries: CrStudentEntry[];
   initialTransfers: CrTransferItem[];
+  initialHandedOverRegistrationIds?: string[];
 }
 
 type ReceiptMimeType = "image/jpeg" | "image/png" | "image/webp";
@@ -219,6 +220,7 @@ function CashDeskInner({
   paymentAccounts,
   initialEntries,
   initialTransfers,
+  initialHandedOverRegistrationIds = [],
 }: CrCashDeskProps) {
   const router = useRouter();
   const { pushToast } = useToast();
@@ -255,8 +257,17 @@ function CashDeskInner({
   const [liveCrPassesEnabled, setLiveCrPassesEnabled] = useState(crPassesEnabled);
   const [entries, setEntries] = useState<CrStudentEntry[]>(initialEntries);
   const [transfers, setTransfers] = useState<CrTransferItem[]>(initialTransfers);
+  const [handedOverRegIds, setHandedOverRegIds] = useState<string[]>(
+    initialHandedOverRegistrationIds
+  );
+  const handedOverSet = useMemo(() => new Set(handedOverRegIds), [handedOverRegIds]);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadingAll, setDownloadingAll] = useState(false);
+  void liveCrPassesEnabled;
+  void setDownloadingId;
+  void setDownloadingAll;
+  void downloadingId;
+  void downloadingAll;
 
   // CR Own Fee state (PKR 2,000 due popup, 18h remind snooze, Pay Now auto-prepare)
   const [ownFeeStatus, setOwnFeeStatus] = useState<
@@ -678,6 +689,7 @@ function CashDeskInner({
           ownRegistrationId?: string | null;
           entries?: CrStudentEntry[];
           transfers?: CrTransferItem[];
+          handedOverRegistrationIds?: string[];
         } | null;
 
         if (res.ok && json?.ok) {
@@ -693,6 +705,9 @@ function CashDeskInner({
           }
           if (Array.isArray(json.entries)) setEntries(json.entries);
           if (Array.isArray(json.transfers)) setTransfers(json.transfers);
+          if (Array.isArray(json.handedOverRegistrationIds)) {
+            setHandedOverRegIds(json.handedOverRegistrationIds);
+          }
           if (!silent) pushToast("Synced latest status.", "success");
         } else if (!silent) {
           router.refresh();
@@ -2365,41 +2380,22 @@ function CashDeskInner({
                   Approved Student Passes ({approvedEntries.length})
                 </h1>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Download verified QR entry passes for your approved class students.
+                  Physical passes are printed, signed, and handed over by Admin. Track which students&apos; passes have been handed over to you below.
                 </p>
               </div>
 
-              {liveCrPassesEnabled && approvedEntries.length > 1 && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="primary"
-                  loading={downloadingAll}
-                  onClick={handleDownloadAllPasses}
-                >
-                  <Download className="h-4 w-4" />
-                  Download All ({approvedEntries.length})
-                </Button>
+              {approvedEntries.length > 0 && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-mono-code text-xs font-bold text-emerald-800 shrink-0">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                  {approvedEntries.filter((e) => handedOverSet.has(e.id)).length} / {approvedEntries.length} Handed Over
+                </span>
               )}
             </div>
 
-            {!liveCrPassesEnabled ? (
-              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 flex items-start gap-3">
-                <Lock className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-bold">Pass Downloads Locked by Admin</p>
-                  <p className="text-xs mt-0.5 text-amber-900/90">
-                    You currently have{" "}
-                    <strong>{approvedEntries.length}</strong> approved student(s).
-                    Once Admin unlocks CR Pass Downloads, you can generate and
-                    download all passes here.
-                  </p>
-                </div>
-              </div>
-            ) : approvedEntries.length === 0 ? (
+            {approvedEntries.length === 0 ? (
               <p className="text-xs text-slate-500">
                 No approved students yet. Once Admin verifies your payment &amp; students,
-                their passes will appear here.
+                their pass handover status will appear here.
               </p>
             ) : (
               <div className="space-y-3">
@@ -2420,45 +2416,47 @@ function CashDeskInner({
                 ) : (
                   <div className="space-y-3">
                     <div className="divide-y divide-[#f0e9de]">
-                      {paginatedApprovedEntries.map((entry) => (
-                        <div
-                          key={entry.id}
-                          className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] min-w-0 py-3.5 space-y-2 text-xs"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <p className="font-bold text-slate-900 text-sm truncate">
-                              {entry.fullName}
+                      {paginatedApprovedEntries.map((entry) => {
+                        const isHandedOver = handedOverSet.has(entry.id);
+                        return (
+                          <div
+                            key={entry.id}
+                            className="relative isolate overflow-hidden [contain:layout_paint] [transform:translateZ(0)] min-w-0 py-3.5 space-y-2 text-xs"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="font-bold text-slate-900 text-sm truncate">
+                                {entry.fullName}
+                              </p>
+                              <span className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono-code text-[10px] font-bold uppercase text-emerald-700">
+                                {entry.checkedIn ? "Checked In" : "Approved"}
+                              </span>
+                            </div>
+                            <p className="font-mono-code text-[11px] font-bold text-orange-700">
+                              {entry.regId}
                             </p>
-                            <span className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono-code text-[10px] font-bold uppercase text-emerald-700">
-                              {entry.checkedIn ? "Checked In" : "Approved"}
-                            </span>
-                          </div>
-                          <p className="font-mono-code text-[11px] font-bold text-orange-700">
-                            {entry.regId}
-                          </p>
-                          <p className="font-mono-code text-slate-600">
-                            {entry.phone}
-                            {entry.cnic ? ` · ${entry.cnic}` : ""}
-                          </p>
-                          <div className="flex items-center justify-between gap-2 pt-0.5">
-                            <p className="text-[11px] text-slate-400">
-                              {formatPktDateTime(entry.createdAt)} PKT
+                            <p className="font-mono-code text-slate-600">
+                              {entry.phone}
+                              {entry.cnic ? ` · ${entry.cnic}` : ""}
                             </p>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="primary"
-                              loading={downloadingId === entry.id}
-                              disabled={downloadingAll}
-                              onClick={() => handleDownloadPass(entry)}
-                              className="shrink-0"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                              Download Pass
-                            </Button>
+                            <div className="flex items-center justify-between gap-2 pt-0.5">
+                              <p className="text-[11px] text-slate-400">
+                                {formatPktDateTime(entry.createdAt)} PKT
+                              </p>
+                              {isHandedOver ? (
+                                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-800 shrink-0">
+                                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                                  Handed Over
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-bold text-amber-800 shrink-0">
+                                  <Lock className="h-3 w-3 text-amber-600" />
+                                  Locked
+                                </span>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                     <LoadMoreControls
                       totalItems={filteredApprovedEntries.length}

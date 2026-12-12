@@ -3,7 +3,10 @@ import { checkStaffSession } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getCrStats } from "@/lib/cr/stats";
 import { getCrOwnFeeStates } from "@/lib/cr/own-fee";
-import { buildCrEntriesAndTransfers } from "@/lib/cr/portal-data";
+import {
+  buildCrEntriesAndTransfers,
+  getCrHandedOverRegistrationIds,
+} from "@/lib/cr/portal-data";
 import { processOverduePendingPaymentNotifications } from "@/lib/notifications/payment-reminders";
 
 export const dynamic = "force-dynamic";
@@ -58,6 +61,14 @@ export async function GET() {
     crPassesEnabled: Boolean(settings?.cr_passes_enabled),
   });
 
+  const approvedIds = entries
+    .filter((e) => e.status === "approved")
+    .map((e) => e.id);
+  const handedOverRegistrationIds = await getCrHandedOverRegistrationIds(
+    session.userId,
+    approvedIds
+  );
+
   const ownFeeState = ownFeeMap[session.userId] ?? {
     status: "due" as const,
     ownRegistrationId: session.profile.own_registration_id ?? null,
@@ -76,6 +87,7 @@ export async function GET() {
       ownRegistrationId: ownFeeState.ownRegistrationId,
       entries,
       transfers: transferItems,
+      handedOverRegistrationIds,
     },
     { headers: { "Cache-Control": "no-store" } }
   );

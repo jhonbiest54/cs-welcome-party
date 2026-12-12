@@ -120,3 +120,33 @@ export async function buildCrEntriesAndTransfers(params: {
 
   return { entries, transfers: transferItems };
 }
+
+export async function getCrHandedOverRegistrationIds(
+  crStaffId: string,
+  approvedIds: string[]
+): Promise<string[]> {
+  if (approvedIds.length === 0) return [];
+  const admin = createSupabaseAdminClient();
+  const { data: latestLog } = await admin
+    .from("audit_log")
+    .select("action, meta")
+    .eq("target_id", crStaffId)
+    .in("action", ["CR_PASSES_HANDED_OVER", "CR_PASSES_HANDOVER_UNDONE"])
+    .order("at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (!latestLog || latestLog.action !== "CR_PASSES_HANDED_OVER") return [];
+  const meta = (latestLog.meta ?? {}) as Record<string, unknown>;
+  const approvedSet = new Set(approvedIds);
+
+  if (Array.isArray(meta.registrationIds)) {
+    return meta.registrationIds.filter(
+      (id): id is string => typeof id === "string" && approvedSet.has(id)
+    );
+  }
+  if (typeof meta.passCount === "number" && meta.passCount > 0) {
+    return approvedIds;
+  }
+  return [];
+}

@@ -10,7 +10,13 @@ export const maxDuration = 60;
 const uuidSchema = z.string().uuid();
 
 function safeFileSegment(name: string): string {
-  return name.trim().replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "") || "Student";
+  return (
+    name
+      .trim()
+      .replace(/[\\/:*?"<>|]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim() || "Student"
+  );
 }
 
 export async function GET(request: NextRequest) {
@@ -20,6 +26,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const crIdRaw = searchParams.get("crId");
   const registrationIdRaw = searchParams.get("registrationId");
+  const isBlobMode = searchParams.get("mode") === "blob";
 
   const crId = crIdRaw ? uuidSchema.safeParse(crIdRaw).data : null;
   const registrationId = registrationIdRaw
@@ -55,18 +62,14 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const [{ data: settingsRow }, { data: passRows }] = await Promise.all([
-    admin.from("event_settings").select("card_version").eq("id", 1).single(),
-    admin
-      .from("passes")
-      .select("registration_id, card_path, card_version, revoked")
-      .in(
-        "registration_id",
-        regs.map((r) => r.id)
-      ),
-  ]);
+  const { data: passRows } = await admin
+    .from("passes")
+    .select("registration_id, card_path, card_version, revoked")
+    .in(
+      "registration_id",
+      regs.map((r) => r.id)
+    );
 
-  const targetCardVersion = settingsRow?.card_version ?? 1;
   const passMap = new Map((passRows ?? []).map((p) => [p.registration_id, p]));
 
   // Single-student PNG download
@@ -81,8 +84,8 @@ export async function GET(request: NextRequest) {
     }
 
     let cardPath = existing?.card_path ?? null;
-    const isStale = (existing?.card_version ?? 0) < targetCardVersion;
-    if (!cardPath || isStale) {
+    const forceFresh = searchParams.get("fresh") === "1";
+    if (!cardPath || forceFresh) {
       const issued = await issueOrRegeneratePassForRegistration({
         registrationId: reg.id,
         adminUserId: auth.userId,
@@ -91,9 +94,20 @@ export async function GET(request: NextRequest) {
       cardPath = issued.cardPath;
     }
 
-    const { data: blob, error: dlErr } = await admin.storage
+    let { data: blob, error: dlErr } = await admin.storage
       .from("cards")
       .download(cardPath);
+
+    if ((dlErr || !blob) && existing?.card_path) {
+      const issued = await issueOrRegeneratePassForRegistration({
+        registrationId: reg.id,
+        adminUserId: auth.userId,
+        rotateSalt: false,
+      });
+      const retry = await admin.storage.from("cards").download(issued.cardPath);
+      blob = retry.data;
+      dlErr = retry.error;
+    }
 
     if (dlErr || !blob) {
       return NextResponse.json(
@@ -114,20 +128,20 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  // Batch ZIP export
+  // Batch ZIP export (stream existing cards fast; only generate missing ones)
   const zip = new JSZip();
   const usedNames = new Set<string>();
+  const forceFresh = searchParams.get("fresh") === "1";
 
-  for (let i = 0; i < regs.length; i += 5) {
-    const chunk = regs.slice(i, i + 5);
+  for (let i = 0; i < regs.length; i += 15) {
+    const chunk = regs.slice(i, i + 15);
     await Promise.all(
       chunk.map(async (reg) => {
         const existing = passMap.get(reg.id);
         if (existing?.revoked) return;
 
         let cardPath = existing?.card_path ?? null;
-        const isStale = (existing?.card_version ?? 0) < targetCardVersion;
-        if (!cardPath || isStale) {
+        if (!cardPath || forceFresh) {
           const issued = await issueOrRegeneratePassForRegistration({
             registrationId: reg.id,
             adminUserId: auth.userId,
@@ -136,12 +150,21 @@ export async function GET(request: NextRequest) {
           cardPath = issued.cardPath;
         }
 
-        const { data: blob } = await admin.storage
+        let { data: blob } = await admin.storage
           .from("cards")
           .download(cardPath);
+        if (!blob && existing?.card_path) {
+          const issued = await issueOrRegeneratePassForRegistration({
+            registrationId: reg.id,
+            adminUserId: auth.userId,
+            rotateSalt: false,
+          });
+          const retry = await admin.storage.from("cards").download(issued.cardPath);
+          blob = retry.data;
+        }
         if (!blob) return;
 
-        const base = `${safeFileSegment(reg.full_name)}-${reg.reg_id}`;
+        const base = `${safeFileSegment(reg.full_name)} - ${reg.reg_id}`;
         let fileName = `${base}.png`;
         let counter = 2;
         while (usedNames.has(fileName)) {
@@ -159,15 +182,27 @@ export async function GET(request: NextRequest) {
     compression: "STORE",
   });
 
-  let zipLabel = "AWKUM-CS-2026-Passes";
+  let zipLabel = "AWKUM CS 2026 - All Passes";
   if (crId) {
     const { data: crProf } = await admin
       .from("staff_profiles")
-      .select("full_name")
+      .select("full_name, assigned_program, assigned_semester, assigned_section")
       .eq("user_id", crId)
       .maybeSingle();
     if (crProf?.full_name) {
-      zipLabel = `${safeFileSegment(crProf.full_name)}-Passes`;
+      const prog = crProf.assigned_program
+        ? crProf.assigned_program.toUpperCase()
+        : "";
+      const sem = crProf.assigned_semester
+        ? `Semester ${crProf.assigned_semester}`
+        : "";
+      const sec = crProf.assigned_section
+        ? `Section ${crProf.assigned_section.toUpperCase()}`
+        : "";
+      const classPart = [prog, sem, sec].filter(Boolean).join(" ");
+      zipLabel = classPart
+        ? `${safeFileSegment(crProf.full_name)} - ${safeFileSegment(classPart)}`
+        : `${safeFileSegment(crProf.full_name)} - Passes`;
     }
   }
 
@@ -184,12 +219,19 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  const finalFilename = `${zipLabel}.zip`;
   return new NextResponse(new Uint8Array(zipBuffer), {
     status: 200,
-    headers: {
-      "Content-Type": "application/zip",
-      "Content-Disposition": `attachment; filename="${zipLabel}.zip"`,
-      "Cache-Control": "no-store",
-    },
+    headers: isBlobMode
+      ? {
+          "Content-Type": "application/octet-stream",
+          "X-File-Name": finalFilename,
+          "Cache-Control": "no-store",
+        }
+      : {
+          "Content-Type": "application/zip",
+          "Content-Disposition": `attachment; filename="${finalFilename}"`,
+          "Cache-Control": "no-store",
+        },
   });
 }

@@ -290,8 +290,9 @@ export default async function AdminCashPage() {
       !crPassHandoverMap.has(row.target_id)
     ) {
       const handedOver = row.action === "CR_PASSES_HANDED_OVER";
-      const count =
-        typeof meta.passCount === "number" && Number.isFinite(meta.passCount)
+      const count = Array.isArray(meta.registrationIds)
+        ? meta.registrationIds.length
+        : typeof meta.passCount === "number" && Number.isFinite(meta.passCount)
           ? meta.passCount
           : 0;
       const byName =

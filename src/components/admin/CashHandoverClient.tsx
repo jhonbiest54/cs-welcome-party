@@ -287,7 +287,25 @@ export function CashHandoverClient({
     "all" | "pending" | "handed_over" | "needs_extra"
   >("all");
   const [passesSearch, setPassesSearch] = useState("");
-  const [handoverBusyId, setHandoverBusyId] = useState<string | null>(null);
+  const [handoverBusy, setHandoverBusy] = useState<{
+    userId: string;
+    action: "save" | "undo";
+  } | null>(null);
+  const [downloadingZipKey, setDownloadingZipKey] = useState<string | null>(null);
+  const [handoverModalItem, setHandoverModalItem] =
+    useState<PassesHandoverItem | null>(null);
+  const [handoverModalLoading, setHandoverModalLoading] = useState(false);
+  const [handoverStudents, setHandoverStudents] = useState<
+    Array<{
+      id: string;
+      regId: string;
+      fullName: string;
+      program: string;
+      semester: number;
+      section: string;
+    }>
+  >([]);
+  const [handoverSelectedIds, setHandoverSelectedIds] = useState<string[]>([]);
   const [transfersVisible, setTransfersVisible] = useState(transfers.length || 50);
   const [ledgerVisible, setLedgerVisible] = useState(recentHandovers.length || 50);
   const [requestSearch, setRequestSearch] = useState("");
@@ -1821,11 +1839,125 @@ export function CashHandoverClient({
           );
         });
 
+        async function handleDownloadZip(crId?: string) {
+          const key = crId ?? "all";
+          setDownloadingZipKey(key);
+          try {
+            const url = crId
+              ? `/api/admin/passes/zip?crId=${encodeURIComponent(crId)}&mode=blob`
+              : "/api/admin/passes/zip?mode=blob";
+            const res = await fetch(url, { cache: "no-store" });
+            if (!res.ok) {
+              const errJson = (await res.json().catch(() => null)) as {
+                error?: string;
+              } | null;
+              pushToast(
+                errJson?.error ?? "Could not download passes ZIP.",
+                "error"
+              );
+              return;
+            }
+            const rawBytes = await res.arrayBuffer();
+            const blob = new Blob([rawBytes], { type: "application/zip" });
+            const headerName = res.headers.get("X-File-Name");
+            const disposition = res.headers.get("Content-Disposition") ?? "";
+            const nameMatch = disposition.match(/filename="([^"]+)"/i);
+            const filename =
+              headerName ||
+              nameMatch?.[1] ||
+              (crId ? "CR Section Passes.zip" : "AWKUM CS 2026 - All Passes.zip");
+            const objUrl = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = objUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
+
+            const nowIso = new Date().toISOString();
+            if (crId) {
+              setPassesRows((prev) =>
+                prev.map((r) =>
+                  r.userId === crId ? { ...r, zipDownloadedAt: nowIso } : r
+                )
+              );
+            } else {
+              setGlobalZipDownloadedAt(nowIso);
+            }
+          } catch {
+            pushToast("Network error while downloading passes ZIP.", "error");
+          } finally {
+            setDownloadingZipKey(null);
+          }
+        }
+
+        async function openHandoverModal(item: PassesHandoverItem) {
+          setHandoverModalItem(item);
+          setHandoverModalLoading(true);
+          setHandoverStudents([]);
+          setHandoverSelectedIds([]);
+          try {
+            const res = await fetch(
+              `/api/admin/passes-handover?crStaffId=${encodeURIComponent(item.userId)}`,
+              { cache: "no-store" }
+            );
+            const json = (await res.json().catch(() => null)) as {
+              ok?: boolean;
+              error?: string;
+              students?: Array<{
+                id: string;
+                regId: string;
+                fullName: string;
+                program: string;
+                semester: number;
+                section: string;
+              }>;
+              handedOverRegistrationIds?: string[];
+            } | null;
+            if (!res.ok || !json?.ok) {
+              pushToast(
+                json?.error ?? "Failed to load approved students.",
+                "error"
+              );
+              setHandoverModalItem(null);
+              return;
+            }
+            const studentsList = json.students ?? [];
+            const existingIds = json.handedOverRegistrationIds ?? [];
+            setHandoverStudents(studentsList);
+            setHandoverSelectedIds(
+              existingIds.length > 0
+                ? existingIds
+                : studentsList.map((s) => s.id)
+            );
+          } catch {
+            pushToast("Network error while loading students.", "error");
+            setHandoverModalItem(null);
+          } finally {
+            setHandoverModalLoading(false);
+          }
+        }
+
+        async function handleSaveSelectedHandover() {
+          if (!handoverModalItem) return;
+          await handleTogglePassHandover(
+            handoverModalItem,
+            handoverSelectedIds.length > 0,
+            handoverSelectedIds
+          );
+          setHandoverModalItem(null);
+        }
+
         async function handleTogglePassHandover(
           item: PassesHandoverItem,
-          nextState: boolean
+          nextState: boolean,
+          registrationIds?: string[]
         ) {
-          setHandoverBusyId(item.userId);
+          setHandoverBusy({
+            userId: item.userId,
+            action: nextState ? "save" : "undo",
+          });
           try {
             const res = await fetch("/api/admin/passes-handover", {
               method: "POST",
@@ -1833,6 +1965,7 @@ export function CashHandoverClient({
               body: JSON.stringify({
                 crStaffId: item.userId,
                 handedOver: nextState,
+                ...(Array.isArray(registrationIds) ? { registrationIds } : {}),
               }),
             });
             const json = (await res.json().catch(() => null)) as {
@@ -1855,22 +1988,24 @@ export function CashHandoverClient({
             setPassesRows((prev) =>
               prev.map((row) => {
                 if (row.userId !== item.userId) return row;
-                const count = json.passCount ?? row.approvedPassCount;
+                const handedCount = json.handedOver ? (json.passCount ?? 0) : 0;
+                const extraCount = json.handedOver
+                  ? Math.max(0, row.approvedPassCount - handedCount)
+                  : 0;
                 return {
                   ...row,
-                  approvedPassCount: count,
                   handedOver: Boolean(json.handedOver),
                   handedOverAt: json.handedOverAt ?? new Date().toISOString(),
                   handedOverByName: json.handedOverByName ?? "Admin",
-                  handedOverCount: json.handedOver ? count : 0,
-                  needsExtraPasses: false,
-                  extraPassCount: 0,
+                  handedOverCount: handedCount,
+                  needsExtraPasses: Boolean(json.handedOver) && extraCount > 0,
+                  extraPassCount: extraCount,
                 };
               })
             );
             pushToast(
-              nextState
-                ? `Marked ${json.passCount ?? item.approvedPassCount} passes handed over to ${item.fullName}.`
+              json.handedOver
+                ? `Marked ${json.passCount ?? 0} pass(es) handed over to ${item.fullName}.`
                 : `Reset pass handover status for ${item.fullName}.`,
               "success"
             );
@@ -1878,7 +2013,7 @@ export function CashHandoverClient({
           } catch {
             pushToast("Network error while updating pass handover.", "error");
           } finally {
-            setHandoverBusyId(null);
+            setHandoverBusy(null);
           }
         }
 
@@ -1918,16 +2053,18 @@ export function CashHandoverClient({
                   </p>
                 </div>
 
-                <a
-                  href="/api/admin/passes/zip"
-                  onClick={() =>
-                    setGlobalZipDownloadedAt(new Date().toISOString())
-                  }
-                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 px-4 text-xs font-bold text-white shadow-xs transition-colors whitespace-nowrap shrink-0"
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  loading={downloadingZipKey === "all"}
+                  disabled={downloadingZipKey !== null}
+                  onClick={() => handleDownloadZip()}
+                  className="min-h-[42px] px-4 whitespace-nowrap shrink-0"
                 >
                   <Download className="h-4 w-4" />
                   Download All Passes (ZIP)
-                </a>
+                </Button>
               </div>
 
               {/* Filter Pills + Search */}
@@ -1984,7 +2121,13 @@ export function CashHandoverClient({
             {/* Per-CR/GR Pass Handover Checklist Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {filteredPassesRows.map((item) => {
-                const isBusy = handoverBusyId === item.userId;
+                const isSaveBusy =
+                  handoverBusy?.userId === item.userId &&
+                  handoverBusy.action === "save";
+                const isUndoBusy =
+                  handoverBusy?.userId === item.userId &&
+                  handoverBusy.action === "undo";
+                const isAnyBusy = handoverBusy?.userId === item.userId;
                 return (
                   <Card
                     key={item.userId}
@@ -2041,25 +2184,17 @@ export function CashHandoverClient({
                       </div>
 
                       {item.approvedPassCount > 0 ? (
-                        <a
-                          href={`/api/admin/passes/zip?crId=${item.userId}`}
-                          onClick={() =>
-                            setPassesRows((prev) =>
-                              prev.map((r) =>
-                                r.userId === item.userId
-                                  ? {
-                                      ...r,
-                                      zipDownloadedAt: new Date().toISOString(),
-                                    }
-                                  : r
-                              )
-                            )
-                          }
-                          className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-white hover:bg-orange-50 px-2.5 py-1 text-[11px] font-bold text-orange-700 whitespace-nowrap shrink-0 transition-colors"
+                        <button
+                          type="button"
+                          disabled={downloadingZipKey !== null}
+                          onClick={() => handleDownloadZip(item.userId)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-white hover:bg-orange-50 disabled:opacity-60 px-2.5 py-1 text-[11px] font-bold text-orange-700 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                         >
                           <Download className="h-3 w-3" />
-                          Section ZIP
-                        </a>
+                          {downloadingZipKey === item.userId
+                            ? "Preparing..."
+                            : "Section ZIP"}
+                        </button>
                       ) : (
                         <span className="text-[10px] font-semibold text-slate-400 whitespace-nowrap">
                           0 passes
@@ -2068,52 +2203,57 @@ export function CashHandoverClient({
                     </div>
 
                     {/* Handover Status + Action Toggle */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
                       {item.handedOver ? (
-                        <div className="text-[11px] text-emerald-800 space-y-0.5">
-                          <p className="font-bold flex items-center gap-1">
+                        <div className="min-w-0 text-[11px] text-emerald-800 space-y-0.5">
+                          <p className="font-bold flex items-center gap-1 truncate">
                             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                            Handed Over ({item.handedOverCount} passes)
+                            Handed Over ({item.handedOverCount})
                           </p>
-                          <p className="text-[10px] text-slate-500">
+                          <p className="text-[10px] text-slate-500 truncate">
                             By {item.handedOverByName ?? "Admin"} ·{" "}
                             {formatPktDateTime(item.handedOverAt)}
                           </p>
                         </div>
                       ) : (
-                        <span className="text-[11px] font-semibold text-slate-500">
+                        <span className="text-[11px] font-semibold text-slate-500 truncate">
                           Not handed over yet
                         </span>
                       )}
 
-                      <div className="flex items-center gap-1.5">
-                        {item.handedOver && item.needsExtraPasses && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="primary"
-                            loading={isBusy}
-                            onClick={() => handleTogglePassHandover(item, true)}
-                            className="whitespace-nowrap"
-                          >
-                            Sync Handover ({item.approvedPassCount})
-                          </Button>
-                        )}
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <Button
                           type="button"
                           size="sm"
-                          variant={item.handedOver ? "secondary" : "primary"}
-                          loading={isBusy}
-                          disabled={!item.handedOver && item.approvedPassCount === 0}
-                          onClick={() =>
-                            handleTogglePassHandover(item, !item.handedOver)
+                          variant={
+                            item.handedOver && !item.needsExtraPasses
+                              ? "secondary"
+                              : "primary"
                           }
-                          className="whitespace-nowrap"
+                          loading={isSaveBusy}
+                          disabled={isAnyBusy || item.approvedPassCount === 0}
+                          onClick={() => openHandoverModal(item)}
+                          className="min-h-[34px] px-2.5 text-[11px] whitespace-nowrap"
                         >
                           {item.handedOver
-                            ? "Undo Handover"
-                            : "Mark Passes Handed Over"}
+                            ? item.needsExtraPasses
+                              ? `Update (${item.handedOverCount}/${item.approvedPassCount})`
+                              : `Edit (${item.handedOverCount})`
+                            : "Select & Hand Over"}
                         </Button>
+                        {item.handedOver && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            loading={isUndoBusy}
+                            disabled={isAnyBusy}
+                            onClick={() => handleTogglePassHandover(item, false)}
+                            className="min-h-[34px] px-2.5 text-[11px] whitespace-nowrap"
+                          >
+                            Undo
+                          </Button>
+                        )}
                       </div>
                     </div>
                   </Card>
@@ -2126,6 +2266,134 @@ export function CashHandoverClient({
                 </Card>
               )}
             </div>
+
+      {/* Passes Handover Student Multi-Select Modal */}
+      <Modal
+        open={handoverModalItem !== null}
+        onClose={() => setHandoverModalItem(null)}
+        title={`Hand Over Passes — ${handoverModalItem?.fullName ?? ""}`}
+        size="md"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-slate-600">
+            Select the approved students whose printed &amp; signed passes you are
+            handing over to{" "}
+            <span className="font-bold text-slate-900">
+              {handoverModalItem?.fullName}
+            </span>
+            . Only selected students will unlock with a green Handed Over tick on
+            their CR/GR dashboard.
+          </p>
+
+          {handoverModalLoading ? (
+            <div className="rounded-xl border border-[#ede4d8] bg-[#faf8f5] p-6 text-center text-xs text-slate-500">
+              Loading approved students...
+            </div>
+          ) : handoverStudents.length === 0 ? (
+            <div className="rounded-xl border border-[#ede4d8] bg-[#faf8f5] p-6 text-center text-xs text-slate-500">
+              No approved students found for this CR/GR.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-700">
+                  {handoverSelectedIds.length} of {handoverStudents.length}{" "}
+                  selected
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setHandoverSelectedIds(handoverStudents.map((s) => s.id))
+                    }
+                    className="text-xs font-bold text-orange-700 hover:text-orange-800 cursor-pointer"
+                  >
+                    Select All
+                  </button>
+                  <span className="text-slate-300">|</span>
+                  <button
+                    type="button"
+                    onClick={() => setHandoverSelectedIds([])}
+                    className="text-xs font-semibold text-slate-500 hover:text-slate-700 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+
+              <div className="max-h-72 overflow-y-auto divide-y divide-[#f0e9de] rounded-xl border border-[#e7dfd4] bg-[#faf8f5]">
+                {handoverStudents.map((student) => {
+                  const checked = handoverSelectedIds.includes(student.id);
+                  return (
+                    <label
+                      key={student.id}
+                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs cursor-pointer hover:bg-white transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            setHandoverSelectedIds((prev) =>
+                              e.target.checked
+                                ? [...prev, student.id]
+                                : prev.filter((id) => id !== student.id)
+                            );
+                          }}
+                          className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-900 truncate">
+                            {student.fullName}
+                          </p>
+                          <p className="font-mono-code text-[10px] text-slate-500 truncate">
+                            {student.regId} · {student.program.toUpperCase()} Sem{" "}
+                            {student.semester} ({student.section})
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          checked
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-slate-200/70 text-slate-500"
+                        }`}
+                      >
+                        {checked ? "Selected" : "Locked"}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setHandoverModalItem(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              loading={
+                handoverModalItem !== null &&
+                handoverBusy?.userId === handoverModalItem.userId &&
+                handoverBusy.action === "save"
+              }
+              disabled={handoverModalLoading || handoverStudents.length === 0}
+              onClick={handleSaveSelectedHandover}
+            >
+              Save Handover ({handoverSelectedIds.length})
+            </Button>
+          </div>
+        </div>
+      </Modal>
           </div>
         );
       })()}
