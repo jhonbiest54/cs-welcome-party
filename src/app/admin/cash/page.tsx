@@ -51,11 +51,12 @@ export default async function AdminCashPage() {
       .from("cash_handovers")
       .select("id, cr_gr_staff_id, amount, notes, handed_over_at")
       .order("handed_over_at", { ascending: false })
-      .limit(30),
+      .limit(1000),
     admin
       .from("cr_transfers")
       .select("*")
-      .order("created_at", { ascending: false }),
+      .order("created_at", { ascending: false })
+      .limit(1000),
     admin
       .from("audit_log")
       .select("id, at, action, target_id, staff_id, meta")
@@ -330,49 +331,61 @@ export default async function AdminCashPage() {
     };
   });
 
-  const transfers: AdminCrTransferItem[] = await Promise.all(
-    (crTransfers ?? []).slice(0, 50).map(async (t) => {
-      const [receiptSigned, adminReceiptSigned] = await Promise.all([
-        t.receipt_path
-          ? admin.storage.from("receipts").createSignedUrl(t.receipt_path, 300)
-          : Promise.resolve({ data: null }),
-        t.admin_receipt_path
-          ? admin.storage.from("receipts").createSignedUrl(t.admin_receipt_path, 300)
-          : Promise.resolve({ data: null }),
-      ]);
-      const parsedNotes = parseTransferNotes(t.notes);
-      const taggedSet = new Set(parsedNotes.studentCodes);
-      return {
-        id: t.id,
-        crStaffId: t.cr_staff_id,
-        crName: staffMap.get(t.cr_staff_id) ?? t.cr_staff_id,
-        amount: t.amount,
-        transferMethod: t.transfer_method,
-        trxId: t.trx_id,
-        notes: t.notes,
-        isOwnFee: parsedNotes.isOwnFee,
-        status: t.status,
-        adminNotes: t.admin_notes,
-        createdAt: t.created_at,
-        receiptUrl: receiptSigned.data?.signedUrl ?? null,
-        adminReceiptUrl: adminReceiptSigned.data?.signedUrl ?? null,
-        pendingStudents: (cashRegs ?? [])
-          .filter(
-            (r) =>
-              r.collected_by_staff_id === t.cr_staff_id &&
-              r.status === "pending" &&
-              (taggedSet.size === 0 || taggedSet.has(r.reg_id))
-          )
-          .map((r) => ({
-            id: r.id,
-            fullName: r.full_name,
-            phone: r.phone,
-            cnic: r.cnic,
-            amount: r.amount,
-          })),
-      };
-    })
+  const allTransfersList = crTransfers ?? [];
+  const receiptPathsToSign = Array.from(
+    new Set(
+      allTransfersList
+        .flatMap((t) => [t.receipt_path, t.admin_receipt_path])
+        .filter((p): p is string => Boolean(p))
+    )
   );
+  const signedReceiptMap = new Map<string, string>();
+  if (receiptPathsToSign.length > 0) {
+    const { data: batchSigned } = await admin.storage
+      .from("receipts")
+      .createSignedUrls(receiptPathsToSign, 900);
+    for (const item of batchSigned ?? []) {
+      if (item.path && item.signedUrl) {
+        signedReceiptMap.set(item.path, item.signedUrl);
+      }
+    }
+  }
+
+  const transfers: AdminCrTransferItem[] = allTransfersList.map((t) => {
+    const parsedNotes = parseTransferNotes(t.notes);
+    const taggedSet = new Set(parsedNotes.studentCodes);
+    return {
+      id: t.id,
+      crStaffId: t.cr_staff_id,
+      crName: staffMap.get(t.cr_staff_id) ?? t.cr_staff_id,
+      amount: t.amount,
+      transferMethod: t.transfer_method,
+      trxId: t.trx_id,
+      notes: t.notes,
+      isOwnFee: parsedNotes.isOwnFee,
+      status: t.status,
+      adminNotes: t.admin_notes,
+      createdAt: t.created_at,
+      receiptUrl: t.receipt_path ? signedReceiptMap.get(t.receipt_path) ?? null : null,
+      adminReceiptUrl: t.admin_receipt_path
+        ? signedReceiptMap.get(t.admin_receipt_path) ?? null
+        : null,
+      pendingStudents: (cashRegs ?? [])
+        .filter(
+          (r) =>
+            r.collected_by_staff_id === t.cr_staff_id &&
+            r.status === "pending" &&
+            (taggedSet.size === 0 || taggedSet.has(r.reg_id))
+        )
+        .map((r) => ({
+          id: r.id,
+          fullName: r.full_name,
+          phone: r.phone,
+          cnic: r.cnic,
+          amount: r.amount,
+        })),
+    };
+  });
 
   return (
     <CashHandoverClient

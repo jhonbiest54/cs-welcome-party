@@ -5,6 +5,11 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { stripTrxHash } from "@/lib/validation/registration";
 import { enforceRateLimit } from "@/lib/redis/ratelimit";
 import { recordInstantPaymentConfirmation } from "@/lib/notifications/payment-reminders";
+import {
+  computeBufferSha256,
+  findDuplicateReceiptEvidence,
+  recordReceiptSha256,
+} from "@/lib/ai/duplicate-receipt";
 
 const VALID_RECEIPT_PATH_RE = /^online\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$/i;
 
@@ -210,6 +215,37 @@ export async function POST(request: NextRequest) {
       ? null
       : stripTrxHash(parsed.data.trxId ?? "");
 
+  let receiptSha256: string | null = null;
+  if (parsed.data.transferMethod !== "cash") {
+    if (parsed.data.receiptPath) {
+      const { data: receiptBlob } = await admin.storage
+        .from("receipts")
+        .download(parsed.data.receiptPath);
+      if (receiptBlob) {
+        const bytes = new Uint8Array(await receiptBlob.arrayBuffer());
+        receiptSha256 = computeBufferSha256(bytes);
+      }
+    }
+
+    const dupCheck = await findDuplicateReceiptEvidence({
+      sha256: receiptSha256,
+      trxIds: [cleanTrx],
+    });
+    const activeConflict = dupCheck.matches.find(
+      (m) => m.status.toLowerCase() !== "rejected"
+    );
+    if (activeConflict) {
+      return NextResponse.json(
+        {
+          error: dupCheck.isDuplicateImage
+            ? `This exact receipt image was already submitted (${activeConflict.label}). Please upload a valid new receipt.`
+            : `Transaction ID ${cleanTrx} is already used (${activeConflict.label}).`,
+        },
+        { status: 409 }
+      );
+    }
+  }
+
   const { data: inserted, error } = await admin
     .from("cr_transfers")
     .insert({
@@ -240,6 +276,19 @@ export async function POST(request: NextRequest) {
   }
 
   await Promise.all([
+    ...(receiptSha256
+      ? [
+          recordReceiptSha256({
+            staffId: session.userId,
+            transferId: inserted.id,
+            sha256: receiptSha256,
+            trxId: cleanTrx,
+            amount: inserted.amount,
+            senderLabel: `${session.profile.full_name} (${roleTag})`,
+            status: inserted.status,
+          }),
+        ]
+      : []),
     admin.from("audit_log").insert({
       staff_id: session.userId,
       action: "CR_TRANSFER_SUBMITTED",

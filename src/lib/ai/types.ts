@@ -262,11 +262,28 @@ export interface AiReceiptExtraction {
   summary: string;
 }
 
+export interface AiDuplicateReceiptMatch {
+  source: "cr_transfer" | "registration" | "receipt_image";
+  id: string;
+  label: string;
+  amountPkr: number;
+  status: string;
+  trxId: string | null;
+  at: string;
+}
+
+export interface AiDuplicateReceiptCheck {
+  isDuplicateTrx: boolean;
+  isDuplicateImage: boolean;
+  matches: AiDuplicateReceiptMatch[];
+}
+
 export interface AiReceiptScanResponseBody {
   ok: true;
   extraction: AiReceiptExtraction;
   claimedAmountPkr: number | null;
   provider: AiProviderName;
+  duplicateCheck?: AiDuplicateReceiptCheck;
 }
 
 export interface AiDraftRequestBody {

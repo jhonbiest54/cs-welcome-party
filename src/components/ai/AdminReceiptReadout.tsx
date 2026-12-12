@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/Skeleton";
 import type {
+  AiDuplicateReceiptCheck,
   AiReceiptExtraction,
   AiReceiptScanRequestBody,
   AiReceiptScanResponseBody,
@@ -37,6 +38,8 @@ export function AdminReceiptReadout({
 }: AdminReceiptReadoutProps) {
   const [scanning, setScanning] = useState(false);
   const [extraction, setExtraction] = useState<AiReceiptExtraction | null>(null);
+  const [duplicateCheck, setDuplicateCheck] =
+    useState<AiDuplicateReceiptCheck | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -117,6 +120,7 @@ export function AdminReceiptReadout({
         }
 
         setExtraction(data.extraction);
+        setDuplicateCheck(data.duplicateCheck ?? null);
       } catch (err) {
         if (
           controller.signal.aborted ||
@@ -140,6 +144,7 @@ export function AdminReceiptReadout({
   useEffect(() => {
     abortInFlight();
     setExtraction(null);
+    setDuplicateCheck(null);
     setErrorMsg(null);
     setScanning(false);
 
@@ -249,6 +254,27 @@ export function AdminReceiptReadout({
 
       {!scanning && extraction && (
         <div className="space-y-2.5">
+          {(duplicateCheck?.isDuplicateImage || duplicateCheck?.isDuplicateTrx) && (
+            <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2.5 text-[11px] text-rose-900 space-y-1.5">
+              <p className="font-extrabold flex items-center gap-1.5 text-rose-800">
+                <AlertTriangle className="h-3.5 w-3.5 text-rose-600 shrink-0" />
+                {duplicateCheck.isDuplicateImage && duplicateCheck.isDuplicateTrx
+                  ? "DUPLICATE RECEIPT IMAGE & TRX ID DETECTED"
+                  : duplicateCheck.isDuplicateImage
+                    ? "DUPLICATE RECEIPT IMAGE DETECTED"
+                    : "DUPLICATE TRX ID DETECTED"}
+              </p>
+              <div className="space-y-1">
+                {duplicateCheck.matches.slice(0, 3).map((m, idx) => (
+                  <p key={`${m.id}-${idx}`} className="text-[10.5px] text-rose-800">
+                    • {m.label} — {m.amountPkr.toLocaleString()} PKR ({m.status.toUpperCase()})
+                    {m.trxId ? ` · TRX: ${m.trxId}` : ""}
+                  </p>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Match & Quality Badges */}
           <div className="flex flex-wrap gap-1.5">
             {effectiveMatches.amountMatch === "match" && (

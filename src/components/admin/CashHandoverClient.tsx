@@ -23,11 +23,16 @@ import {
   Loader2,
   MessageSquare,
   PackageCheck,
+  Receipt,
+  RotateCcw,
+  ScanSearch,
   Search,
   Send,
   Smartphone,
   Upload,
   XCircle,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { Button, Card, Input, LoadMoreControls, Modal, useToast } from "@/components/ui";
 import { CameraCaptureModal } from "@/components/ui/CameraCaptureModal";
@@ -283,8 +288,18 @@ export function CashHandoverClient({
   >("all");
   const [passesSearch, setPassesSearch] = useState("");
   const [handoverBusyId, setHandoverBusyId] = useState<string | null>(null);
-  const [transfersVisible, setTransfersVisible] = useState(8);
-  const [ledgerVisible, setLedgerVisible] = useState(8);
+  const [transfersVisible, setTransfersVisible] = useState(transfers.length || 50);
+  const [ledgerVisible, setLedgerVisible] = useState(recentHandovers.length || 50);
+  const [requestSearch, setRequestSearch] = useState("");
+  const [requestStatusFilter, setRequestStatusFilter] = useState<
+    "all" | "pending" | "approved" | "rejected"
+  >("all");
+  const [requestMethodFilter, setRequestMethodFilter] = useState<
+    "all" | "cash" | "online" | "has_receipt"
+  >("all");
+  const [requestCrFilter, setRequestCrFilter] = useState<string>("all");
+  const [scanModalTransfer, setScanModalTransfer] =
+    useState<AdminCrTransferItem | null>(null);
   const [notifyingAllDue, setNotifyingAllDue] = useState(false);
   const [notifyingCrId, setNotifyingCrId] = useState<string | null>(null);
   const [dueCooldowns, setDueCooldowns] =
@@ -300,8 +315,20 @@ export function CashHandoverClient({
   const dmTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [cardSearch, setCardSearch] = useState("");
   const [expandedDmCards, setExpandedDmCards] = useState<Record<string, boolean>>({});
+  const [expandedTxCards, setExpandedTxCards] = useState<Record<string, boolean>>({});
   const [expandedNameCards, setExpandedNameCards] = useState<Record<string, boolean>>({});
   const [extraDmByCr, setExtraDmByCr] = useState<Record<string, DirectMessageHistoryItem[]>>({});
+  const [receiptPreview, setReceiptPreview] = useState<{
+    url: string;
+    title: string;
+    subtitle?: string;
+  } | null>(null);
+  const [receiptZoom, setReceiptZoom] = useState(1);
+
+  function openReceiptPopup(url: string, title: string, subtitle?: string) {
+    setReceiptPreview({ url, title, subtitle });
+    setReceiptZoom(1);
+  }
 
   function openDirectMessageModal(target: CrCashSummaryItem) {
     setDmTarget(target);
@@ -495,9 +522,64 @@ export function CashHandoverClient({
     earliestCooldownMs,
     nowMs
   );
-  const PAGE_STEP = 8;
-  const paginatedTransfers = transfers.slice(0, transfersVisible);
-  const paginatedHandovers = recentHandovers.slice(0, ledgerVisible);
+  const PAGE_STEP = 25;
+  const filteredTransfers = useMemo(() => {
+    const q = requestSearch.trim().toLowerCase();
+    return transfers.filter((t) => {
+      if (requestStatusFilter !== "all" && t.status !== requestStatusFilter) {
+        return false;
+      }
+      if (requestMethodFilter === "cash" && t.transferMethod !== "cash") {
+        return false;
+      }
+      if (requestMethodFilter === "online" && t.transferMethod === "cash") {
+        return false;
+      }
+      if (requestMethodFilter === "has_receipt" && !t.receiptUrl && !t.adminReceiptUrl) {
+        return false;
+      }
+      if (requestCrFilter !== "all" && t.crStaffId !== requestCrFilter) {
+        return false;
+      }
+      if (q) {
+        const hit =
+          t.crName.toLowerCase().includes(q) ||
+          (t.trxId ?? "").toLowerCase().includes(q) ||
+          String(t.amount).includes(q) ||
+          (t.notes ?? "").toLowerCase().includes(q) ||
+          (t.adminNotes ?? "").toLowerCase().includes(q) ||
+          t.transferMethod.toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [
+    transfers,
+    requestSearch,
+    requestStatusFilter,
+    requestMethodFilter,
+    requestCrFilter,
+  ]);
+  const paginatedTransfers = filteredTransfers.slice(0, transfersVisible);
+
+  const filteredHandovers = useMemo(() => {
+    const q = requestSearch.trim().toLowerCase();
+    return recentHandovers.filter((h) => {
+      if (requestCrFilter !== "all") {
+        const selectedCr = rows.find((r) => r.userId === requestCrFilter);
+        if (selectedCr && h.crName !== selectedCr.fullName) return false;
+      }
+      if (q) {
+        const hit =
+          h.crName.toLowerCase().includes(q) ||
+          String(h.amount).includes(q) ||
+          (h.notes ?? "").toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [recentHandovers, requestSearch, requestCrFilter, rows]);
+  const paginatedHandovers = filteredHandovers.slice(0, ledgerVisible);
 
   async function handleNotifyDueCrs(
     mode: "all_due" | "single",
@@ -860,13 +942,94 @@ export function CashHandoverClient({
       {activeTab === "requests" && (
       <div className="space-y-4">
       <Card className="p-5 space-y-4">
-        <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-          <Send className="h-4 w-4 text-orange-600" />
-          CR Submitted Transfers ({transfers.length})
-        </h2>
-        {transfers.length === 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+            <Send className="h-4 w-4 text-orange-600" />
+            CR Submitted Transfers ({filteredTransfers.length} of {transfers.length})
+          </h2>
+          {transfersVisible < filteredTransfers.length && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => setTransfersVisible(filteredTransfers.length)}
+            >
+              Show All ({filteredTransfers.length})
+            </Button>
+          )}
+        </div>
+
+        {/* Search & Filter Bar for Requests & Ledger History */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="relative">
+            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={requestSearch}
+              onChange={(e) => setRequestSearch(e.target.value)}
+              placeholder="Search name, TRX ID, Reg ID, amount..."
+              className="w-full min-h-[42px] rounded-xl border border-[#e7dfd4] bg-white pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500/30"
+            />
+          </div>
+
+          <select
+            value={requestCrFilter}
+            onChange={(e) => setRequestCrFilter(e.target.value)}
+            aria-label="Filter requests by CR or GR"
+            className="min-h-[42px] rounded-xl border border-[#e7dfd4] bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-500/30"
+          >
+            <option value="all">All CRs &amp; GRs ({rows.length})</option>
+            {sortedRows.map((r) => (
+              <option key={r.userId} value={r.userId}>
+                {r.fullName} ({r.role.toUpperCase()} · {r.classLabel})
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={requestStatusFilter}
+            onChange={(e) =>
+              setRequestStatusFilter(
+                e.target.value as "all" | "pending" | "approved" | "rejected"
+              )
+            }
+            aria-label="Filter requests by status"
+            className="min-h-[42px] rounded-xl border border-[#e7dfd4] bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-500/30"
+          >
+            <option value="all">All Statuses</option>
+            <option value="pending">Pending ({pendingCount})</option>
+            <option value="approved">
+              Approved ({transfers.filter((t) => t.status === "approved").length})
+            </option>
+            <option value="rejected">
+              Rejected ({transfers.filter((t) => t.status === "rejected").length})
+            </option>
+          </select>
+
+          <select
+            value={requestMethodFilter}
+            onChange={(e) =>
+              setRequestMethodFilter(
+                e.target.value as "all" | "cash" | "online" | "has_receipt"
+              )
+            }
+            aria-label="Filter requests by method"
+            className="min-h-[42px] rounded-xl border border-[#e7dfd4] bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-500/30"
+          >
+            <option value="all">All Methods (Cash &amp; Online)</option>
+            <option value="online">Online / EasyPaisa / Bank</option>
+            <option value="has_receipt">
+              Uploaded Receipts Only ({transfers.filter((t) => Boolean(t.receiptUrl || t.adminReceiptUrl)).length})
+            </option>
+            <option value="cash">Cash Handover</option>
+          </select>
+        </div>
+
+        {filteredTransfers.length === 0 ? (
           <p className="text-xs text-slate-500">
-            No CR settlement transfers submitted yet.
+            {transfers.length === 0
+              ? "No CR settlement transfers submitted yet."
+              : "No payment requests match your search or filters."}
           </p>
         ) : (
           <div className="space-y-3">
@@ -956,26 +1119,46 @@ export function CashHandoverClient({
                   )}
                   <div className="flex flex-wrap gap-2 pt-1">
                     {t.receiptUrl && (
-                      <a
-                        href={t.receiptUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-white px-2.5 py-1 font-semibold text-slate-700 hover:border-orange-300"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openReceiptPopup(
+                            t.receiptUrl!,
+                            `${t.crName} — ${t.amount.toLocaleString()} PKR`,
+                            `${t.transferMethod.toUpperCase()}${t.trxId ? ` · TRX: ${t.trxId}` : ""} · ${formatPktDateTime(t.createdAt)} PKT`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-white px-2.5 py-1 font-semibold text-slate-700 hover:border-orange-300 cursor-pointer"
                       >
+                        <ZoomIn className="h-3 w-3 text-orange-600" />
                         View CR Receipt
-                        <ArrowUpRight className="h-3 w-3" />
-                      </a>
+                      </button>
+                    )}
+                    {t.receiptUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setScanModalTransfer(t)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 px-2.5 py-1 font-bold text-[#c2410c] cursor-pointer"
+                      >
+                        <ScanSearch className="h-3 w-3" />
+                        AI Scan / Verify TRX
+                      </button>
                     )}
                     {t.adminReceiptUrl && (
-                      <a
-                        href={t.adminReceiptUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-bold text-emerald-800"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openReceiptPopup(
+                            t.adminReceiptUrl!,
+                            `Admin Return Receipt — ${t.crName}`,
+                            `${t.amount.toLocaleString()} PKR · ${formatPktDateTime(t.createdAt)} PKT`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-bold text-emerald-800 cursor-pointer"
                       >
+                        <ZoomIn className="h-3 w-3" />
                         Admin Return Receipt
-                        <ArrowUpRight className="h-3 w-3" />
-                      </a>
+                      </button>
                     )}
                   </div>
                 </div>
@@ -997,11 +1180,11 @@ export function CashHandoverClient({
               </div>
             ))}
             <LoadMoreControls
-              totalItems={transfers.length}
+              totalItems={filteredTransfers.length}
               visibleCount={transfersVisible}
               step={PAGE_STEP}
               onLoadMore={() => setTransfersVisible((v) => v + PAGE_STEP)}
-              onShowAll={() => setTransfersVisible(transfers.length)}
+              onShowAll={() => setTransfersVisible(filteredTransfers.length)}
             />
           </div>
         )}
@@ -1009,10 +1192,22 @@ export function CashHandoverClient({
 
       {recentHandovers.length > 0 && (
         <Card className="p-5 space-y-3">
-          <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-            <Banknote className="h-4 w-4 text-orange-600" />
-            Verified Ledger Entries ({recentHandovers.length})
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+              <Banknote className="h-4 w-4 text-orange-600" />
+              Verified Ledger Entries ({filteredHandovers.length} of {recentHandovers.length})
+            </h2>
+            {ledgerVisible < filteredHandovers.length && (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => setLedgerVisible(filteredHandovers.length)}
+              >
+                Show All ({filteredHandovers.length})
+              </Button>
+            )}
+          </div>
           <div className="divide-y divide-[#ede4d8] text-xs sm:text-sm">
             {paginatedHandovers.map((h) => (
               <div
@@ -1049,11 +1244,11 @@ export function CashHandoverClient({
             ))}
           </div>
           <LoadMoreControls
-            totalItems={recentHandovers.length}
+            totalItems={filteredHandovers.length}
             visibleCount={ledgerVisible}
             step={PAGE_STEP}
             onLoadMore={() => setLedgerVisible((v) => v + PAGE_STEP)}
-            onShowAll={() => setLedgerVisible(recentHandovers.length)}
+            onShowAll={() => setLedgerVisible(filteredHandovers.length)}
           />
         </Card>
       )}
@@ -1469,6 +1664,127 @@ export function CashHandoverClient({
                 </div>
               )}
             </div>
+
+            {/* Per-CR/GR Transactions History Inside Card */}
+            {(() => {
+              const crTxs = transfers.filter((t) => t.crStaffId === r.userId);
+              const txExpanded = Boolean(expandedTxCards[r.userId]);
+              return (
+                <div className="rounded-xl border border-[#ede4d8] bg-[#faf8f5] px-3 py-2 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedTxCards((prev) => ({
+                        ...prev,
+                        [r.userId]: !prev[r.userId],
+                      }))
+                    }
+                    className="w-full flex items-center justify-between gap-2 text-xs font-bold text-slate-700 hover:text-orange-700 cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <Receipt className="h-3.5 w-3.5 text-orange-600 shrink-0" />
+                      <span>Transactions History ({crTxs.length})</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 shrink-0">
+                      <span>{txExpanded ? "Hide" : "View history"}</span>
+                      {txExpanded ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                    </span>
+                  </button>
+
+                  {txExpanded && (
+                    <div className="space-y-1.5 pt-1 border-t border-[#e7dfd4]">
+                      {crTxs.length === 0 ? (
+                        <p className="text-[11px] text-slate-500">
+                          No settlement or fee transactions submitted yet.
+                        </p>
+                      ) : (
+                        <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
+                          {crTxs.map((tx) => (
+                            <div
+                              key={tx.id}
+                              className="rounded-lg border border-[#e7dfd4] bg-white px-2.5 py-2 text-[11px] space-y-1"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <span className="font-extrabold text-slate-900 tabular-nums">
+                                  {tx.amount.toLocaleString()} PKR ·{" "}
+                                  {tx.transferMethod === "cash"
+                                    ? "CASH"
+                                    : tx.transferMethod.toUpperCase()}
+                                </span>
+                                <span
+                                  className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-bold uppercase ${
+                                    tx.status === "approved"
+                                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                      : tx.status === "rejected"
+                                        ? "bg-rose-50 text-rose-700 border border-rose-200"
+                                        : "bg-amber-50 text-amber-800 border border-amber-200"
+                                  }`}
+                                >
+                                  {tx.status}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-slate-500">
+                                <span>{formatPktDateTime(tx.createdAt)} PKT</span>
+                                {tx.isOwnFee && (
+                                  <span className="rounded bg-purple-50 border border-purple-200 px-1.5 py-0.5 font-bold text-purple-800">
+                                    OWN FEE
+                                  </span>
+                                )}
+                              </div>
+                              {tx.trxId && (
+                                <p className="font-mono-code text-[10px] text-slate-600">
+                                  TRX: {tx.trxId}
+                                </p>
+                              )}
+                              {(tx.receiptUrl || tx.adminReceiptUrl) && (
+                                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                  {tx.receiptUrl && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openReceiptPopup(
+                                          tx.receiptUrl!,
+                                          `${r.fullName} (${r.role.toUpperCase()}) — ${tx.amount.toLocaleString()} PKR`,
+                                          `${tx.transferMethod.toUpperCase()}${tx.trxId ? ` · TRX: ${tx.trxId}` : ""} · ${formatPktDateTime(tx.createdAt)} PKT`
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-md border border-[#dfd7cb] bg-[#faf8f5] hover:border-orange-400 px-2 py-0.5 text-[10px] font-bold text-slate-800 cursor-pointer"
+                                    >
+                                      <ZoomIn className="h-3 w-3 text-orange-600" />
+                                      View Receipt
+                                    </button>
+                                  )}
+                                  {tx.adminReceiptUrl && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openReceiptPopup(
+                                          tx.adminReceiptUrl!,
+                                          `Admin Return Receipt — ${r.fullName}`,
+                                          `${tx.amount.toLocaleString()} PKR · ${formatPktDateTime(tx.createdAt)} PKT`
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 cursor-pointer"
+                                    >
+                                      <ZoomIn className="h-3 w-3" />
+                                      Admin Receipt
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </Card>
           );
         })}
@@ -1874,15 +2190,20 @@ export function CashHandoverClient({
                   <p className="font-bold text-slate-900">
                     CR Payment / Receipt Preview
                   </p>
-                  <a
-                    href={reviewTransfer.receiptUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-white px-2.5 py-1 text-[11px] font-semibold text-orange-700 hover:border-orange-300"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openReceiptPopup(
+                        reviewTransfer.receiptUrl!,
+                        `${reviewTransfer.crName} — ${reviewTransfer.amount.toLocaleString()} PKR`,
+                        `${reviewTransfer.transferMethod.toUpperCase()}${reviewTransfer.trxId ? ` · TRX: ${reviewTransfer.trxId}` : ""}`
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-white px-2.5 py-1 text-[11px] font-semibold text-orange-700 hover:border-orange-300 cursor-pointer"
                   >
-                    Open Full
-                    <ArrowUpRight className="h-3 w-3" />
-                  </a>
+                    <ZoomIn className="h-3 w-3" />
+                    Zoom View
+                  </button>
                 </div>
                 <a
                   href={reviewTransfer.receiptUrl}
@@ -2262,6 +2583,128 @@ export function CashHandoverClient({
         }}
         title="Capture Physical Receipt"
       />
+
+      {/* Direct AI Receipt & Duplicate Scanner Modal */}
+      <Modal
+        open={scanModalTransfer !== null}
+        onClose={() => setScanModalTransfer(null)}
+        title={`AI Receipt & Duplicate Scanner — ${scanModalTransfer?.crName ?? ""}`}
+        size="xl"
+      >
+        {scanModalTransfer && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+            <div className="space-y-3">
+              <div className="rounded-xl border border-[#ede4d8] bg-[#faf8f5] p-3 text-xs space-y-1">
+                <p className="font-bold text-slate-900">
+                  {scanModalTransfer.amount.toLocaleString()} PKR ·{" "}
+                  {scanModalTransfer.transferMethod.toUpperCase()} ({scanModalTransfer.status.toUpperCase()})
+                </p>
+                {scanModalTransfer.trxId && (
+                  <p className="font-mono-code text-slate-600">
+                    Claimed TRX: {scanModalTransfer.trxId}
+                  </p>
+                )}
+                <p className="text-[11px] text-slate-500">
+                  Submitted: {formatPktDateTime(scanModalTransfer.createdAt)} PKT
+                </p>
+              </div>
+              {scanModalTransfer.receiptUrl && (
+                <div className="rounded-xl border border-[#e7dfd4] bg-[#faf8f5] p-2 space-y-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={scanModalTransfer.receiptUrl}
+                    alt="Receipt for AI Scan"
+                    className="w-full max-h-80 object-contain rounded-lg bg-white border border-[#ede4d8]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openReceiptPopup(
+                        scanModalTransfer.receiptUrl!,
+                        `${scanModalTransfer.crName} — ${scanModalTransfer.amount.toLocaleString()} PKR`,
+                        `${scanModalTransfer.transferMethod.toUpperCase()}${scanModalTransfer.trxId ? ` · TRX: ${scanModalTransfer.trxId}` : ""}`
+                      )
+                    }
+                    className="w-full min-h-[34px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#dfd7cb] bg-white hover:border-orange-400 text-xs font-bold text-slate-800 cursor-pointer"
+                  >
+                    <ZoomIn className="h-3.5 w-3.5 text-orange-600" />
+                    Open Zoom Viewer
+                  </button>
+                </div>
+              )}
+            </div>
+            <div>
+              <AdminReceiptReadout
+                transferId={scanModalTransfer.id}
+                hasReceipt={Boolean(scanModalTransfer.receiptUrl)}
+                claimedAmountPkr={scanModalTransfer.amount}
+                claimedTrxId={scanModalTransfer.trxId}
+                transferMethod={scanModalTransfer.transferMethod}
+              />
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* In-Page Zoomable Receipt Popup Modal */}
+      <Modal
+        open={receiptPreview !== null}
+        onClose={() => setReceiptPreview(null)}
+        title={receiptPreview?.title ?? "Receipt Preview"}
+        size="xl"
+      >
+        {receiptPreview && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e7dfd4] bg-[#faf8f5] px-3 py-2">
+              <p className="text-[11px] font-medium text-slate-600 truncate">
+                {receiptPreview.subtitle ?? "Receipt Image"}
+              </p>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setReceiptZoom((z) => Math.max(0.75, Math.round((z - 0.25) * 100) / 100))}
+                  className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-white px-2.5 text-xs font-bold text-slate-700 hover:border-orange-400 cursor-pointer"
+                  aria-label="Zoom out receipt"
+                >
+                  <ZoomOut className="h-3.5 w-3.5" />
+                </button>
+                <span className="font-mono-code text-xs font-bold text-slate-800 px-1.5 tabular-nums">
+                  {Math.round(receiptZoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setReceiptZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100))}
+                  className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-white px-2.5 text-xs font-bold text-slate-700 hover:border-orange-400 cursor-pointer"
+                  aria-label="Zoom in receipt"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReceiptZoom(1)}
+                  className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-white px-2.5 text-[11px] font-bold text-slate-700 hover:border-orange-400 cursor-pointer"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Reset
+                </button>
+              </div>
+            </div>
+
+            <div className="max-h-[65vh] overflow-auto rounded-2xl border border-[#e7dfd4] bg-slate-950/90 p-3 flex items-start justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={receiptPreview.url}
+                alt={receiptPreview.title}
+                style={{
+                  width: `${Math.round(receiptZoom * 100)}%`,
+                  maxWidth: "none",
+                }}
+                className="rounded-lg object-contain transition-[width] duration-150"
+              />
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

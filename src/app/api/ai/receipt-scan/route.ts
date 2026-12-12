@@ -9,6 +9,11 @@ import {
 } from "@/lib/ai/prompts";
 import { enforceAiRateLimit } from "@/lib/ai/rate-limit";
 import { AiRouterError, callAi } from "@/lib/ai/router";
+import {
+  computeBufferSha256,
+  findDuplicateReceiptEvidence,
+  recordReceiptSha256,
+} from "@/lib/ai/duplicate-receipt";
 import type { AiReceiptScanResponseBody } from "@/lib/ai/types";
 
 export const maxDuration = 30;
@@ -156,6 +161,7 @@ export async function POST(request: NextRequest) {
 
     let imageBase64: string;
     let imageMime: "image/jpeg" | "image/png" | "image/webp";
+    let imageSha256 = "";
     let expectedAmount = parsed.data.expectedAmount;
     let claimedTrxId = parsed.data.claimedTrxId ?? undefined;
     let transferMethod = parsed.data.transferMethod ?? undefined;
@@ -245,6 +251,7 @@ export async function POST(request: NextRequest) {
 
       imageBase64 = Buffer.from(bytes).toString("base64");
       imageMime = detected.mime;
+      imageSha256 = computeBufferSha256(bytes);
       expectedAmount = expectedAmount ?? row.amount;
       claimedTrxId = claimedTrxId ?? row.trx_id ?? undefined;
       transferMethod = transferMethod ?? row.transfer_method;
@@ -303,6 +310,7 @@ export async function POST(request: NextRequest) {
 
       imageBase64 = bytes.toString("base64");
       imageMime = detected.mime;
+      imageSha256 = computeBufferSha256(bytes);
     }
 
     const { systemPrompt, userPrompt } = buildReceiptScanPrompts(
@@ -332,6 +340,34 @@ export async function POST(request: NextRequest) {
       claimedTrxId
     );
 
+    const duplicateCheck = await findDuplicateReceiptEvidence({
+      sha256: imageSha256 || null,
+      trxIds: [extraction.trxId, claimedTrxId],
+      excludeTransferId: parsed.data.transferId ?? null,
+    });
+
+    if (duplicateCheck.isDuplicateImage) {
+      extraction.warnings.unshift(
+        "DUPLICATE RECEIPT IMAGE: This exact receipt image was already uploaded earlier!"
+      );
+    }
+    if (duplicateCheck.isDuplicateTrx) {
+      extraction.warnings.unshift(
+        "DUPLICATE TRX ID: This Transaction ID already exists in another payment record!"
+      );
+    }
+
+    if (mode === "admin_settlement" && parsed.data.transferId && imageSha256) {
+      void recordReceiptSha256({
+        staffId: session.userId,
+        transferId: parsed.data.transferId,
+        sha256: imageSha256,
+        trxId: extraction.trxId ?? claimedTrxId ?? null,
+        amount: expectedAmount ?? extraction.amountPkr ?? 0,
+        status: "scanned",
+      }).catch(() => {});
+    }
+
     const responseBody: AiReceiptScanResponseBody = {
       ok: true,
       extraction,
@@ -342,6 +378,7 @@ export async function POST(request: NextRequest) {
           ? Math.round(expectedAmount)
           : null,
       provider: result.provider,
+      duplicateCheck,
     };
 
     return NextResponse.json(responseBody);

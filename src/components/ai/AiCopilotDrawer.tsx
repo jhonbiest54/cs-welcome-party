@@ -277,38 +277,7 @@ export function AiCopilotDrawer({
   const [isBlinking, setIsBlinking] = useState(false);
   const [isSleepy, setIsSleepy] = useState(false);
   const [isPoked, setIsPoked] = useState(false);
-  const [botMood, setBotMood] = useState<"happy" | "friendly" | "concerned">(
-    "friendly"
-  );
   const [botFirstName, setBotFirstName] = useState<string>("");
-  const [ambientEnv, setAmbientEnv] = useState<{
-    env: "sunny" | "hot" | "rainy" | "chilly" | "night" | "mild";
-    label: string;
-    icon: string;
-    tempC?: number;
-  }>(() => {
-    const now = new Date();
-    const pktHour = Number(
-      new Intl.DateTimeFormat("en-US", {
-        timeZone: "Asia/Karachi",
-        hour: "numeric",
-        hour12: false,
-      }).format(now)
-    );
-    const pktMonth = Number(
-      new Intl.DateTimeFormat("en-US", {
-        timeZone: "Asia/Karachi",
-        month: "numeric",
-      }).format(now)
-    );
-    const isNightHour = pktHour >= 20 || pktHour < 6;
-    if (isNightHour) {
-      return { env: "night", label: "Night", icon: "🌙" };
-    }
-    if (pktHour >= 5 && pktHour < 12) return { env: "sunny", label: "Morning", icon: "☀️" };
-    if (pktHour >= 12 && pktHour < 17) return { env: "sunny", label: "Afternoon", icon: "☀️" };
-    return { env: "mild", label: "Evening", icon: "🌤️" };
-  });
   const [nudgeQuotes, setNudgeQuotes] = useState<
     Array<{ label: string; prompt: string }>
   >([]);
@@ -474,13 +443,6 @@ export function AiCopilotDrawer({
             if (typeof data.firstName === "string") {
               setBotFirstName(data.firstName);
             }
-            if (
-              data.mood === "happy" ||
-              data.mood === "friendly" ||
-              data.mood === "concerned"
-            ) {
-              setBotMood(data.mood);
-            }
             if (data.nudgesEnabled && Array.isArray(data.nudgeQuotes)) {
               const copy = [...data.nudgeQuotes];
               for (let i = copy.length - 1; i > 0; i -= 1) {
@@ -541,162 +503,6 @@ export function AiCopilotDrawer({
   }, [open, isSleepy, nudgeQuotes.length]);
 
   // Adapt subtle time-of-day & local/campus weather ambient mood (respects permissions, never prompts)
-  useEffect(() => {
-    let active = true;
-    const getTimeSlot = () => {
-      const pktHour = Number(
-        new Intl.DateTimeFormat("en-US", {
-          timeZone: "Asia/Karachi",
-          hour: "numeric",
-          hour12: false,
-        }).format(new Date())
-      );
-      if (pktHour >= 5 && pktHour < 12) return "Morning";
-      if (pktHour >= 12 && pktHour < 17) return "Afternoon";
-      if (pktHour >= 17 && pktHour < 20) return "Evening";
-      return "Night";
-    };
-
-    const applyAmbientFromWeather = (tempC?: number, weatherCode?: number) => {
-      if (!active || typeof tempC !== "number") return;
-      const slot = getTimeSlot();
-      const isNight = slot === "Night";
-      const isRainy = typeof weatherCode === "number" && weatherCode >= 51;
-      const isCold = tempC <= 12;
-      const isHot = !isNight && !isRainy && tempC >= 31;
-      const isWarmSun =
-        !isNight &&
-        !isRainy &&
-        !isCold &&
-        !isHot &&
-        tempC >= 16 &&
-        (weatherCode === undefined || weatherCode <= 3);
-
-      const env: "sunny" | "hot" | "rainy" | "chilly" | "night" | "mild" = isRainy
-        ? "rainy"
-        : isNight
-          ? isCold
-            ? "chilly"
-            : "night"
-          : isCold
-            ? "chilly"
-            : isHot
-              ? "hot"
-              : isWarmSun
-                ? "sunny"
-                : "mild";
-
-      const weatherWord = isRainy
-        ? "Rainy"
-        : isCold
-          ? isNight
-            ? "Cozy Night"
-            : "Chilly"
-          : isHot
-            ? "Hot"
-            : isWarmSun
-              ? "Sunny"
-              : slot;
-      const icon = isRainy
-        ? "🌧️"
-        : isCold
-          ? "❄️"
-          : isNight
-            ? "🌙"
-            : isHot
-              ? "🔥"
-              : isWarmSun
-                ? "☀️"
-                : "🌤️";
-      const label = `${weatherWord} · ${Math.round(tempC)}°C`;
-      setAmbientEnv({ env, label, icon, tempC });
-    };
-
-    const cacheKey = "awkum_bot_ambient_v1";
-    try {
-      const raw = window.sessionStorage.getItem(cacheKey);
-      if (raw) {
-        const parsed = JSON.parse(raw) as {
-          at?: number;
-          tempC?: number;
-          weatherCode?: number;
-        };
-        if (parsed.at && Date.now() - parsed.at < 20 * 60_000) {
-          applyAmbientFromWeather(parsed.tempC, parsed.weatherCode);
-          return () => {
-            active = false;
-          };
-        }
-      }
-    } catch {
-      // ignore storage errors
-    }
-
-    const fetchWeather = async (lat: number, lon: number) => {
-      const ac = new AbortController();
-      const timer = setTimeout(() => ac.abort(), 2500);
-      try {
-        const res = await fetch(
-          `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code`,
-          { signal: ac.signal }
-        );
-        if (!res.ok) return;
-        const json = (await res.json().catch(() => null)) as {
-          current?: { temperature_2m?: number; weather_code?: number };
-        } | null;
-        const tempC = json?.current?.temperature_2m;
-        const weatherCode = json?.current?.weather_code;
-        if (typeof tempC === "number") {
-          try {
-            window.sessionStorage.setItem(
-              cacheKey,
-              JSON.stringify({ at: Date.now(), tempC, weatherCode })
-            );
-          } catch {
-            // ignore
-          }
-          applyAmbientFromWeather(tempC, weatherCode);
-        }
-      } catch {
-        // clean time-based fallback already set
-      } finally {
-        clearTimeout(timer);
-      }
-    };
-
-    const resolveAndFetch = async () => {
-      try {
-        if (
-          typeof navigator !== "undefined" &&
-          "permissions" in navigator &&
-          navigator.geolocation
-        ) {
-          const perm = await navigator.permissions.query({ name: "geolocation" });
-          if (perm.state === "granted") {
-            navigator.geolocation.getCurrentPosition(
-              (pos) => {
-                void fetchWeather(pos.coords.latitude, pos.coords.longitude);
-              },
-              () => {
-                void fetchWeather(34.1989, 72.0404);
-              },
-              { timeout: 2000, maximumAge: 600_000 }
-            );
-            return;
-          }
-        }
-      } catch {
-        // ignore permissions API errors
-      }
-      void fetchWeather(34.1989, 72.0404);
-    };
-
-    void resolveAndFetch();
-    return () => {
-      active = false;
-    };
-  }, []);
-
   // Subtle natural eye blink while trigger or header avatar is visible
   useEffect(() => {
     let blinkTimeout: number | undefined;
@@ -1221,17 +1027,8 @@ export function AiCopilotDrawer({
           ? "Admin"
           : "CR/GR";
 
-  const envClass = `cb-env-${ambientEnv.env}`;
   const isFloatingSleepy = !open && isSleepy && !isDragging;
-  const moodClass = isFloatingSleepy
-    ? "cb-sleepy"
-    : isLockedOut || Boolean(errorMsg)
-      ? "cb-concerned"
-      : sending
-        ? "cb-thinking"
-        : isPoked || streamingMsgId !== null
-          ? "cb-happy"
-          : `cb-${botMood}`;
+  const moodClass = isFloatingSleepy ? "cb-sleepy" : "cb-friendly";
 
   if (!open) {
     const positionStyle = dragPos
@@ -1286,7 +1083,7 @@ export function AiCopilotDrawer({
             isDragging
               ? "cursor-grabbing scale-105"
               : "cursor-grab hover:scale-105 active:scale-95"
-          } ${isPoked ? "scale-90" : ""} ${moodClass} ${envClass}`}
+          } ${isPoked ? "scale-90" : ""} ${moodClass}`}
         >
           {/* Grounded 3D drop shadow */}
           <span
@@ -1299,38 +1096,6 @@ export function AiCopilotDrawer({
             aria-hidden="true"
             className="cb-bot-3d relative w-full h-full flex flex-col items-center justify-center overflow-hidden"
           >
-            {/* Atmospheric Glass / Frost Cracks / Night Stars / Rain Overlay */}
-            <svg
-              viewBox="0 0 48 48"
-              className="pointer-events-none absolute inset-0 w-full h-full"
-              aria-hidden="true"
-            >
-              {ambientEnv.env === "chilly" && (
-                <g stroke="rgba(224,242,254,0.85)" strokeWidth="1" fill="none" strokeLinecap="round">
-                  <path d="M5 14 L12 18 L9 24 M12 18 L17 16" />
-                  <path d="M43 16 L36 20 L39 26 M36 20 L31 19" />
-                  <path d="M14 42 L18 36 L23 39" strokeOpacity="0.65" />
-                  <path d="M34 6 L29 11 L33 14" strokeOpacity="0.7" />
-                </g>
-              )}
-              {ambientEnv.env === "night" && (
-                <g fill="rgba(255,255,255,0.85)">
-                  <circle cx="11" cy="10" r="1.1" />
-                  <circle cx="37" cy="9" r="0.9" />
-                  <circle cx="40" cy="18" r="0.7" fillOpacity="0.7" />
-                  <circle cx="9" cy="21" r="0.7" fillOpacity="0.65" />
-                </g>
-              )}
-              {ambientEnv.env === "rainy" && (
-                <g stroke="rgba(224,242,254,0.75)" strokeWidth="1.2" strokeLinecap="round">
-                  <line x1="11" y1="8" x2="9" y2="14" />
-                  <line x1="38" y1="9" x2="36" y2="15" />
-                  <line x1="13" y1="33" x2="11" y2="39" />
-                  <line x1="37" y1="31" x2="35" y2="37" />
-                </g>
-              )}
-            </svg>
-
             {/* Tracking / Blinking / Closed Sleeping Eyes */}
             <span className="cb-eyes mt-0.5">
               {[0, 1].map((idx) => (
@@ -1376,7 +1141,7 @@ export function AiCopilotDrawer({
           {!isSleepy && (!activeNudge || nudgeQuotes.length === 0) && (
             <span className="hidden sm:inline-flex items-center gap-1 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute -top-8 right-0 whitespace-nowrap rounded-lg bg-white text-[#1e1b18] border border-[#FF6B00] px-2 py-0.5 text-[10px] font-bold shadow-sm">
               <Sparkles className="w-2.5 h-2.5 text-[#FF6B00]" />
-              {botFirstName ? `Hi ${botFirstName}! (${ambientEnv.label})` : title}
+              {botFirstName ? `Hi ${botFirstName}!` : title}
             </span>
           )}
         </button>
@@ -1420,37 +1185,11 @@ export function AiCopilotDrawer({
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-4 py-3 bg-gradient-to-r from-[#FF6B00] via-[#f97316] to-[#ea580c] text-white shrink-0 shadow-xs">
         <div className="flex items-center gap-2.5 min-w-0">
-          {/* Matching 3D Header Bot Icon (same weather atmosphere, mood & cheeks; eye tracking disabled inside open chat) */}
+          {/* Matching 3D Header Bot Icon (eye tracking disabled inside open chat) */}
           <div
             ref={headerBotRef}
-            className={`cb-header-bot-3d relative w-10 h-10 flex flex-col items-center justify-center shrink-0 overflow-hidden transition-[border-radius,box-shadow] duration-300 ${moodClass} ${envClass}`}
+            className={`cb-header-bot-3d relative w-10 h-10 flex flex-col items-center justify-center shrink-0 overflow-hidden transition-[border-radius,box-shadow] duration-300 ${moodClass}`}
           >
-            <svg
-              viewBox="0 0 48 48"
-              className="pointer-events-none absolute inset-0 w-full h-full"
-              aria-hidden="true"
-            >
-              {ambientEnv.env === "chilly" && (
-                <g stroke="rgba(224,242,254,0.85)" strokeWidth="1" fill="none" strokeLinecap="round">
-                  <path d="M5 14 L12 18 L9 24 M12 18 L17 16" />
-                  <path d="M43 16 L36 20 L39 26 M36 20 L31 19" />
-                  <path d="M34 6 L29 11 L33 14" strokeOpacity="0.7" />
-                </g>
-              )}
-              {ambientEnv.env === "night" && (
-                <g fill="rgba(255,255,255,0.85)">
-                  <circle cx="11" cy="10" r="1.1" />
-                  <circle cx="37" cy="9" r="0.9" />
-                  <circle cx="40" cy="18" r="0.7" fillOpacity="0.7" />
-                </g>
-              )}
-              {ambientEnv.env === "rainy" && (
-                <g stroke="rgba(224,242,254,0.75)" strokeWidth="1.2" strokeLinecap="round">
-                  <line x1="11" y1="8" x2="9" y2="14" />
-                  <line x1="38" y1="9" x2="36" y2="15" />
-                </g>
-              )}
-            </svg>
             <span className="cb-eyes !gap-1.5 mt-0.5">
               {[0, 1].map((idx) => (
                 <span
@@ -1484,9 +1223,7 @@ export function AiCopilotDrawer({
               />
             </div>
             <p className="text-[10.5px] text-white/90 truncate">
-              {botFirstName
-                ? `Hi ${botFirstName} · ${ambientEnv.label}`
-                : `${subtitle} · ${ambientEnv.label}`}
+              {botFirstName ? `Hi ${botFirstName} · ${subtitle}` : subtitle}
             </p>
           </div>
         </div>
