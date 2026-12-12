@@ -11,6 +11,7 @@ export const passThemePresetSchema = z.enum([
   "crimson_velvet",
   "awkum_cs_heritage",
   "cyber_aurora",
+  "awkum_vip_emerald_gold",
 ]);
 
 export type PassThemePreset = z.infer<typeof passThemePresetSchema>;
@@ -30,7 +31,7 @@ export const passDesignConfigSchema = z.object({
   showCrestLogo: z.boolean().default(true),
   badgeText: z.string().trim().min(2).max(32).default("VIP ENTRY PASS"),
   batchLabel: z.string().trim().max(48).default("SESSION 2026 · AWKUM CS"),
-  gateLabel: z.string().trim().max(48).default("MAIN AUDITORIUM · GATE A"),
+  gateLabel: z.string().trim().max(48).default("THE GLASSHOUSE MARDAN"),
   footerNote: z
     .string()
     .trim()
@@ -72,7 +73,7 @@ export const DEFAULT_PASS_DESIGN: PassDesignConfig = {
   showCrestLogo: true,
   badgeText: "VIP ENTRY PASS",
   batchLabel: "SESSION 2026 · AWKUM CS",
-  gateLabel: "MAIN AUDITORIUM · GATE A",
+  gateLabel: "THE GLASSHOUSE MARDAN",
   footerNote: "OFFICIAL CS DEPT PASS · NON-TRANSFERABLE",
   backgroundImagePath: null,
   backgroundOpacity: 0.12,
@@ -238,6 +239,23 @@ export const PASS_THEME_PALETTES: Record<PassThemePreset, PassThemePalette> = {
     textMuted: "#c4b5fd",
     panelBg: "rgba(13, 11, 33, 0.86)",
     panelBorder: "rgba(167, 139, 250, 0.38)",
+  },
+  awkum_vip_emerald_gold: {
+    id: "awkum_vip_emerald_gold",
+    name: "AWKUM VIP Emerald & Gold",
+    description: "Rich emerald spotlight, crimson glow & brushed champagne gold",
+    isLight: false,
+    bgStart: "#0A2620",
+    bgMid: "#134237",
+    bgEnd: "#051310",
+    accent: "#D4AF37",
+    accentStrong: "#AA7F1B",
+    accentSoft: "#F3E2A9",
+    textPrimary: "#ffffff",
+    textSecondary: "#E2E8F0",
+    textMuted: "#94A3B8",
+    panelBg: "rgba(8, 28, 23, 0.72)",
+    panelBorder: "rgba(212, 175, 55, 0.55)",
   },
 };
 

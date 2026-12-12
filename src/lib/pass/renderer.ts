@@ -1,4 +1,4 @@
-import "server-only";
+﻿import "server-only";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -136,6 +136,445 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+async function renderAwkumVipEmeraldGoldPng(params: {
+  regId: string;
+  fullName: string;
+  program: string;
+  semester: number;
+  section: string;
+  departmentName: string;
+  eventTitle: string;
+  dateLine: string;
+  venueLine: string;
+  passHash: string;
+  cardVersion?: number;
+  visualSeal?: string;
+  photoBuffer: Buffer | null;
+  design?: PassDesignConfig;
+  backgroundBuffer?: Buffer | null;
+  signatureBuffer?: Buffer | null;
+}): Promise<Buffer> {
+  ensureFontsRegistered();
+
+  const design = params.design ?? DEFAULT_PASS_DESIGN;
+
+  const W = 800;
+  const H = 1200;
+  const DPR = 2; // 1600x2400 print-ready crisp output with compact lossless PNG size
+  const canvas = createCanvas(W * DPR, H * DPR);
+  const ctx = canvas.getContext("2d");
+  ctx.scale(DPR, DPR);
+
+  const GOLD = "#D4AF37";
+  const GOLD_LIGHT = "#F3E2A9";
+
+  const createGoldFoilGrad = (x0: number, y0: number, x1: number, y1: number) => {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, "#C59B27");
+    g.addColorStop(0.35, "#F3E2A9");
+    g.addColorStop(0.65, "#D4AF37");
+    g.addColorStop(1, "#AA7F1B");
+    return g;
+  };
+
+  // 1. Clean Outer Margin Gradient (nothing outside the gold frame except smooth gradient)
+  const outerBg = ctx.createLinearGradient(0, 0, W, H);
+  outerBg.addColorStop(0, "#051612");
+  outerBg.addColorStop(0.5, "#0A2B21");
+  outerBg.addColorStop(1, "#04100D");
+  ctx.fillStyle = outerBg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Clip Official High-Res VIP Emerald, Crimson & Gold Background Artwork strictly INSIDE the outer gold border
+  const frameX = 34;
+  const frameY = 37;
+  const frameW = W - 68;
+  const frameH = H - 74;
+
+  const bgBuf = await loadBrandAsset("vip-emerald-bg.jpg");
+  if (bgBuf) {
+    try {
+      const bgAsset = await loadImage(bgBuf);
+      ctx.save();
+      drawRoundedRect(ctx, frameX, frameY, frameW, frameH, 4);
+      ctx.clip();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(bgAsset, 0, 0, W, H);
+      ctx.restore();
+    } catch {
+      // Keep clean outer gradient fallback
+    }
+  }
+
+  // Crisp metallic gold outer frame edge so clipped border is razor-sharp
+  ctx.strokeStyle = createGoldFoilGrad(frameX, frameY, frameX + frameW, frameY + frameH);
+  ctx.lineWidth = 2.2;
+  drawRoundedRect(ctx, frameX, frameY, frameW, frameH, 4);
+  ctx.stroke();
+
+  // Clip optional custom watermark & security micro-watermark inside the inner gold border
+  ctx.save();
+  drawRoundedRect(ctx, 44, 44, W - 88, H - 88, 6);
+  ctx.clip();
+
+  // Optional custom background watermark image with zoom & X/Y offset
+  if (params.backgroundBuffer) {
+    try {
+      const bgImg = await loadImage(params.backgroundBuffer);
+      const maxDim = 540;
+      const baseScale = Math.min(maxDim / bgImg.width, maxDim / bgImg.height);
+      const userScale = Math.min(2.5, Math.max(0.4, design.backgroundScale ?? 1));
+      const scale = baseScale * userScale;
+      const dw = bgImg.width * scale;
+      const dh = bgImg.height * scale;
+      const offsetX = Math.min(400, Math.max(-400, design.backgroundOffsetX ?? 0));
+      const offsetY = Math.min(500, Math.max(-500, design.backgroundOffsetY ?? 0));
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.35, Math.max(0.03, design.backgroundOpacity ?? 0.12));
+      ctx.drawImage(
+        bgImg,
+        (W - dw) / 2 + offsetX,
+        (H - dh) / 2 - 20 + offsetY,
+        dw,
+        dh
+      );
+      ctx.restore();
+    } catch {
+      // Ignore corrupt/unreadable background watermark
+    }
+  }
+
+  // Student-bound diagonal anti-copy micro-watermark
+  ctx.save();
+  ctx.translate(W / 2, H / 2);
+  ctx.rotate(-Math.PI / 6);
+  ctx.fillStyle = "rgba(212, 175, 55, 0.028)";
+  ctx.font = 'bold 13px "JetBrains Mono", monospace';
+  ctx.textAlign = "center";
+  const shortName = params.fullName.trim().toUpperCase().slice(0, 20);
+  for (let wy = -520; wy <= 520; wy += 130) {
+    ctx.fillText(
+      `AWKUM CS 2026 · ${params.regId} · ${shortName} · OFFICIAL VIP PASS`,
+      0,
+      wy
+    );
+  }
+  ctx.restore();
+  ctx.restore();
+
+  // Top-Left Circular AWKUM Crest & Top-Right Circular CS Shield (matching dark emerald circles)
+  if (design.showCrestLogo) {
+    const [awkumBuf, csBuf] = await Promise.all([
+      loadBrandAsset("awkum-crest-dark.png"),
+      loadBrandAsset("cs-awkum-badge.png"),
+    ]);
+
+    const drawCircularCrest = async (
+      buf: Buffer | null,
+      lx: number,
+      ly: number,
+      backdrop: string
+    ) => {
+      if (!buf) return;
+      try {
+        const logo = await loadImage(buf);
+        const r = 41;
+        const pad = 5;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(lx, ly, r, 0, Math.PI * 2);
+        ctx.fillStyle = backdrop;
+        ctx.fill();
+        ctx.clip();
+        ctx.drawImage(logo, lx - r + pad, ly - r + pad, (r - pad) * 2, (r - pad) * 2);
+        ctx.restore();
+
+        ctx.strokeStyle = createGoldFoilGrad(lx - r, ly - r, lx + r, ly + r);
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(lx, ly, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = "rgba(243, 226, 169, 0.38)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(lx, ly, r + 4, 0, Math.PI * 2);
+        ctx.stroke();
+      } catch {
+        // Ignore broken brand image
+      }
+    };
+
+    await Promise.all([
+      drawCircularCrest(awkumBuf, 104, 120, "#081C17"),
+      drawCircularCrest(csBuf, W - 104, 120, "#081C17"),
+    ]);
+  }
+
+  // Center Top Label
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#E2E8F0";
+  ctx.font = 'bold 13px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText("DEPARTMENT OF COMPUTER SCIENCE • AWKUM", W / 2, 78, W - 260);
+
+  // Brushed Gold Foil Pill Badge: OFFICIAL VIP ENTRY PASS
+  const pillW = 276;
+  const pillH = 34;
+  const pillX = W / 2 - pillW / 2;
+  const pillY = 94;
+  ctx.fillStyle = createGoldFoilGrad(pillX, pillY, pillX + pillW, pillY + pillH);
+  drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 17);
+  ctx.fill();
+
+  ctx.fillStyle = "#051310";
+  ctx.font = '800 13px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText("OFFICIAL VIP ENTRY PASS", W / 2, pillY + 22, pillW - 24);
+
+  // Event Main Title in Brushed Metallic Gold Foil with 3D drop-shadow
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 4;
+  ctx.fillStyle = createGoldFoilGrad(W / 2 - 220, 155, W / 2 + 220, 275);
+  ctx.font = '800 36px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText("AWKUM CS", W / 2, 180, W - 120);
+  ctx.fillText("WELCOME & FAREWELL", W / 2, 224, W - 120);
+  ctx.fillText("PARTY 2026", W / 2, 268, W - 120);
+  ctx.restore();
+
+  // Circular Avatar / Initials Badge
+  const cx = W / 2;
+  const cy = 366;
+  const radius = 68;
+
+  // Soft gold outer aura
+  const avatarAura = ctx.createRadialGradient(cx, cy, radius * 0.6, cx, cy, radius + 26);
+  avatarAura.addColorStop(0, "rgba(212, 175, 55, 0.3)");
+  avatarAura.addColorStop(1, "rgba(212, 175, 55, 0)");
+  ctx.fillStyle = avatarAura;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + 26, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.clip();
+
+  ctx.fillStyle = "#081C17";
+  ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+
+  if (params.photoBuffer) {
+    try {
+      const img = await loadImage(params.photoBuffer);
+      const scale = Math.max(
+        (radius * 2) / img.width,
+        (radius * 2) / img.height
+      );
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
+    } catch {
+      ctx.fillStyle = GOLD_LIGHT;
+      ctx.font = '800 44px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(getInitials(params.fullName), cx, cy + 16);
+    }
+  } else {
+    ctx.fillStyle = GOLD_LIGHT;
+    ctx.font = '800 46px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(getInitials(params.fullName), cx, cy + 16);
+  }
+  ctx.restore();
+
+  // Thick Brushed Metallic Gold Ring
+  ctx.strokeStyle = createGoldFoilGrad(cx - radius, cy - radius, cx + radius, cy + radius);
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Verified Gold Checkmark Badge
+  ctx.fillStyle = GOLD_LIGHT;
+  ctx.beginPath();
+  ctx.arc(cx + 48, cy + 48, 17, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#051310";
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+
+  ctx.strokeStyle = "#051310";
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(cx + 40, cy + 48);
+  ctx.lineTo(cx + 46, cy + 54);
+  ctx.lineTo(cx + 57, cy + 41);
+  ctx.stroke();
+
+  // Uppercase Student Full Name
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = '800 34px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(params.fullName.toUpperCase(), W / 2, 476, W - 120);
+
+  // 5a. Glassmorphic ID + Program/Semester/Section Pill
+  ctx.fillStyle = "rgba(8, 28, 23, 0.72)";
+  ctx.strokeStyle = createGoldFoilGrad(84, 498, W - 84, 536);
+  ctx.lineWidth = 1.5;
+  drawRoundedRect(ctx, 84, 498, W - 168, 38, 19);
+  ctx.fill();
+  ctx.stroke();
+
+  // Subtle inner top highlight
+  ctx.strokeStyle = "rgba(243, 226, 169, 0.22)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(106, 500);
+  ctx.lineTo(W - 106, 500);
+  ctx.stroke();
+
+  ctx.fillStyle = "#E2E8F0";
+  ctx.font = 'bold 15px "JetBrains Mono", monospace';
+  ctx.fillText(
+    `ID: ${params.regId}  •  ${params.program.toUpperCase()} - SEMESTER ${params.semester} (${params.section})`,
+    W / 2,
+    522,
+    W - 200
+  );
+
+  // 5b. Glassmorphic 2-Line Event Details Box
+  ctx.fillStyle = "rgba(8, 28, 23, 0.72)";
+  ctx.strokeStyle = createGoldFoilGrad(84, 556, W - 84, 644);
+  ctx.lineWidth = 1.5;
+  drawRoundedRect(ctx, 84, 556, W - 168, 88, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  // Subtle inner top highlight
+  ctx.strokeStyle = "rgba(243, 226, 169, 0.22)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(102, 558);
+  ctx.lineTo(W - 102, 558);
+  ctx.stroke();
+
+  const drawCenteredLabelValue = (label: string, value: string, y: number) => {
+    ctx.font = 'bold 18px "Plus Jakarta Sans", sans-serif';
+    const labelW = ctx.measureText(label).width;
+    const valueW = ctx.measureText(value).width;
+    const totalW = Math.min(labelW + valueW, W - 208);
+    const startX = W / 2 - totalW / 2;
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.fillStyle = GOLD;
+    ctx.fillText(label, startX, y);
+    ctx.fillStyle = "#F8FAFC";
+    ctx.fillText(value, startX + labelW, y, Math.max(120, W - 208 - labelW));
+    ctx.restore();
+  };
+
+  drawCenteredLabelValue("DATE & TIME: ", params.dateLine.toUpperCase(), 592);
+  drawCenteredLabelValue("VENUE: ", params.venueLine.toUpperCase(), 624);
+
+  // 5c. Enlarged Centered White QR Box with Golden Outer Aura
+  const qrBoxSize = 312;
+  const qrSize = 276;
+  const qrTop = 668;
+  const qrBuffer = await QRCode.toBuffer(params.passHash, {
+    errorCorrectionLevel: "H",
+    margin: 2,
+    width: qrSize * DPR,
+    color: {
+      dark: "#051310",
+      light: "#ffffff",
+    },
+  });
+  const qrImg = await loadImage(qrBuffer);
+
+  ctx.save();
+  ctx.shadowColor = "rgba(212, 175, 55, 0.28)";
+  ctx.shadowBlur = 24;
+  ctx.fillStyle = "#ffffff";
+  ctx.strokeStyle = createGoldFoilGrad(
+    W / 2 - qrBoxSize / 2,
+    qrTop,
+    W / 2 + qrBoxSize / 2,
+    qrTop + qrBoxSize
+  );
+  ctx.lineWidth = 2.5;
+  drawRoundedRect(ctx, W / 2 - qrBoxSize / 2, qrTop, qrBoxSize, qrBoxSize, 18);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.drawImage(qrImg, W / 2 - qrSize / 2, qrTop + (qrBoxSize - qrSize) / 2, qrSize, qrSize);
+
+  // Security Key / Seal / Verification Line
+  const shortKey = params.passHash.slice(0, 10).toUpperCase();
+  const shortSeal = (params.visualSeal ?? params.passHash).slice(0, 8).toUpperCase();
+  const cardVersion = params.cardVersion ?? 1;
+
+  ctx.fillStyle = "#CBD5E1";
+  ctx.font = 'bold 13px "JetBrains Mono", monospace';
+  ctx.fillText(
+    `KEY: ${shortKey}  •  SEAL: ${shortSeal}  •  VERIFICATION: V${cardVersion} - LIVE VERIFIED`,
+    W / 2,
+    1012,
+    W - 140
+  );
+
+  // Miniature Gold & Emerald Security Barcode Strip
+  const bitSource = `${params.passHash}${shortSeal}`;
+  const barWidth = 5;
+  const barGap = 2;
+  const totalBars = 52;
+  const startBarX = W / 2 - (totalBars * (barWidth + barGap)) / 2;
+  for (let b = 0; b < totalBars; b++) {
+    const ch = bitSource.charCodeAt(b % bitSource.length);
+    const active = (ch + b) % 2 === 0;
+    ctx.fillStyle = active ? "rgba(212, 175, 55, 0.85)" : "rgba(16, 93, 77, 0.55)";
+    ctx.fillRect(
+      startBarX + b * (barWidth + barGap),
+      1028,
+      barWidth,
+      active ? 14 : 9
+    );
+  }
+
+  // Official Footer Pill
+  ctx.fillStyle = "rgba(12, 32, 26, 0.72)";
+  ctx.strokeStyle = "rgba(212, 175, 55, 0.45)";
+  ctx.lineWidth = 1.2;
+  drawRoundedRect(ctx, 84, 1068, W - 168, 40, 20);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#E2E8F0";
+  ctx.font = 'bold 13px "JetBrains Mono", monospace';
+  ctx.fillText(
+    (
+      design.footerNote ||
+      "OFFICIAL CS DEPT PASS  •  VALID FOR SINGLE ENTRY  •  NON-TRANSFERABLE"
+    ).toUpperCase(),
+    W / 2,
+    1093,
+    W - 200
+  );
+
+  // Bottom Authorization Caption
+  ctx.fillStyle = "#94A3B8";
+  ctx.font = '600 11px "JetBrains Mono", monospace';
+  ctx.fillText(
+    "AUTHORIZED BY DEPARTMENT OF COMPUTER SCIENCE, AWKUM  •  2026",
+    W / 2,
+    1138,
+    W - 140
+  );
+
+  return canvas.toBuffer("image/png");
+}
+
+
 export async function renderPassCardPng(params: {
   regId: string;
   fullName: string;
@@ -157,6 +596,9 @@ export async function renderPassCardPng(params: {
   ensureFontsRegistered();
 
   const design = params.design ?? DEFAULT_PASS_DESIGN;
+  if (design.themePreset === "awkum_vip_emerald_gold") {
+    return renderAwkumVipEmeraldGoldPng(params);
+  }
   const palette = resolvePassPalette(design);
 
   const W = 800;

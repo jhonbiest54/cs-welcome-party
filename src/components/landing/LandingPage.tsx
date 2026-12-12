@@ -257,6 +257,7 @@ export function LandingPage({
                   eventTitle={eventInfo.eventTitle}
                   departmentName={eventInfo.departmentName}
                   venueSubtitle={venueSubtitle}
+                  dateLabel={eventInfo.eventDateFormatted ?? "22 Dec 2026 · 10:00 AM"}
                   feeAmount={eventInfo.feeAmount}
                 />
               </BlurReveal>

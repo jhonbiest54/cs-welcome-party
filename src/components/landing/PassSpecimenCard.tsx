@@ -7,11 +7,13 @@ export function PassSpecimenCard({
   eventTitle,
   departmentName,
   venueSubtitle,
+  dateLabel = "22 Dec 2026 · 10:00 AM",
   feeAmount,
 }: {
   eventTitle: string;
   departmentName: string;
   venueSubtitle: string;
+  dateLabel?: string;
   feeAmount: number;
 }) {
   const { ref, handlers } = useTiltSpotlight<HTMLDivElement>({ maxTiltDeg: 5 });
@@ -64,7 +66,7 @@ export function PassSpecimenCard({
         <div className="mb-3.5 rounded-2xl border border-slate-800 bg-slate-900/75 px-3.5 py-2.5 space-y-1 text-[11px] text-slate-200">
           <p className="flex items-center justify-center gap-1.5 font-semibold text-white">
             <Calendar className="h-3.5 w-3.5 text-orange-400 shrink-0" />
-            <span>17 Dec 2026 · 10:00 AM</span>
+            <span>{dateLabel}</span>
           </p>
           <p className="flex items-center justify-center gap-1.5 text-slate-300 truncate">
             <MapPin className="h-3.5 w-3.5 text-orange-400 shrink-0" />

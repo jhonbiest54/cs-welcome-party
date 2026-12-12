@@ -128,7 +128,7 @@ export async function PUT(request: NextRequest) {
           }).format(d)
     );
   } else {
-    dateParts.push("17 Dec 2026");
+    dateParts.push("22 Dec 2026");
   }
   if (settings?.doors_open_time) dateParts.push(settings.doors_open_time);
 
@@ -153,7 +153,7 @@ export async function PUT(request: NextRequest) {
     eventTitle:
       settings?.event_title ?? "AWKUM CS Welcome & Farewell Party 2026",
     dateLine: dateParts.join(" · "),
-    venueLine: settings?.venue || "Main Auditorium, AWKUM Garden Campus",
+    venueLine: settings?.venue || "THE GLASSHOUSE MARDAN",
     passHash: sampleHash,
     cardVersion,
     visualSeal,
