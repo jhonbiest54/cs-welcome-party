@@ -157,6 +157,12 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   ensureFontsRegistered();
 
   const design = params.design ?? DEFAULT_PASS_DESIGN;
+  const palette = resolvePassPalette(design);
+  const isLight = palette.isLight;
+  const useEmeraldPhotoBg =
+    design.themePreset === "awkum_vip_emerald_gold" &&
+    !design.customBgPrimary &&
+    !design.customBgSecondary;
 
   const W = 800;
   const H = 1200;
@@ -167,49 +173,130 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 
-  const GOLD = "#D4AF37";
-  const GOLD_LIGHT = "#F3E2A9";
+  const isDefaultGold =
+    design.themePreset === "awkum_vip_emerald_gold" && !design.customAccent;
 
   const createGoldFoilGrad = (x0: number, y0: number, x1: number, y1: number) => {
     const g = ctx.createLinearGradient(x0, y0, x1, y1);
-    g.addColorStop(0, "#C59B27");
-    g.addColorStop(0.35, "#F3E2A9");
-    g.addColorStop(0.65, "#D4AF37");
-    g.addColorStop(1, "#AA7F1B");
+    if (isDefaultGold) {
+      g.addColorStop(0, "#C59B27");
+      g.addColorStop(0.35, "#F3E2A9");
+      g.addColorStop(0.65, "#D4AF37");
+      g.addColorStop(1, "#AA7F1B");
+    } else if (isLight && !design.customAccent) {
+      g.addColorStop(0, "#A67C00");
+      g.addColorStop(0.35, "#E5C158");
+      g.addColorStop(0.65, "#C59B27");
+      g.addColorStop(1, "#8B6508");
+    } else {
+      g.addColorStop(0, palette.accentStrong);
+      g.addColorStop(0.35, isLight ? palette.accent : palette.accentSoft);
+      g.addColorStop(0.65, palette.accent);
+      g.addColorStop(1, palette.accentStrong);
+    }
     return g;
   };
 
   // 1. Clean Outer Margin Gradient (nothing outside the gold frame except smooth gradient)
   const outerBg = ctx.createLinearGradient(0, 0, W, H);
-  outerBg.addColorStop(0, "#051612");
-  outerBg.addColorStop(0.5, "#0A2B21");
-  outerBg.addColorStop(1, "#04100D");
+  outerBg.addColorStop(0, palette.bgStart);
+  outerBg.addColorStop(0.5, palette.bgMid);
+  outerBg.addColorStop(1, palette.bgEnd);
   ctx.fillStyle = outerBg;
   ctx.fillRect(0, 0, W, H);
 
-  // Clip Official High-Res VIP Emerald, Crimson & Gold Background Artwork strictly INSIDE the outer gold border
+  // Clip Official VIP Background Artwork / Security Pattern strictly INSIDE the outer gold border
   const frameX = 34;
   const frameY = 37;
   const frameW = W - 68;
   const frameH = H - 74;
 
-  const bgBuf = await loadBrandAsset("vip-emerald-bg.jpg");
-  if (bgBuf) {
-    try {
-      const bgAsset = await loadImage(bgBuf);
-      ctx.save();
-      drawRoundedRect(ctx, frameX, frameY, frameW, frameH, 4);
-      ctx.clip();
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(bgAsset, 0, 0, W, H);
-      ctx.restore();
-    } catch {
-      // Keep clean outer gradient fallback
+  let drewEmeraldPhoto = false;
+  if (useEmeraldPhotoBg) {
+    const bgBuf = await loadBrandAsset("vip-emerald-bg.jpg");
+    if (bgBuf) {
+      try {
+        const bgAsset = await loadImage(bgBuf);
+        ctx.save();
+        drawRoundedRect(ctx, frameX, frameY, frameW, frameH, 4);
+        ctx.clip();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(bgAsset, 0, 0, W, H);
+        ctx.restore();
+        drewEmeraldPhoto = true;
+      } catch {
+        drewEmeraldPhoto = false;
+      }
     }
   }
 
-  // Crisp metallic gold outer frame edge so clipped border is razor-sharp
+  if (!drewEmeraldPhoto) {
+    // Composite the EXACT extracted waves, circuits, building silhouette & corner-bracket frame from bg design.jpeg
+    const [goldOverlayBuf, techOverlayBuf] = await Promise.all([
+      loadBrandAsset("vip-overlay-gold.png"),
+      loadBrandAsset("vip-overlay-tech.png"),
+    ]);
+
+    ctx.save();
+    drawRoundedRect(ctx, frameX, frameY, frameW, frameH, 4);
+    ctx.clip();
+
+    // Subtle corner ambient glow matching selected preset
+    const cornerGlowTop = ctx.createRadialGradient(W * 0.88, 120, 10, W * 0.88, 120, 360);
+    cornerGlowTop.addColorStop(0, hexToRgba(palette.accentStrong, isLight ? 0.09 : 0.24));
+    cornerGlowTop.addColorStop(1, hexToRgba(palette.bgStart, 0));
+    ctx.fillStyle = cornerGlowTop;
+    ctx.fillRect(frameX, frameY, frameW, frameH);
+
+    const cornerGlowBot = ctx.createRadialGradient(W * 0.12, H - 130, 10, W * 0.12, H - 130, 340);
+    cornerGlowBot.addColorStop(0, hexToRgba(palette.accent, isLight ? 0.07 : 0.18));
+    cornerGlowBot.addColorStop(1, hexToRgba(palette.bgEnd, 0));
+    ctx.fillStyle = cornerGlowBot;
+    ctx.fillRect(frameX, frameY, frameW, frameH);
+
+    const drawTintedMask = async (
+      buf: Buffer | null,
+      fill: string | CanvasGradient,
+      alpha: number
+    ) => {
+      if (!buf) return;
+      try {
+        const maskImg = await loadImage(buf);
+        const tmp = createCanvas(W * DPR, H * DPR);
+        const tctx = tmp.getContext("2d");
+        tctx.scale(DPR, DPR);
+        tctx.imageSmoothingEnabled = true;
+        tctx.imageSmoothingQuality = "high";
+        tctx.drawImage(maskImg, 0, 0, W, H);
+        tctx.globalCompositeOperation = "source-in";
+        tctx.fillStyle = fill;
+        tctx.fillRect(0, 0, W, H);
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(tmp, 0, 0, W, H);
+        ctx.restore();
+      } catch {
+        // Ignore broken overlay
+      }
+    };
+
+    await drawTintedMask(
+      techOverlayBuf,
+      isLight ? palette.accentStrong : palette.accentSoft,
+      isLight ? 0.56 : 0.6
+    );
+    await drawTintedMask(
+      goldOverlayBuf,
+      createGoldFoilGrad(0, 0, W, H),
+      isLight ? 0.94 : 0.95
+    );
+
+    ctx.restore();
+  }
+
+  // Crisp metallic foil outer frame edge so clipped border is razor-sharp
   ctx.strokeStyle = createGoldFoilGrad(frameX, frameY, frameX + frameW, frameY + frameH);
   ctx.lineWidth = 2.2;
   drawRoundedRect(ctx, frameX, frameY, frameW, frameH, 4);
@@ -251,7 +338,10 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   ctx.save();
   ctx.translate(W / 2, H / 2);
   ctx.rotate(-Math.PI / 6);
-  ctx.fillStyle = "rgba(212, 175, 55, 0.028)";
+  ctx.fillStyle = hexToRgba(
+    isLight ? palette.accentStrong : palette.accent,
+    isLight ? 0.065 : 0.045
+  );
   ctx.font = 'bold 13px "JetBrains Mono", monospace';
   ctx.textAlign = "center";
   const shortName = params.fullName.trim().toUpperCase().slice(0, 20);
@@ -265,14 +355,14 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   ctx.restore();
   ctx.restore();
 
-  // Top-Left Circular AWKUM Crest & Top-Right Circular CS Shield (matching dark emerald circles)
+  // Top-Left AWKUM Crest & Top-Right CS Shield
   if (design.showCrestLogo) {
     const [awkumBuf, csBuf] = await Promise.all([
-      loadBrandAsset("awkum-crest-dark.png"),
-      loadBrandAsset("cs-awkum-badge.png"),
+      loadBrandAsset(isLight ? "awkum-crest.png" : "awkum-crest-dark.png"),
+      loadBrandAsset(isLight ? "cs-awkum-badge-light.png" : "cs-awkum-badge.png"),
     ]);
 
-    const drawCircularCrest = async (
+    const drawCrestBadge = async (
       buf: Buffer | null,
       lx: number,
       ly: number,
@@ -281,46 +371,80 @@ async function renderAwkumVipEmeraldGoldPng(params: {
       if (!buf) return;
       try {
         const logo = await loadImage(buf);
-        const r = 41;
-        const pad = 5;
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(lx, ly, r, 0, Math.PI * 2);
-        ctx.fillStyle = backdrop;
-        ctx.fill();
-        ctx.clip();
-        ctx.drawImage(logo, lx - r + pad, ly - r + pad, (r - pad) * 2, (r - pad) * 2);
-        ctx.restore();
+        if (isLight) {
+          // Rounded-square white badge with crisp metallic gold border for White/Light print themes
+          const size = 80;
+          const radius = 18;
+          const pad = 6;
+          const x0 = lx - size / 2;
+          const y0 = ly - size / 2;
 
-        ctx.strokeStyle = createGoldFoilGrad(lx - r, ly - r, lx + r, ly + r);
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.arc(lx, ly, r, 0, Math.PI * 2);
-        ctx.stroke();
+          ctx.save();
+          ctx.shadowColor = "rgba(15, 23, 42, 0.12)";
+          ctx.shadowBlur = 10;
+          ctx.shadowOffsetY = 3;
+          drawRoundedRect(ctx, x0, y0, size, size, radius);
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fill();
+          ctx.restore();
 
-        ctx.strokeStyle = "rgba(243, 226, 169, 0.38)";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(lx, ly, r + 4, 0, Math.PI * 2);
-        ctx.stroke();
+          ctx.save();
+          drawRoundedRect(ctx, x0, y0, size, size, radius);
+          ctx.clip();
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(logo, x0 + pad, y0 + pad, size - pad * 2, size - pad * 2);
+          ctx.restore();
+
+          ctx.strokeStyle = createGoldFoilGrad(x0, y0, x0 + size, y0 + size);
+          ctx.lineWidth = 2.4;
+          drawRoundedRect(ctx, x0, y0, size, size, radius);
+          ctx.stroke();
+        } else {
+          // Circular dark seal with metallic gold ring for Dark VIP themes
+          const r = 41;
+          const pad = 5;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(lx, ly, r, 0, Math.PI * 2);
+          ctx.fillStyle = backdrop;
+          ctx.fill();
+          ctx.clip();
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(logo, lx - r + pad, ly - r + pad, (r - pad) * 2, (r - pad) * 2);
+          ctx.restore();
+
+          ctx.strokeStyle = createGoldFoilGrad(lx - r, ly - r, lx + r, ly + r);
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(lx, ly, r, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = hexToRgba(palette.accent, 0.35);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(lx, ly, r + 4, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       } catch {
         // Ignore broken brand image
       }
     };
 
     await Promise.all([
-      drawCircularCrest(awkumBuf, 104, 120, "#081C17"),
-      drawCircularCrest(csBuf, W - 104, 120, "#081C17"),
+      drawCrestBadge(awkumBuf, 104, 120, isLight ? "#FFFFFF" : "#081C17"),
+      drawCrestBadge(csBuf, W - 104, 120, isLight ? "#FFFFFF" : "#081C17"),
     ]);
   }
 
   // Center Top Label
   ctx.textAlign = "center";
-  ctx.fillStyle = "#E2E8F0";
+  ctx.fillStyle = isLight ? "#334155" : "#E2E8F0";
   ctx.font = 'bold 13px "Plus Jakarta Sans", sans-serif';
   ctx.fillText("DEPARTMENT OF COMPUTER SCIENCE • AWKUM", W / 2, 78, W - 260);
 
-  // Brushed Gold Foil Pill Badge: OFFICIAL VIP ENTRY PASS
+  // Brushed Foil Pill Badge
   const pillW = 276;
   const pillH = 34;
   const pillX = W / 2 - pillW / 2;
@@ -331,14 +455,19 @@ async function renderAwkumVipEmeraldGoldPng(params: {
 
   ctx.fillStyle = "#051310";
   ctx.font = '800 13px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText("OFFICIAL VIP ENTRY PASS", W / 2, pillY + 22, pillW - 24);
+  ctx.fillText(
+    (design.badgeText || "OFFICIAL VIP ENTRY PASS").toUpperCase(),
+    W / 2,
+    pillY + 22,
+    pillW - 24
+  );
 
-  // Event Main Title in Brushed Metallic Gold Foil with 3D drop-shadow
+  // Event Main Title in Brushed Metallic Foil with subtle 3D drop-shadow
   ctx.save();
-  ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
-  ctx.shadowBlur = 10;
+  ctx.shadowColor = isLight ? "rgba(15, 23, 42, 0.14)" : "rgba(0, 0, 0, 0.55)";
+  ctx.shadowBlur = isLight ? 4 : 10;
   ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 4;
+  ctx.shadowOffsetY = isLight ? 2 : 4;
   ctx.fillStyle = createGoldFoilGrad(W / 2 - 220, 155, W / 2 + 220, 275);
   ctx.font = '800 36px "Plus Jakarta Sans", sans-serif';
   ctx.fillText("AWKUM CS", W / 2, 180, W - 120);
@@ -351,10 +480,10 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   const cy = 366;
   const radius = 68;
 
-  // Soft gold outer aura
+  // Soft outer aura
   const avatarAura = ctx.createRadialGradient(cx, cy, radius * 0.6, cx, cy, radius + 26);
-  avatarAura.addColorStop(0, "rgba(212, 175, 55, 0.3)");
-  avatarAura.addColorStop(1, "rgba(212, 175, 55, 0)");
+  avatarAura.addColorStop(0, hexToRgba(palette.accent, isLight ? 0.18 : 0.3));
+  avatarAura.addColorStop(1, hexToRgba(palette.accent, 0));
   ctx.fillStyle = avatarAura;
   ctx.beginPath();
   ctx.arc(cx, cy, radius + 26, 0, Math.PI * 2);
@@ -365,7 +494,7 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.clip();
 
-  ctx.fillStyle = "#081C17";
+  ctx.fillStyle = isLight ? "#FAF8F5" : "#081C17";
   ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
 
   if (params.photoBuffer) {
@@ -379,34 +508,34 @@ async function renderAwkumVipEmeraldGoldPng(params: {
       const dh = img.height * scale;
       ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
     } catch {
-      ctx.fillStyle = GOLD_LIGHT;
+      ctx.fillStyle = isLight ? palette.accentStrong : palette.accentSoft;
       ctx.font = '800 44px "Plus Jakarta Sans", sans-serif';
       ctx.fillText(getInitials(params.fullName), cx, cy + 16);
     }
   } else {
-    ctx.fillStyle = GOLD_LIGHT;
+    ctx.fillStyle = isLight ? palette.accentStrong : palette.accentSoft;
     ctx.font = '800 46px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(getInitials(params.fullName), cx, cy + 16);
   }
   ctx.restore();
 
-  // Thick Brushed Metallic Gold Ring
+  // Thick Brushed Metallic Ring
   ctx.strokeStyle = createGoldFoilGrad(cx - radius, cy - radius, cx + radius, cy + radius);
   ctx.lineWidth = 5;
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Verified Gold Checkmark Badge
-  ctx.fillStyle = GOLD_LIGHT;
+  // Verified Checkmark Badge
+  ctx.fillStyle = isLight ? palette.accent : "#F3E2A9";
   ctx.beginPath();
   ctx.arc(cx + 48, cy + 48, 17, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = "#051310";
+  ctx.strokeStyle = isLight ? "#FFFFFF" : "#051310";
   ctx.lineWidth = 3.5;
   ctx.stroke();
 
-  ctx.strokeStyle = "#051310";
+  ctx.strokeStyle = isLight ? "#FFFFFF" : "#051310";
   ctx.lineWidth = 3.2;
   ctx.beginPath();
   ctx.moveTo(cx + 40, cy + 48);
@@ -415,12 +544,12 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   ctx.stroke();
 
   // Uppercase Student Full Name
-  ctx.fillStyle = "#FFFFFF";
+  ctx.fillStyle = palette.textPrimary;
   ctx.font = '800 34px "Plus Jakarta Sans", sans-serif';
   ctx.fillText(params.fullName.toUpperCase(), W / 2, 476, W - 120);
 
   // 5a. Glassmorphic ID + Program/Semester/Section Pill
-  ctx.fillStyle = "rgba(8, 28, 23, 0.72)";
+  ctx.fillStyle = isLight ? "rgba(255, 255, 255, 0.9)" : "rgba(8, 28, 23, 0.72)";
   ctx.strokeStyle = createGoldFoilGrad(84, 498, W - 84, 536);
   ctx.lineWidth = 1.5;
   drawRoundedRect(ctx, 84, 498, W - 168, 38, 19);
@@ -428,14 +557,14 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   ctx.stroke();
 
   // Subtle inner top highlight
-  ctx.strokeStyle = "rgba(243, 226, 169, 0.22)";
+  ctx.strokeStyle = isLight ? "rgba(255, 255, 255, 0.9)" : "rgba(243, 226, 169, 0.22)";
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(106, 500);
   ctx.lineTo(W - 106, 500);
   ctx.stroke();
 
-  ctx.fillStyle = "#E2E8F0";
+  ctx.fillStyle = palette.textSecondary;
   ctx.font = 'bold 15px "JetBrains Mono", monospace';
   ctx.fillText(
     `ID: ${params.regId}  •  ${params.program.toUpperCase()} - SEMESTER ${params.semester} (${params.section})`,
@@ -445,7 +574,7 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   );
 
   // 5b. Glassmorphic 2-Line Event Details Box
-  ctx.fillStyle = "rgba(8, 28, 23, 0.72)";
+  ctx.fillStyle = isLight ? "rgba(255, 255, 255, 0.9)" : "rgba(8, 28, 23, 0.72)";
   ctx.strokeStyle = createGoldFoilGrad(84, 556, W - 84, 644);
   ctx.lineWidth = 1.5;
   drawRoundedRect(ctx, 84, 556, W - 168, 88, 16);
@@ -453,7 +582,7 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   ctx.stroke();
 
   // Subtle inner top highlight
-  ctx.strokeStyle = "rgba(243, 226, 169, 0.22)";
+  ctx.strokeStyle = isLight ? "rgba(255, 255, 255, 0.9)" : "rgba(243, 226, 169, 0.22)";
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(102, 558);
@@ -468,9 +597,9 @@ async function renderAwkumVipEmeraldGoldPng(params: {
     const startX = W / 2 - totalW / 2;
     ctx.save();
     ctx.textAlign = "left";
-    ctx.fillStyle = GOLD;
+    ctx.fillStyle = isLight ? palette.accentStrong : palette.accent;
     ctx.fillText(label, startX, y);
-    ctx.fillStyle = "#F8FAFC";
+    ctx.fillStyle = palette.textPrimary;
     ctx.fillText(value, startX + labelW, y, Math.max(120, W - 208 - labelW));
     ctx.restore();
   };
@@ -478,7 +607,7 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   drawCenteredLabelValue("DATE & TIME: ", params.dateLine.toUpperCase(), 592);
   drawCenteredLabelValue("VENUE: ", params.venueLine.toUpperCase(), 624);
 
-  // 5c. Enlarged Centered White QR Box with Golden Outer Aura
+  // 5c. Enlarged Centered White QR Box with Outer Aura
   const qrBoxSize = 312;
   const qrSize = 276;
   const qrTop = 668;
@@ -494,7 +623,7 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   const qrImg = await loadImage(qrBuffer);
 
   ctx.save();
-  ctx.shadowColor = "rgba(212, 175, 55, 0.28)";
+  ctx.shadowColor = hexToRgba(palette.accent, isLight ? 0.22 : 0.28);
   ctx.shadowBlur = 24;
   ctx.fillStyle = "#ffffff";
   ctx.strokeStyle = createGoldFoilGrad(
@@ -516,7 +645,7 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   const shortSeal = (params.visualSeal ?? params.passHash).slice(0, 8).toUpperCase();
   const cardVersion = params.cardVersion ?? 1;
 
-  ctx.fillStyle = "#CBD5E1";
+  ctx.fillStyle = palette.textMuted;
   ctx.font = 'bold 13px "JetBrains Mono", monospace';
   ctx.fillText(
     `KEY: ${shortKey}  •  SEAL: ${shortSeal}  •  VERIFICATION: V${cardVersion} - LIVE VERIFIED`,
@@ -525,7 +654,7 @@ async function renderAwkumVipEmeraldGoldPng(params: {
     W - 140
   );
 
-  // Miniature Gold & Emerald Security Barcode Strip
+  // Miniature Security Barcode Strip
   const bitSource = `${params.passHash}${shortSeal}`;
   const barWidth = 5;
   const barGap = 2;
@@ -534,7 +663,9 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   for (let b = 0; b < totalBars; b++) {
     const ch = bitSource.charCodeAt(b % bitSource.length);
     const active = (ch + b) % 2 === 0;
-    ctx.fillStyle = active ? "rgba(212, 175, 55, 0.85)" : "rgba(16, 93, 77, 0.55)";
+    ctx.fillStyle = active
+      ? hexToRgba(palette.accent, 0.85)
+      : hexToRgba(palette.textMuted, 0.32);
     ctx.fillRect(
       startBarX + b * (barWidth + barGap),
       1028,
@@ -544,14 +675,14 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   }
 
   // Official Footer Pill
-  ctx.fillStyle = "rgba(12, 32, 26, 0.72)";
-  ctx.strokeStyle = "rgba(212, 175, 55, 0.45)";
+  ctx.fillStyle = isLight ? "rgba(255, 255, 255, 0.9)" : "rgba(12, 32, 26, 0.72)";
+  ctx.strokeStyle = hexToRgba(palette.accent, 0.45);
   ctx.lineWidth = 1.2;
   drawRoundedRect(ctx, 84, 1068, W - 168, 40, 20);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = "#E2E8F0";
+  ctx.fillStyle = palette.textSecondary;
   ctx.font = 'bold 13px "JetBrains Mono", monospace';
   ctx.fillText(
     (
@@ -564,7 +695,7 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   );
 
   // Bottom Authorization Caption
-  ctx.fillStyle = "#94A3B8";
+  ctx.fillStyle = palette.textMuted;
   ctx.font = '600 11px "JetBrains Mono", monospace';
   ctx.fillText(
     "AUTHORIZED BY DEPARTMENT OF COMPUTER SCIENCE, AWKUM  •  2026",
@@ -598,10 +729,15 @@ export async function renderPassCardPng(params: {
   ensureFontsRegistered();
 
   const design = params.design ?? DEFAULT_PASS_DESIGN;
-  if (design.themePreset === "awkum_vip_emerald_gold") {
+  const palette = resolvePassPalette(design);
+  if (
+    design.themePreset === "awkum_vip_emerald_gold" ||
+    design.useVipFrameStyle ||
+    palette.isLight
+  ) {
     return renderAwkumVipEmeraldGoldPng(params);
   }
-  const palette = resolvePassPalette(design);
+
 
   const W = 800;
   const H = 1200;

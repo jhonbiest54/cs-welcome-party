@@ -14,7 +14,6 @@ import {
   Clock,
   Compass,
   Copy,
-  Download,
   FileCheck2,
   Loader2,
   Lock,
@@ -261,13 +260,7 @@ function CashDeskInner({
     initialHandedOverRegistrationIds
   );
   const handedOverSet = useMemo(() => new Set(handedOverRegIds), [handedOverRegIds]);
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [downloadingAll, setDownloadingAll] = useState(false);
   void liveCrPassesEnabled;
-  void setDownloadingId;
-  void setDownloadingAll;
-  void downloadingId;
-  void downloadingAll;
 
   // CR Own Fee state (PKR 2,000 due popup, 18h remind snooze, Pay Now auto-prepare)
   const [ownFeeStatus, setOwnFeeStatus] = useState<
@@ -1131,68 +1124,6 @@ function CashDeskInner({
     }
   }
 
-  async function handleDownloadPass(entry: CrStudentEntry) {
-    if (entry.passDownloadUrl) {
-      const a = document.createElement("a");
-      a.href = entry.passDownloadUrl;
-      a.download = `${entry.fullName.replace(/[^a-zA-Z0-9_-]+/g, "_")}-${entry.regId}.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      return;
-    }
-
-    setDownloadingId(entry.id);
-    try {
-      const res = await fetch("/api/cr/passes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ registrationId: entry.id }),
-      });
-      const json = (await res.json().catch(() => null)) as {
-        ok?: boolean;
-        downloadUrl?: string;
-        error?: string;
-      } | null;
-
-      if (!res.ok || !json?.ok || !json.downloadUrl) {
-        pushToast(json?.error ?? "Unable to generate pass.", "error");
-        return;
-      }
-
-      setEntries((prev) =>
-        prev.map((item) =>
-          item.id === entry.id
-            ? { ...item, passDownloadUrl: json.downloadUrl }
-            : item
-        )
-      );
-
-      const a = document.createElement("a");
-      a.href = json.downloadUrl;
-      a.download = `${entry.fullName.replace(/[^a-zA-Z0-9_-]+/g, "_")}-${entry.regId}.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      pushToast(`Downloaded pass for ${entry.fullName}`, "success");
-    } finally {
-      setDownloadingId(null);
-    }
-  }
-
-  async function handleDownloadAllPasses() {
-    if (approvedEntries.length === 0) return;
-    setDownloadingAll(true);
-    try {
-      for (const entry of approvedEntries) {
-        await handleDownloadPass(entry);
-        await new Promise((r) => setTimeout(r, 250));
-      }
-    } finally {
-      setDownloadingAll(false);
-    }
-  }
-
   const classLabel = `${assignedProgram.toUpperCase()} · Sem ${assignedSemester} · Sec ${assignedSection}`;
   const currentGuideTarget = showOnboarding
     ? CR_ONBOARDING_STEPS[onboardingStep]?.pointsTo
@@ -1334,32 +1265,32 @@ function CashDeskInner({
               : ""
           }`}
         >
-          <div className="rounded-2xl border border-[#e7dfd4] bg-white p-3 shadow-xs space-y-1 min-w-0">
+          <div className="rounded-2xl border border-[#e7dfd4] bg-white p-2.5 sm:p-3.5 shadow-xs space-y-1 min-w-0">
             <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500 whitespace-nowrap">
               <Users className="h-3 w-3 text-orange-600 shrink-0" />
               <span className="truncate">Students</span>
             </div>
-            <p className="font-mono-code text-lg sm:text-2xl font-extrabold text-slate-900">
+            <p className="font-mono-code text-base sm:text-2xl font-extrabold text-slate-900 whitespace-nowrap">
               {count}
             </p>
           </div>
 
-          <div className="rounded-2xl border border-orange-200 bg-white p-3 shadow-xs space-y-1 min-w-0">
+          <div className="rounded-2xl border border-orange-200 bg-white p-2.5 sm:p-3.5 shadow-xs space-y-1 min-w-0">
             <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500 whitespace-nowrap">
               <Banknote className="h-3 w-3 text-orange-600 shrink-0" />
               <span className="truncate">Collected</span>
             </div>
-            <p className="font-mono-code text-base sm:text-2xl font-extrabold text-orange-600 truncate">
+            <p className="font-mono-code text-sm sm:text-2xl font-extrabold text-orange-600 whitespace-nowrap">
               {totalCash.toLocaleString()} <span className="text-[10px] font-bold">PKR</span>
             </p>
           </div>
 
-          <div className="rounded-2xl border border-emerald-200 bg-white p-3 shadow-xs space-y-1 min-w-0">
+          <div className="rounded-2xl border border-emerald-200 bg-white p-2.5 sm:p-3.5 shadow-xs space-y-1 min-w-0">
             <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500 whitespace-nowrap">
               <Send className="h-3 w-3 text-emerald-600 shrink-0" />
               <span className="truncate">Balance Due</span>
             </div>
-            <p className="font-mono-code text-base sm:text-2xl font-extrabold text-emerald-700 truncate">
+            <p className="font-mono-code text-sm sm:text-2xl font-extrabold text-emerald-700 whitespace-nowrap">
               {remainingBalance.toLocaleString()} <span className="text-[10px] font-bold">PKR</span>
             </p>
           </div>
@@ -1368,7 +1299,7 @@ function CashDeskInner({
         {/* Separated Cash vs Online Settled Pills */}
         {(settledCashTotal > 0 || settledOnlineTotal > 0) && (
           <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2 flex items-center justify-between gap-2 text-xs min-w-0">
+            <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-2 text-xs min-w-0">
               <span className="inline-flex items-center gap-1.5 font-semibold text-amber-900 truncate">
                 <Banknote className="h-3.5 w-3.5 text-amber-700 shrink-0" />
                 <span className="truncate">Cash Settled</span>
@@ -1377,7 +1308,7 @@ function CashDeskInner({
                 {settledCashTotal.toLocaleString()} PKR
               </span>
             </div>
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2 flex items-center justify-between gap-2 text-xs min-w-0">
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-2 text-xs min-w-0">
               <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-900 truncate">
                 <Smartphone className="h-3.5 w-3.5 text-indigo-700 shrink-0" />
                 <span className="truncate">Online / EasyPaisa</span>

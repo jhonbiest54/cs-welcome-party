@@ -481,20 +481,36 @@ export function PassDesignerCard({
             </div>
           </div>
 
-          {/* Crest Toggle */}
-          <label className="flex items-center gap-2.5 text-sm font-medium text-slate-800 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={design.showCrestLogo}
-              onChange={(e) => {
-                const next = { ...design, showCrestLogo: e.target.checked };
-                setDesign(next);
-                void generatePreview(next);
-              }}
-              className="h-4 w-4 rounded border-slate-300 text-[#FF6B00] focus:ring-[#FF6B00]"
-            />
-            Show AWKUM University Crest & CS Department Logo Badges on Card
-          </label>
+          {/* Crest & VIP Frame Toggles */}
+          <div className="space-y-2.5">
+            <label className="flex items-center gap-2.5 text-sm font-medium text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={design.showCrestLogo}
+                onChange={(e) => {
+                  const next = { ...design, showCrestLogo: e.target.checked };
+                  setDesign(next);
+                  void generatePreview(next);
+                }}
+                className="h-4 w-4 rounded border-slate-300 text-[#FF6B00] focus:ring-[#FF6B00]"
+              />
+              Show AWKUM University Crest &amp; CS Department Logo Badges on Card
+            </label>
+
+            <label className="flex items-center gap-2.5 text-sm font-medium text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={design.useVipFrameStyle ?? false}
+                onChange={(e) => {
+                  const next = { ...design, useVipFrameStyle: e.target.checked };
+                  setDesign(next);
+                  void generatePreview(next);
+                }}
+                className="h-4 w-4 rounded border-slate-300 text-[#FF6B00] focus:ring-[#FF6B00]"
+              />
+              Apply VIP Security Frame, Guilloche Waves &amp; Circuit Pattern (Works on All Color &amp; White Presets)
+            </label>
+          </div>
 
           {/* Background Watermark Upload & Position/Zoom Controls */}
           <div className="rounded-xl border border-[#ede4d8] bg-white p-4 space-y-3">
