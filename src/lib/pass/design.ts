@@ -35,6 +35,7 @@ export const passDesignConfigSchema = z.object({
   customAccent: hexColorSchema.default(null),
   showCrestLogo: z.boolean().default(true),
   useVipFrameStyle: z.boolean().default(false),
+  semesterColorMode: z.boolean().default(false),
   badgeText: z.string().trim().min(2).max(32).default("VIP ENTRY PASS"),
   batchLabel: z.string().trim().max(48).default("SESSION 2026 · AWKUM CS"),
   gateLabel: z.string().trim().max(48).default("THE GLASSHOUSE MARDAN"),
@@ -78,6 +79,7 @@ export const DEFAULT_PASS_DESIGN: PassDesignConfig = {
   customAccent: null,
   showCrestLogo: true,
   useVipFrameStyle: false,
+  semesterColorMode: false,
   badgeText: "VIP ENTRY PASS",
   batchLabel: "SESSION 2026 · AWKUM CS",
   gateLabel: "THE GLASSHOUSE MARDAN",
@@ -359,5 +361,52 @@ export function resolvePassPalette(config: PassDesignConfig): PassThemePalette {
     bgEnd: config.customBgSecondary || base.bgEnd,
     accent: config.customAccent || base.accent,
     accentStrong: config.customAccent || base.accentStrong,
+  };
+}
+
+export const SEMESTER_PASS_ACCENTS: Record<
+  number,
+  { accent: string; accentStrong: string; accentSoft: string; panelBorder: string }
+> = {
+  1: {
+    accent: "#B45309",
+    accentStrong: "#78350F",
+    accentSoft: "#F59E0B",
+    panelBorder: "rgba(180, 83, 9, 0.5)",
+  },
+  3: {
+    accent: "#1D4ED8",
+    accentStrong: "#1E40AF",
+    accentSoft: "#60A5FA",
+    panelBorder: "rgba(29, 78, 216, 0.48)",
+  },
+  5: {
+    accent: "#172554",
+    accentStrong: "#0F172A",
+    accentSoft: "#3B82F6",
+    panelBorder: "rgba(23, 37, 84, 0.52)",
+  },
+  7: {
+    accent: "#B91C1C",
+    accentStrong: "#7F1D1D",
+    accentSoft: "#F87171",
+    panelBorder: "rgba(185, 28, 28, 0.48)",
+  },
+};
+
+export function resolvePassPaletteForSemester(
+  config: PassDesignConfig,
+  semester?: number
+): PassThemePalette {
+  const resolved = resolvePassPalette(config);
+  if (!config.semesterColorMode || !semester) return resolved;
+  const semOverride = SEMESTER_PASS_ACCENTS[semester];
+  if (!semOverride) return resolved;
+  return {
+    ...resolved,
+    accent: semOverride.accent,
+    accentStrong: semOverride.accentStrong,
+    accentSoft: semOverride.accentSoft,
+    panelBorder: semOverride.panelBorder,
   };
 }

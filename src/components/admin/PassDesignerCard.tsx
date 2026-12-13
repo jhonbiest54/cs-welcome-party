@@ -510,6 +510,40 @@ export function PassDesignerCard({
               />
               Apply VIP Security Frame, Guilloche Waves &amp; Circuit Pattern (Works on All Color &amp; White Presets)
             </label>
+
+            <div className="rounded-xl border border-[#ede4d8] bg-[#faf7f2] p-3 space-y-2">
+              <label className="flex items-center gap-2.5 text-sm font-semibold text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={design.semesterColorMode ?? false}
+                  onChange={(e) => {
+                    const next = { ...design, semesterColorMode: e.target.checked };
+                    setDesign(next);
+                    void generatePreview(next);
+                  }}
+                  className="h-4 w-4 rounded border-slate-300 text-[#FF6B00] focus:ring-[#FF6B00]"
+                />
+                Auto Color-Code Passes by Semester
+              </label>
+              <div className="flex flex-wrap items-center gap-2.5 pl-6 text-[11px] font-semibold text-slate-600">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-full bg-yellow-500 inline-block" />
+                  Sem 1: Yellow
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-full bg-blue-600 inline-block" />
+                  Sem 3: Blue
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-full bg-blue-900 inline-block" />
+                  Sem 5: Navy Blue
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-full bg-red-600 inline-block" />
+                  Sem 7: Red
+                </span>
+              </div>
+            </div>
           </div>
 
           {/* Background Watermark Upload & Position/Zoom Controls */}

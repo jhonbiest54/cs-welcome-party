@@ -8,7 +8,8 @@ import { getServerEnv } from "@/lib/env";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
   DEFAULT_PASS_DESIGN,
-  resolvePassPalette,
+  resolvePassPaletteForSemester,
+  SEMESTER_PASS_ACCENTS,
   type PassDesignConfig,
 } from "@/lib/pass/design";
 import { getPassDesignConfig } from "@/lib/pass/design-server";
@@ -157,12 +158,15 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   ensureFontsRegistered();
 
   const design = params.design ?? DEFAULT_PASS_DESIGN;
-  const palette = resolvePassPalette(design);
+  const palette = resolvePassPaletteForSemester(design, params.semester);
   const isLight = palette.isLight;
+  const hasSemesterOverride =
+    Boolean(design.semesterColorMode) && Boolean(SEMESTER_PASS_ACCENTS[params.semester]);
   const useEmeraldPhotoBg =
     design.themePreset === "awkum_vip_emerald_gold" &&
     !design.customBgPrimary &&
-    !design.customBgSecondary;
+    !design.customBgSecondary &&
+    !hasSemesterOverride;
 
   const W = 800;
   const H = 1200;
@@ -174,7 +178,9 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   ctx.imageSmoothingQuality = "high";
 
   const isDefaultGold =
-    design.themePreset === "awkum_vip_emerald_gold" && !design.customAccent;
+    design.themePreset === "awkum_vip_emerald_gold" &&
+    !design.customAccent &&
+    !hasSemesterOverride;
 
   const createGoldFoilGrad = (x0: number, y0: number, x1: number, y1: number) => {
     const g = ctx.createLinearGradient(x0, y0, x1, y1);
@@ -183,11 +189,20 @@ async function renderAwkumVipEmeraldGoldPng(params: {
       g.addColorStop(0.35, "#F3E2A9");
       g.addColorStop(0.65, "#D4AF37");
       g.addColorStop(1, "#AA7F1B");
-    } else if (isLight && !design.customAccent) {
-      g.addColorStop(0, "#A67C00");
-      g.addColorStop(0.35, "#E5C158");
-      g.addColorStop(0.65, "#C59B27");
-      g.addColorStop(1, "#8B6508");
+    } else if (isLight && !design.customAccent && !hasSemesterOverride) {
+      // Rich high-contrast bronze-gold + preset accent gradient for crisp visibility on white paper
+      const midTone =
+        design.themePreset === "white_royal_gold"
+          ? "#065F46"
+          : palette.accentStrong;
+      g.addColorStop(0, "#78350F");
+      g.addColorStop(0.35, "#B45309");
+      g.addColorStop(0.68, midTone);
+      g.addColorStop(1, "#5C2D0C");
+    } else if (isLight && hasSemesterOverride) {
+      g.addColorStop(0, palette.accentStrong);
+      g.addColorStop(0.5, palette.accent);
+      g.addColorStop(1, palette.accentStrong);
     } else {
       g.addColorStop(0, palette.accentStrong);
       g.addColorStop(0.35, isLight ? palette.accent : palette.accentSoft);
@@ -282,15 +297,25 @@ async function renderAwkumVipEmeraldGoldPng(params: {
       }
     };
 
+    const techGrad = ctx.createLinearGradient(0, 0, W, H);
+    if (isLight) {
+      techGrad.addColorStop(0, palette.accentStrong);
+      techGrad.addColorStop(0.5, hasSemesterOverride ? palette.accent : "#0F172A");
+      techGrad.addColorStop(1, hasSemesterOverride ? palette.accentStrong : "#78350F");
+    } else {
+      techGrad.addColorStop(0, palette.accentSoft);
+      techGrad.addColorStop(1, palette.accent);
+    }
+
     await drawTintedMask(
       techOverlayBuf,
-      isLight ? palette.accentStrong : palette.accentSoft,
-      isLight ? 0.56 : 0.6
+      techGrad,
+      isLight ? 0.76 : 0.62
     );
     await drawTintedMask(
       goldOverlayBuf,
       createGoldFoilGrad(0, 0, W, H),
-      isLight ? 0.94 : 0.95
+      isLight ? 1 : 0.95
     );
 
     ctx.restore();
@@ -453,7 +478,7 @@ async function renderAwkumVipEmeraldGoldPng(params: {
   drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 17);
   ctx.fill();
 
-  ctx.fillStyle = "#051310";
+  ctx.fillStyle = isLight ? "#FFFFFF" : "#051310";
   ctx.font = '800 13px "Plus Jakarta Sans", sans-serif';
   ctx.fillText(
     (design.badgeText || "OFFICIAL VIP ENTRY PASS").toUpperCase(),
@@ -729,10 +754,11 @@ export async function renderPassCardPng(params: {
   ensureFontsRegistered();
 
   const design = params.design ?? DEFAULT_PASS_DESIGN;
-  const palette = resolvePassPalette(design);
+  const palette = resolvePassPaletteForSemester(design, params.semester);
   if (
     design.themePreset === "awkum_vip_emerald_gold" ||
     design.useVipFrameStyle ||
+    design.semesterColorMode ||
     palette.isLight
   ) {
     return renderAwkumVipEmeraldGoldPng(params);
