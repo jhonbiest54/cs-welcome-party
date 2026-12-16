@@ -299,6 +299,7 @@ export function RegistrationsManager({
               className="min-h-[38px] rounded-xl border border-[#dfd7cb] bg-white px-2 text-[11px] sm:text-xs font-medium text-slate-900 truncate"
             >
               <option value="all">All Pay</option>
+              <option value="jazzcash">JazzCash</option>
               <option value="easypaisa">Easypaisa</option>
               <option value="bank">Bank</option>
               <option value="cash">CR / GR Cash</option>

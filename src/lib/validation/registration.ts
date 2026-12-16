@@ -57,7 +57,7 @@ export const registerPayloadSchema = z
       .refine((p) => p.startsWith("online/"), {
         message: "Invalid portrait photo reference",
       }),
-    payMethod: z.enum(["easypaisa", "bank"]),
+    payMethod: z.enum(["easypaisa", "jazzcash", "bank"]),
     paidToAccountId: z.string().uuid("Select a valid payment account"),
     trxId: z.string().trim().min(6, "Transaction ID is required").max(40),
     payerName: z
@@ -100,6 +100,14 @@ export const registerPayloadSchema = z
           code: z.ZodIssueCode.custom,
           path: ["trxId"],
           message: "Easypaisa TRX ID must be exactly 11 digits (e.g. 12345678901)",
+        });
+      }
+    } else if (val.payMethod === "jazzcash") {
+      if (!/^[A-Za-z0-9\-_/]{8,30}$/.test(cleanTrx)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["trxId"],
+          message: "JazzCash Transaction ID (TID) must be 8–30 characters",
         });
       }
     } else if (!/^[A-Za-z0-9\-_/]{6,30}$/.test(cleanTrx)) {

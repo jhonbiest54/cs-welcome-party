@@ -547,7 +547,7 @@ export function ExpensesManagerClient({
           >
             <option value="all">All Payment Sources</option>
             <option value="cash">Physical Cash</option>
-            <option value="online">Online / EasyPaisa</option>
+            <option value="online">Online (JazzCash / EasyPaisa / Bank)</option>
           </select>
 
           <select
@@ -591,7 +591,7 @@ export function ExpensesManagerClient({
                     {item.status}
                   </span>
                   <span className="rounded-full border border-[#dfd7cb] bg-[#faf8f5] px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                    {item.paySource === "cash" ? "Cash" : "Online / EasyPaisa"}
+                    {item.paySource === "cash" ? "Cash" : "Online Transfer"}
                   </span>
                 </div>
 
@@ -759,7 +759,7 @@ export function ExpensesManagerClient({
               onChange={(e) => setPaySource(e.target.value as ExpensePaySource)}
             >
               <option value="cash">Physical Cash</option>
-              <option value="online">Online / EasyPaisa / Bank</option>
+              <option value="online">Online (JazzCash / EasyPaisa / Bank)</option>
             </Select>
 
             <Select

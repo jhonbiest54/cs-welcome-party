@@ -9,6 +9,7 @@ import {
   FileImage,
   Loader2,
   AlertCircle,
+  AlertTriangle,
 } from "lucide-react";
 import { MotionProvider } from "@/components/motion/MotionProvider";
 import { BlobSelect, copyToClipboard } from "@/components/ui/motion-kit";
@@ -55,24 +56,53 @@ async function fileToBase64Receipt(
 
 export interface CrPaymentAccount {
   id: string;
-  method: "easypaisa" | "bank";
+  method: "easypaisa" | "jazzcash" | "bank";
   label: string;
   account_title: string;
   account_number: string;
   bank_name: string | null;
 }
 
+export interface CrOnlinePaymentNotice {
+  enabled: boolean;
+  preferJazzcash: boolean;
+  title: string;
+  message: string;
+}
+
 function OwnFeeInner({
   feeAmount,
   accounts,
+  onlinePaymentNotice,
 }: {
   feeAmount: number;
   accounts: CrPaymentAccount[];
+  onlinePaymentNotice?: CrOnlinePaymentNotice;
 }) {
   const router = useRouter();
   const { pushToast } = useToast();
 
-  const [payMethod, setPayMethod] = useState<"easypaisa" | "bank">("easypaisa");
+  const availableMethods = (
+    [
+      { value: "jazzcash", label: "JazzCash" },
+      { value: "easypaisa", label: "Easypaisa" },
+      { value: "bank", label: "Bank Transfer" },
+    ] as const
+  ).filter((opt) =>
+    accounts.some(
+      (a) => a.method === opt.value && a.account_number.trim().length > 0
+    )
+  );
+
+  const defaultMethod: "easypaisa" | "jazzcash" | "bank" =
+    onlinePaymentNotice?.preferJazzcash &&
+    availableMethods.some((m) => m.value === "jazzcash")
+      ? "jazzcash"
+      : availableMethods[0]?.value ?? "easypaisa";
+
+  const [payMethod, setPayMethod] = useState<"easypaisa" | "jazzcash" | "bank">(
+    defaultMethod
+  );
   const filteredAccounts = accounts.filter((a) => a.method === payMethod);
   const [selectedAccountId, setSelectedAccountId] = useState<string>(
     filteredAccounts[0]?.id ?? accounts[0]?.id ?? ""
@@ -190,21 +220,36 @@ function OwnFeeInner({
       onSubmit={handleSubmit}
       className="rounded-2xl border border-orange-200 bg-[#faf8f5] p-4 sm:p-5 space-y-4"
     >
-      <BlobSelect
-        fullWidth
-        layoutId="cr-own-fee-method"
-        value={payMethod}
-        onChange={(m) => {
-          setPayMethod(m);
-          setReceiptImageData(null);
-          const first = accounts.find((a) => a.method === m);
-          if (first) setSelectedAccountId(first.id);
-        }}
-        options={[
-          { value: "easypaisa", label: "Easypaisa" },
-          { value: "bank", label: "Bank Transfer" },
-        ]}
-      />
+      {onlinePaymentNotice?.enabled && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 flex items-start gap-2.5 text-xs text-amber-950">
+          <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-extrabold">{onlinePaymentNotice.title}</p>
+            <p className="text-amber-900 mt-0.5 leading-relaxed">
+              {onlinePaymentNotice.message}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {availableMethods.length > 0 ? (
+        <BlobSelect
+          fullWidth
+          layoutId="cr-own-fee-method"
+          value={payMethod}
+          onChange={(m) => {
+            setPayMethod(m);
+            setReceiptImageData(null);
+            const first = accounts.find((a) => a.method === m);
+            if (first) setSelectedAccountId(first.id);
+          }}
+          options={[...availableMethods]}
+        />
+      ) : (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900">
+          No active payment number is registered right now. Please contact Admin.
+        </div>
+      )}
 
       {filteredAccounts.length > 1 && (
         <Select
@@ -255,11 +300,23 @@ function OwnFeeInner({
       )}
 
       <Input
-        label={payMethod === "easypaisa" ? "11-Digit TRX ID" : "Bank Reference ID"}
+        label={
+          payMethod === "jazzcash"
+            ? "JazzCash Transaction ID (TID)"
+            : payMethod === "easypaisa"
+              ? "11-Digit TRX ID"
+              : "Bank Reference ID"
+        }
         value={trxId}
         onChange={(e) => setTrxId(stripTrxHash(e.target.value))}
         required
-        placeholder={payMethod === "easypaisa" ? "29184756102" : "FT261194821"}
+        placeholder={
+          payMethod === "jazzcash"
+            ? "012345678901"
+            : payMethod === "easypaisa"
+              ? "29184756102"
+              : "FT261194821"
+        }
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -360,6 +417,7 @@ function OwnFeeInner({
 export function CrOwnFeeForm(props: {
   feeAmount: number;
   accounts: CrPaymentAccount[];
+  onlinePaymentNotice?: CrOnlinePaymentNotice;
 }) {
   return (
     <MotionProvider>

@@ -8,13 +8,13 @@ import {
   Calendar,
   MapPin,
   Ticket,
-  ShieldCheck,
   Smartphone,
   Building2,
   Banknote,
   Phone,
   Sparkles,
   CheckCircle2,
+  AlertTriangle,
 } from "lucide-react";
 import { MotionProvider } from "@/components/motion/MotionProvider";
 import {
@@ -27,6 +27,7 @@ import { LandingNavbar } from "./LandingNavbar";
 import { PassSpecimenCard } from "./PassSpecimenCard";
 import { GalleryLightbox, type GalleryPhoto } from "./GalleryLightbox";
 import { FaqAccordion, type FaqItem } from "./FaqAccordion";
+import { CsLogoFrame } from "@/components/brand/CsLogo";
 import {
   StepRegisterSvg,
   StepPaySvg,
@@ -47,12 +48,19 @@ export interface PublicEventInfo {
 
 export interface PublicPaymentTeaser {
   id: string;
-  method: "easypaisa" | "bank";
+  method: "easypaisa" | "jazzcash" | "bank";
   label: string;
   accountTitle: string;
   accountNumber?: string;
   bankName: string | null;
   iban?: string | null;
+}
+
+export interface PublicOnlineNotice {
+  enabled: boolean;
+  preferJazzcash: boolean;
+  title: string;
+  message: string;
 }
 
 const PROGRAMS = [
@@ -116,9 +124,11 @@ const FAQ_ITEMS: FaqItem[] = [
 export function LandingPage({
   eventInfo,
   paymentAccounts,
+  onlinePaymentNotice,
 }: {
   eventInfo: PublicEventInfo;
   paymentAccounts: PublicPaymentTeaser[];
+  onlinePaymentNotice?: PublicOnlineNotice;
 }) {
   const [showStickyBar, setShowStickyBar] = useState(false);
 
@@ -439,7 +449,7 @@ export function LandingPage({
                   Pay in Seconds — Zero Friction
                 </h2>
                 <p className="text-sm text-slate-600 max-w-xl">
-                  Simple online transfer via Easypaisa or Bank, or in-person
+                  Simple online transfer via JazzCash, Easypaisa, or Bank, or in-person
                   cash directly through your class representative.
                 </p>
               </div>
@@ -449,11 +459,25 @@ export function LandingPage({
               </div>
             </div>
 
+            {onlinePaymentNotice?.enabled && (
+              <div className="rounded-2xl border border-amber-300 bg-amber-50/90 px-4 py-3.5 flex items-start gap-3 text-xs sm:text-sm text-amber-950 shadow-xs">
+                <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-extrabold text-amber-950">
+                    {onlinePaymentNotice.title}
+                  </p>
+                  <p className="text-amber-900 mt-0.5 leading-relaxed">
+                    {onlinePaymentNotice.message}
+                  </p>
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
               {paymentAccounts.map((acc) => (
                 <TiltSpotlightCard key={acc.id} className="space-y-3">
                   <div className="h-11 w-11 rounded-2xl bg-orange-50 border border-orange-200 flex items-center justify-center text-orange-600">
-                    {acc.method === "easypaisa" ? (
+                    {acc.method === "easypaisa" || acc.method === "jazzcash" ? (
                       <Smartphone className="h-5 w-5" />
                     ) : (
                       <Building2 className="h-5 w-5" />
@@ -461,9 +485,11 @@ export function LandingPage({
                   </div>
                   <div>
                     <p className="font-mono-code text-xs uppercase tracking-wider text-orange-600 font-semibold">
-                      {acc.method === "easypaisa"
-                        ? "Mobile Wallet · 11-Digit TRX"
-                        : "Bank Transfer · Reference ID"}
+                      {acc.method === "jazzcash"
+                        ? "Mobile Wallet · JazzCash TID"
+                        : acc.method === "easypaisa"
+                          ? "Mobile Wallet · 11-Digit TRX"
+                          : "Bank Transfer · Reference ID"}
                     </p>
                     <h3 className="text-lg font-bold text-slate-900 mt-0.5">
                       {acc.label}
@@ -579,7 +605,7 @@ export function LandingPage({
         <footer className="border-t border-[#e8e0d4] bg-white py-8">
           <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-600">
             <div className="flex items-center gap-2.5">
-              <ShieldCheck className="h-4 w-4 text-orange-600 shrink-0" />
+              <CsLogoFrame size="xs" />
               <span>
                 Department of Computer Science, Abdul Wali Khan University Mardan
                 · Welcome &amp; Farewell 2026

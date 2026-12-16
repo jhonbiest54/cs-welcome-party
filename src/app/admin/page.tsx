@@ -176,14 +176,14 @@ export default async function AdminDashboardPage() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
           <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3 sm:p-4 min-w-0 flex flex-col justify-between">
             <p className="text-[11px] sm:text-xs font-medium text-slate-600 leading-snug">
-              Online / EasyPaisa
+              Online (JazzCash / EP)
             </p>
             <p className="mt-1.5 text-[15px] sm:text-xl font-extrabold text-blue-700 whitespace-nowrap tabular-nums">
               {onlineCollectedTotal.toLocaleString()}
               <span className="ml-1 text-[10.5px] sm:text-xs font-bold">PKR</span>
             </p>
             <p className="text-[10.5px] sm:text-[11px] text-slate-500 mt-1 leading-snug">
-              Verified EasyPaisa &amp; Bank transfers
+              Verified JazzCash, EasyPaisa &amp; Bank
             </p>
           </div>
           <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3 sm:p-4 min-w-0 flex flex-col justify-between">
@@ -195,7 +195,7 @@ export default async function AdminDashboardPage() {
               <span className="ml-1 text-[10.5px] sm:text-xs font-bold">PKR</span>
             </p>
             <p className="text-[10.5px] sm:text-[11px] text-slate-500 mt-1 leading-snug">
-              Excludes EasyPaisa &amp; Bank
+              Excludes JazzCash, EasyPaisa &amp; Bank
             </p>
           </div>
           <div className="rounded-2xl border border-[#ede4d8] bg-[#faf8f5] p-3 sm:p-4 min-w-0 flex flex-col justify-between">

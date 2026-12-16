@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import Image from "next/image";
+import { CsLogoFrame } from "@/components/brand/CsLogo";
 import {
   UserPlus,
   Mail,
@@ -101,15 +101,7 @@ export function CrApplyForm({
           {/* Header bar */}
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="h-11 w-11 rounded-2xl bg-white p-1 ring-1 ring-orange-200 shadow-xs flex items-center justify-center shrink-0">
-                <Image
-                  src="/images/brand/cs-awkum-badge.webp"
-                  alt="AWKUM CS Crest"
-                  width={36}
-                  height={36}
-                  className="h-full w-full object-contain"
-                />
-              </div>
+              <CsLogoFrame size="lg" alt="AWKUM CS Crest" />
               <div>
                 <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
                   Class &amp; Girls Representative (CR / GR) Registration

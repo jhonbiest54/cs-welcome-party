@@ -21,7 +21,7 @@ export interface ReceiptSlipCheckCardProps {
   mimeType: "image/jpeg" | "image/png" | "image/webp" | null;
   expectedAmount?: number;
   claimedTrxId?: string;
-  transferMethod?: "easypaisa" | "bank" | "cash";
+  transferMethod?: "easypaisa" | "jazzcash" | "bank" | "cash";
   autoScan?: boolean;
   onQualityResult?: (report: {
     hasIssue: boolean;

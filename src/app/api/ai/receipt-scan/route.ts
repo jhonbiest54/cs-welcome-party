@@ -41,7 +41,7 @@ const receiptScanBodySchema = z.object({
     (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
     z.string().trim().max(60, "Claimed TRX ID is too long.").nullish()
   ),
-  transferMethod: z.enum(["easypaisa", "bank", "cash"]).nullish(),
+  transferMethod: z.enum(["easypaisa", "jazzcash", "bank", "cash"]).nullish(),
 });
 
 export async function POST(request: NextRequest) {

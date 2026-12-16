@@ -86,7 +86,7 @@ export interface CrCashSummaryItem {
   pendingTransfers: Array<{
     id: string;
     amount: number;
-    transferMethod: "cash" | "easypaisa" | "bank";
+    transferMethod: "cash" | "easypaisa" | "jazzcash" | "bank";
     trxId: string | null;
   }>;
   sentMessages?: DirectMessageHistoryItem[];
@@ -97,7 +97,7 @@ export interface AdminCrTransferItem {
   crStaffId: string;
   crName: string;
   amount: number;
-  transferMethod: "cash" | "easypaisa" | "bank";
+  transferMethod: "cash" | "easypaisa" | "jazzcash" | "bank";
   trxId: string | null;
   notes: string | null;
   isOwnFee?: boolean;
@@ -875,7 +875,7 @@ export function CashHandoverClient({
         <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-3 sm:px-3.5 sm:py-2.5 shadow-xs min-w-0">
           <p className="text-[10.5px] font-bold uppercase tracking-wide text-indigo-800 inline-flex items-center gap-1 max-w-full truncate">
             <Smartphone className="h-3 w-3 text-indigo-700 shrink-0" />
-            <span className="truncate">Online / EasyPaisa</span>
+            <span className="truncate">Online (JazzCash / EP)</span>
           </p>
           <p className="mt-0.5 font-mono-code text-[15px] sm:text-lg font-extrabold text-indigo-900 whitespace-nowrap tabular-nums">
             {totalOnlineSettled.toLocaleString()}{" "}
@@ -1035,7 +1035,7 @@ export function CashHandoverClient({
             className="min-h-[42px] rounded-xl border border-[#e7dfd4] bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-500/30"
           >
             <option value="all">All Methods (Cash &amp; Online)</option>
-            <option value="online">Online / EasyPaisa / Bank</option>
+            <option value="online">Online (JazzCash / EasyPaisa / Bank)</option>
             <option value="has_receipt">
               Uploaded Receipts Only ({transfers.filter((t) => Boolean(t.receiptUrl || t.adminReceiptUrl)).length})
             </option>
@@ -1516,7 +1516,7 @@ export function CashHandoverClient({
                 </span>
                 <span className="inline-flex items-center gap-1 font-semibold text-indigo-800 whitespace-nowrap">
                   <Smartphone className="h-3 w-3 text-indigo-600 shrink-0" />
-                  Online / EasyPaisa: {(r.settledOnline ?? 0).toLocaleString()} PKR
+                  Online (JazzCash / EP): {(r.settledOnline ?? 0).toLocaleString()} PKR
                 </span>
               </div>
             </div>
@@ -2500,7 +2500,11 @@ export function CashHandoverClient({
                 claimedAmountPkr={reviewTransfer.amount}
                 claimedTrxId={reviewTransfer.trxId}
                 transferMethod={
-                  reviewTransfer.transferMethod as "easypaisa" | "bank" | "cash"
+                  reviewTransfer.transferMethod as
+                    | "easypaisa"
+                    | "jazzcash"
+                    | "bank"
+                    | "cash"
                 }
               />
             )}

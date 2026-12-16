@@ -26,6 +26,7 @@ import { clearStuckModalScrollLock } from "@/components/ui/Modal";
 import { LogoutButton } from "@/components/auth/LogoutButton";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { AiCopilotDrawer } from "@/components/ai/AiCopilotDrawer";
+import { CsLogoFrame } from "@/components/brand/CsLogo";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { safeRandomId } from "@/lib/client/safe-id";
 import type { StaffProfile } from "@/lib/auth/staff";
@@ -231,14 +232,17 @@ export function AdminShell({
               >
                 <Menu className="h-5 w-5" />
               </button>
-              <div className="min-w-0">
-                <span className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold uppercase text-orange-700">
-                  <ShieldCheck className="h-3 w-3 shrink-0" />
-                  {profile.role.toUpperCase()}
-                </span>
-                <p className="text-sm font-extrabold text-slate-900 truncate">
-                  {profile.full_name}
-                </p>
+              <div className="flex items-center gap-2 min-w-0">
+                <CsLogoFrame size="xs" />
+                <div className="min-w-0">
+                  <span className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold uppercase text-orange-700">
+                    <ShieldCheck className="h-3 w-3 shrink-0" />
+                    {profile.role.toUpperCase()}
+                  </span>
+                  <p className="text-sm font-extrabold text-slate-900 truncate">
+                    {profile.full_name}
+                  </p>
+                </div>
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -277,10 +281,15 @@ export function AdminShell({
                     </button>
                   </div>
                 </div>
-                <h2 className="text-base font-extrabold text-slate-900 pt-1">
-                  AWKUM CS Admin
-                </h2>
-                <p className="text-xs text-slate-500 truncate">{profile.email}</p>
+                <div className="flex items-center gap-2.5 pt-1.5">
+                  <CsLogoFrame size="sm" />
+                  <div className="min-w-0">
+                    <h2 className="text-base font-extrabold text-slate-900 truncate">
+                      AWKUM CS Admin
+                    </h2>
+                    <p className="text-xs text-slate-500 truncate">{profile.email}</p>
+                  </div>
+                </div>
               </div>
 
               <nav className="flex-1 overflow-y-auto overscroll-contain py-4 space-y-1.5" aria-label="Admin navigation">
@@ -374,14 +383,17 @@ export function AdminShell({
                 >
                   {/* Drawer Header */}
                   <div className="px-4 py-4 border-b border-[#e7dfd4] flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 font-mono-code text-[10px] font-bold text-orange-700">
-                        <ShieldCheck className="h-3 w-3 shrink-0" />
-                        {profile.role.toUpperCase()}
-                      </span>
-                      <p className="text-sm font-extrabold text-slate-900 mt-1 truncate">
-                        AWKUM CS Admin
-                      </p>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <CsLogoFrame size="sm" />
+                      <div className="min-w-0">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 font-mono-code text-[10px] font-bold text-orange-700">
+                          <ShieldCheck className="h-3 w-3 shrink-0" />
+                          {profile.role.toUpperCase()}
+                        </span>
+                        <p className="text-sm font-extrabold text-slate-900 mt-1 truncate">
+                          AWKUM CS Admin
+                        </p>
+                      </div>
                     </div>
                     <button
                       type="button"

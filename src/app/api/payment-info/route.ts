@@ -5,6 +5,11 @@ import {
   hashClientIp,
 } from "@/lib/redis/ratelimit";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import {
+  buildPublicOnlinePaymentNotice,
+  getOnlinePaymentConfig,
+  mergeEffectivePaymentAccounts,
+} from "@/lib/settings/payment-config";
 
 export const dynamic = "force-dynamic";
 
@@ -20,23 +25,27 @@ export async function GET(request: NextRequest) {
 
   try {
     const admin = createSupabaseAdminClient();
-    const [{ data: settings, error: sErr }, { data: accounts, error: aErr }] =
-      await Promise.all([
-        admin
-          .from("event_settings")
-          .select(
-            "fee_amount, registration_open, registration_deadline, max_seats, event_title"
-          )
-          .eq("id", 1)
-          .maybeSingle(),
-        admin
-          .from("payment_accounts")
-          .select(
-            "id, method, label, account_title, account_number, bank_name, iban, instructions, sort_order"
-          )
-          .eq("active", true)
-          .order("sort_order", { ascending: true }),
-      ]);
+    const [
+      { data: settings, error: sErr },
+      { data: accounts, error: aErr },
+      paymentConfig,
+    ] = await Promise.all([
+      admin
+        .from("event_settings")
+        .select(
+          "fee_amount, registration_open, registration_deadline, max_seats, event_title"
+        )
+        .eq("id", 1)
+        .maybeSingle(),
+      admin
+        .from("payment_accounts")
+        .select(
+          "id, method, label, account_title, account_number, bank_name, iban, instructions, sort_order"
+        )
+        .eq("active", true)
+        .order("sort_order", { ascending: true }),
+      getOnlinePaymentConfig(),
+    ]);
 
     if (sErr || aErr || !settings) {
       return NextResponse.json(
@@ -67,7 +76,8 @@ export async function GET(request: NextRequest) {
         (seatsRemaining === null || seatsRemaining > 0),
       registrationDeadline: settings.registration_deadline,
       seatsRemaining,
-      accounts: accounts ?? [],
+      accounts: mergeEffectivePaymentAccounts(accounts ?? [], paymentConfig),
+      onlinePaymentNotice: buildPublicOnlinePaymentNotice(paymentConfig),
     });
   } catch {
     return NextResponse.json(

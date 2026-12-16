@@ -1,5 +1,10 @@
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
+  buildPublicOnlinePaymentNotice,
+  getOnlinePaymentConfig,
+  mergeEffectivePaymentAccounts,
+} from "@/lib/settings/payment-config";
+import {
   LandingPage,
   type PublicEventInfo,
   type PublicPaymentTeaser,
@@ -51,9 +56,16 @@ export default async function HomePage() {
     },
   ];
 
+  let onlinePaymentNotice = {
+    enabled: false,
+    preferJazzcash: false,
+    title: "",
+    message: "",
+  };
+
   try {
     const admin = createSupabaseAdminClient();
-    const [{ data: settings }, { data: accounts }] = await Promise.all([
+    const [{ data: settings }, { data: accounts }, paymentConfig] = await Promise.all([
       admin
         .from("event_settings")
         .select(
@@ -63,10 +75,13 @@ export default async function HomePage() {
         .maybeSingle(),
       admin
         .from("payment_accounts")
-        .select("id, method, label, account_title, account_number, bank_name, iban")
+        .select("id, method, label, account_title, account_number, bank_name, iban, instructions, sort_order")
         .eq("active", true)
         .order("sort_order", { ascending: true }),
+      getOnlinePaymentConfig(),
     ]);
+
+    onlinePaymentNotice = buildPublicOnlinePaymentNotice(paymentConfig);
 
     if (settings) {
       eventInfo = {
@@ -81,8 +96,12 @@ export default async function HomePage() {
       };
     }
 
-    if (accounts && accounts.length > 0) {
-      paymentAccounts = accounts.map((a) => ({
+    const effectiveAccounts = mergeEffectivePaymentAccounts(
+      accounts ?? [],
+      paymentConfig
+    );
+    if (effectiveAccounts.length > 0) {
+      paymentAccounts = effectiveAccounts.map((a) => ({
         id: a.id,
         method: a.method,
         label: a.label,
@@ -96,5 +115,11 @@ export default async function HomePage() {
     // Fallback to safe defaults if DB is unreachable
   }
 
-  return <LandingPage eventInfo={eventInfo} paymentAccounts={paymentAccounts} />;
+  return (
+    <LandingPage
+      eventInfo={eventInfo}
+      paymentAccounts={paymentAccounts}
+      onlinePaymentNotice={onlinePaymentNotice}
+    />
+  );
 }

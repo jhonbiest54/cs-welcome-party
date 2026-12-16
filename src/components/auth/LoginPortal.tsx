@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
+import { CsLogoFrame } from "@/components/brand/CsLogo";
 import {
   ShieldCheck,
   KeyRound,
@@ -66,15 +66,10 @@ export function LoginPortal() {
           <div className="order-2 lg:order-1 lg:col-span-5 flex flex-col justify-between p-6 sm:p-8 border-t lg:border-t-0 lg:border-r border-[#ece4d9] bg-[#f4efe8]/75">
             <div className="space-y-4">
               <div className="hidden lg:flex items-center gap-3">
-                <div className="h-12 w-12 rounded-2xl bg-white p-1.5 shadow-sm ring-1 ring-orange-200 flex items-center justify-center shrink-0">
-                  <Image
-                    src="/images/brand/cs-awkum-badge.webp"
-                    alt="AWKUM Computer Science Department Logo"
-                    width={40}
-                    height={40}
-                    className="h-full w-full object-contain"
-                  />
-                </div>
+                <CsLogoFrame
+                  size="xl"
+                  alt="AWKUM Computer Science Department Logo"
+                />
                 <div>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-orange-700 uppercase">
                     <Lock className="h-3 w-3" />
@@ -121,15 +116,10 @@ export function LoginPortal() {
           <div className="order-1 lg:order-2 lg:col-span-7 p-6 sm:p-8 lg:p-10 flex flex-col justify-center">
             {/* Compact Mobile Header */}
             <div className="flex lg:hidden items-center gap-3 pb-5 mb-5 border-b border-[#efe8dc]">
-              <div className="h-11 w-11 rounded-2xl bg-[#faf8f5] p-1.5 ring-1 ring-orange-200 flex items-center justify-center shrink-0">
-                <Image
-                  src="/images/brand/cs-awkum-badge.webp"
-                  alt="AWKUM Computer Science Department Logo"
-                  width={36}
-                  height={36}
-                  className="h-full w-full object-contain"
-                />
-              </div>
+              <CsLogoFrame
+                size="lg"
+                alt="AWKUM Computer Science Department Logo"
+              />
               <div className="min-w-0">
                 <p className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-orange-600">
                   AWKUM CS · 2026

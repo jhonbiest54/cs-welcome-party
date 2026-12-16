@@ -22,6 +22,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button, Card, Input, Modal, Select, ToastProvider, useToast } from "@/components/ui";
+import { CsLogoFrame } from "@/components/brand/CsLogo";
 import { compressImageClient } from "@/lib/client/compress-image";
 import {
   attachServiceWorkerToneListener,
@@ -445,13 +446,18 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
       <div className="mx-auto max-w-5xl px-4 sm:px-6 pt-5 sm:pt-8 space-y-6">
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <Link
-            href="/"
-            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-[#e7dfd4] bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:border-orange-300 hover:text-orange-700 transition-colors"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Home
-          </Link>
+          <div className="flex items-center gap-2.5">
+            <Link href="/" className="inline-flex items-center shrink-0" aria-label="AWKUM CS Home">
+              <CsLogoFrame size="sm" alt="AWKUM CS Department Logo" priority />
+            </Link>
+            <Link
+              href="/"
+              className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-[#e7dfd4] bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:border-orange-300 hover:text-orange-700 transition-colors"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Home
+            </Link>
+          </div>
 
           <div className="flex items-center gap-2">
             <button
@@ -793,7 +799,9 @@ function StatusPortalInner({ initialRegId = "" }: { initialRegId?: string }) {
                           placeholder={
                             result.payMethod === "easypaisa"
                               ? "11-digit Easypaisa TRX ID"
-                              : "Bank Reference ID"
+                              : result.payMethod === "jazzcash"
+                                ? "JazzCash Transaction ID (TID)"
+                                : "Bank Reference ID"
                           }
                           required
                         />

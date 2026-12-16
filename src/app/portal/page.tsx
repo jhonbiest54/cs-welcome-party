@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import Image from "next/image";
 import { ShieldCheck, UserPlus, LogIn, Lock, ArrowRight } from "lucide-react";
+import { CsLogoFrame } from "@/components/brand/CsLogo";
 
 export const metadata: Metadata = {
   title: "Staff & CR/GR Portal Directory | AWKUM CS Party 2026",
@@ -34,15 +34,7 @@ export default function HiddenPortalDirectoryPage() {
     <main className="min-h-[100dvh] bg-[#faf8f5] bg-pass-grid text-slate-900 flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-xl rounded-3xl border border-[#e7dfd4] bg-white p-6 sm:p-8 shadow-xl space-y-6">
         <div className="flex items-center gap-3">
-          <div className="h-11 w-11 rounded-2xl bg-white p-1.5 ring-1 ring-orange-200 flex items-center justify-center shrink-0">
-            <Image
-              src="/images/brand/cs-awkum-badge.webp"
-              alt="AWKUM CS Department Logo"
-              width={36}
-              height={36}
-              className="h-full w-full object-contain"
-            />
-          </div>
+          <CsLogoFrame size="lg" />
           <div>
             <span className="inline-flex items-center gap-1.5 font-mono-code text-[11px] font-bold uppercase tracking-wider text-orange-700">
               <ShieldCheck className="h-3.5 w-3.5" />

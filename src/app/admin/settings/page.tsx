@@ -1,6 +1,7 @@
 import { requireStaffPage } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getCrApplicationsOpen } from "@/lib/settings/app-toggles";
+import { getOnlinePaymentConfig } from "@/lib/settings/payment-config";
 import { getPassDesignConfig } from "@/lib/pass/design-server";
 import { SettingsManagerClient } from "@/components/admin/SettingsManagerClient";
 
@@ -14,6 +15,7 @@ export default async function AdminSettingsPage() {
     { data: settings },
     { data: accounts },
     crApplicationsOpen,
+    onlinePaymentConfig,
     passDesign,
     backupListRes,
   ] = await Promise.all([
@@ -23,6 +25,7 @@ export default async function AdminSettingsPage() {
       .select("*")
       .order("sort_order", { ascending: true }),
     getCrApplicationsOpen(),
+    getOnlinePaymentConfig(),
     getPassDesignConfig(),
     profile.role === "super_admin"
       ? admin.storage
@@ -49,6 +52,7 @@ export default async function AdminSettingsPage() {
       settings={settings}
       accounts={accounts ?? []}
       initialCrApplicationsOpen={crApplicationsOpen}
+      initialOnlinePaymentConfig={onlinePaymentConfig}
       initialPassDesign={passDesign}
       initialStalePassesCount={stalePassesCount ?? 0}
       currentUserId={profile.user_id}

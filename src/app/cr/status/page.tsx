@@ -17,6 +17,11 @@ import {
 import { CrOwnFeeForm } from "@/components/cr/CrOwnFeeForm";
 import { CrRefreshButton } from "@/components/cr/CrRefreshButton";
 import { LogoutButton } from "@/components/auth/LogoutButton";
+import {
+  buildPublicOnlinePaymentNotice,
+  getOnlinePaymentConfig,
+  mergeEffectivePaymentAccounts,
+} from "@/lib/settings/payment-config";
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
@@ -44,25 +49,33 @@ export default async function CrStatusPage() {
     staffUserId: profile.user_id,
   }).catch(() => undefined);
 
-  const [{ data: settings }, { data: accounts }, { data: ownReg }] = await Promise.all([
-    admin
-      .from("event_settings")
-      .select("admin_contact_phone, fee_amount")
-      .eq("id", 1)
-      .maybeSingle<{ admin_contact_phone: string; fee_amount: number }>(),
-    admin
-      .from("payment_accounts")
-      .select("id, method, label, account_title, account_number, bank_name")
-      .eq("active", true)
-      .order("sort_order", { ascending: true }),
-    profile.own_registration_id
-      ? admin
-          .from("registrations")
-          .select("created_at, status")
-          .eq("id", profile.own_registration_id)
-          .maybeSingle<{ created_at: string; status: string }>()
-      : Promise.resolve({ data: null }),
-  ]);
+  const [{ data: settings }, { data: accounts }, { data: ownReg }, paymentConfig] =
+    await Promise.all([
+      admin
+        .from("event_settings")
+        .select("admin_contact_phone, fee_amount")
+        .eq("id", 1)
+        .maybeSingle<{ admin_contact_phone: string; fee_amount: number }>(),
+      admin
+        .from("payment_accounts")
+        .select("id, method, label, account_title, account_number, bank_name")
+        .eq("active", true)
+        .order("sort_order", { ascending: true }),
+      profile.own_registration_id
+        ? admin
+            .from("registrations")
+            .select("created_at, status")
+            .eq("id", profile.own_registration_id)
+            .maybeSingle<{ created_at: string; status: string }>()
+        : Promise.resolve({ data: null }),
+      getOnlinePaymentConfig(),
+    ]);
+
+  const effectiveAccounts = mergeEffectivePaymentAccounts(
+    accounts ?? [],
+    paymentConfig
+  );
+  const onlinePaymentNotice = buildPublicOnlinePaymentNotice(paymentConfig);
 
   const ownFeeDelayedOver2h =
     profile.onboarding_status === "fee_submitted" &&
@@ -149,7 +162,11 @@ export default async function CrStatusPage() {
               </p>
             </div>
 
-            <CrOwnFeeForm feeAmount={feeAmount} accounts={accounts ?? []} />
+            <CrOwnFeeForm
+              feeAmount={feeAmount}
+              accounts={effectiveAccounts}
+              onlinePaymentNotice={onlinePaymentNotice}
+            />
           </div>
         )}
 

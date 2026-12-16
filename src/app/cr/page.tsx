@@ -9,6 +9,11 @@ import {
   getCrHandedOverRegistrationIds,
 } from "@/lib/cr/portal-data";
 import { listActiveAnnouncements } from "@/lib/notifications/service";
+import {
+  buildPublicOnlinePaymentNotice,
+  getOnlinePaymentConfig,
+  mergeEffectivePaymentAccounts,
+} from "@/lib/settings/payment-config";
 import { CrCashDesk } from "@/components/cr/CrCashDesk";
 
 export const metadata: Metadata = {
@@ -31,6 +36,7 @@ export default async function CrCashPortalPage() {
     { data: transfers },
     ownFeeMap,
     initialAnnouncements,
+    paymentConfig,
   ] = await Promise.all([
     supabase.auth.getUser(),
     admin
@@ -57,7 +63,14 @@ export default async function CrCashPortalPage() {
       .limit(100),
     getCrOwnFeeStates([profile.user_id]),
     listActiveAnnouncements(profile.user_id),
+    getOnlinePaymentConfig(),
   ]);
+
+  const effectivePaymentAccounts = mergeEffectivePaymentAccounts(
+    paymentAccounts ?? [],
+    paymentConfig
+  );
+  const onlinePaymentNotice = buildPublicOnlinePaymentNotice(paymentConfig);
 
   const { entries, transfers: transferItems } = await buildCrEntriesAndTransfers({
     recentEntries: recentEntries ?? [],
@@ -105,7 +118,8 @@ export default async function CrCashPortalPage() {
       initialAnnouncements={initialAnnouncements}
       initialCount={stats.count}
       initialTotalCash={stats.totalCash}
-      paymentAccounts={paymentAccounts ?? []}
+      paymentAccounts={effectivePaymentAccounts}
+      onlinePaymentNotice={onlinePaymentNotice}
       initialEntries={entries}
       initialTransfers={transferItems}
       initialHandedOverRegistrationIds={initialHandedOverRegistrationIds}

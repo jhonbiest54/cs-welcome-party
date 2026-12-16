@@ -21,22 +21,27 @@ export async function POST() {
     .select("registration_id")
     .lt("card_version", targetVersion)
     .eq("revoked", false)
-    .limit(10);
+    .limit(20);
 
   const batch = stalePasses ?? [];
   let regeneratedCount = 0;
 
-  for (const row of batch) {
-    try {
-      await issueOrRegeneratePassForRegistration({
-        registrationId: row.registration_id,
-        adminUserId: auth.userId,
-        rotateSalt: false,
-      });
-      regeneratedCount++;
-    } catch {
-      // Skip if photo is missing or registration not eligible
-    }
+  for (let i = 0; i < batch.length; i += 4) {
+    const chunk = batch.slice(i, i + 4);
+    await Promise.all(
+      chunk.map(async (row) => {
+        try {
+          await issueOrRegeneratePassForRegistration({
+            registrationId: row.registration_id,
+            adminUserId: auth.userId,
+            rotateSalt: false,
+          });
+          regeneratedCount++;
+        } catch {
+          // Skip if photo is missing or registration not eligible
+        }
+      })
+    );
   }
 
   const { count: remainingStaleCount } = await admin

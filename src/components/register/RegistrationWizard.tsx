@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
 import Link from "next/link";
+import { CsLogoFrame } from "@/components/brand/CsLogo";
 import { Turnstile } from "@marsidev/react-turnstile";
 import {
   ArrowLeft,
@@ -46,7 +46,7 @@ import { normalizePakPhone } from "@/lib/validation/upload";
 
 export interface PaymentAccountOption {
   id: string;
-  method: "easypaisa" | "bank";
+  method: "easypaisa" | "jazzcash" | "bank";
   label: string;
   account_title: string;
   account_number: string;
@@ -60,6 +60,12 @@ export interface InitialPaymentConfig {
   feeAmount: number;
   registrationOpen: boolean;
   accounts: PaymentAccountOption[];
+  onlinePaymentNotice?: {
+    enabled: boolean;
+    preferJazzcash: boolean;
+    title: string;
+    message: string;
+  };
 }
 
 const STEPS: StepItem[] = [
@@ -78,7 +84,7 @@ interface DraftState {
   program: "bscs" | "bsai" | "bsse" | "bscys";
   semester: number;
   section: "A" | "B" | "C";
-  payMethod: "easypaisa" | "bank";
+  payMethod: "easypaisa" | "jazzcash" | "bank";
   trxId: string;
   payerName: string;
   payerRef: string;
@@ -198,6 +204,34 @@ function WizardInner({
       active = false;
     };
   }, []);
+
+  const availableOnlineMethods = useMemo(
+    () =>
+      (
+        [
+          { value: "jazzcash", label: "JazzCash" },
+          { value: "easypaisa", label: "Easypaisa" },
+          { value: "bank", label: "Bank Transfer" },
+        ] as const
+      ).filter((opt) =>
+        accounts.some(
+          (a) => a.method === opt.value && a.account_number.trim().length > 0
+        )
+      ),
+    [accounts]
+  );
+
+  useEffect(() => {
+    if (
+      availableOnlineMethods.length > 0 &&
+      !availableOnlineMethods.some((m) => m.value === draft.payMethod)
+    ) {
+      setDraft((prev) => ({
+        ...prev,
+        payMethod: availableOnlineMethods[0].value,
+      }));
+    }
+  }, [availableOnlineMethods, draft.payMethod]);
 
   const methodAccounts = useMemo(
     () => accounts.filter((a) => a.method === draft.payMethod),
@@ -332,6 +366,12 @@ function WizardInner({
       const cleanTrx = stripTrxHash(draft.trxId);
       if (draft.payMethod === "easypaisa" && !/^\d{11}$/.test(cleanTrx)) {
         return "Easypaisa TRX ID must be exactly 11 digits (e.g. 12345678901).";
+      }
+      if (
+        draft.payMethod === "jazzcash" &&
+        !/^[A-Za-z0-9\-_/]{8,30}$/.test(cleanTrx)
+      ) {
+        return "JazzCash Transaction ID (TID) must be 8–30 characters.";
       }
       if (
         draft.payMethod === "bank" &&
@@ -484,15 +524,7 @@ function WizardInner({
       <header className="sticky top-0 z-30 border-b border-[#e8e0d4] bg-[#faf8f5]/90 backdrop-blur-xl">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <Link href="/" className="flex items-center gap-2.5 min-w-0">
-            <div className="h-9 w-9 rounded-xl bg-white p-1 ring-1 ring-orange-200 flex items-center justify-center shrink-0">
-              <Image
-                src="/images/brand/cs-awkum-badge.webp"
-                alt="AWKUM CS Crest"
-                width={32}
-                height={32}
-                className="h-full w-full object-contain"
-              />
-            </div>
+            <CsLogoFrame size="sm" alt="AWKUM CS Crest" priority />
             <div className="min-w-0">
               <p className="text-sm font-bold text-slate-900 truncate sm:hidden">
                 AWKUM CS Party 2026
@@ -733,16 +765,19 @@ function WizardInner({
                     </div>
                   </div>
 
-                  <BlobSelect
-                    fullWidth
-                    layoutId="reg-pay-method"
-                    value={draft.payMethod}
-                    onChange={(m) => updateDraft("payMethod", m)}
-                    options={[
-                      { value: "easypaisa", label: "Easypaisa" },
-                      { value: "bank", label: "Bank Transfer" },
-                    ]}
-                  />
+                  {availableOnlineMethods.length > 0 ? (
+                    <BlobSelect
+                      fullWidth
+                      layoutId="reg-pay-method"
+                      value={draft.payMethod}
+                      onChange={(m) => updateDraft("payMethod", m)}
+                      options={[...availableOnlineMethods]}
+                    />
+                  ) : (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900">
+                      No active online payment number is registered right now.
+                    </div>
+                  )}
 
                   {methodAccounts.length > 1 && (
                     <Select
@@ -762,7 +797,7 @@ function WizardInner({
                     <div className="rounded-2xl border border-orange-200 bg-orange-50/70 p-4 sm:p-5 space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          {activeAccount.method === "easypaisa" ? (
+                          {activeAccount.method === "easypaisa" || activeAccount.method === "jazzcash" ? (
                             <Smartphone className="h-4 w-4 text-orange-600" />
                           ) : (
                             <Building2 className="h-4 w-4 text-orange-600" />
@@ -844,9 +879,11 @@ function WizardInner({
 
                   <Input
                     label={
-                      draft.payMethod === "easypaisa"
-                        ? "Easypaisa 11-Digit TRX ID"
-                        : "Bank Reference / TID"
+                      draft.payMethod === "jazzcash"
+                        ? "JazzCash Transaction ID (TID)"
+                        : draft.payMethod === "easypaisa"
+                          ? "Easypaisa 11-Digit TRX ID"
+                          : "Bank Reference / TID"
                     }
                     name="trxId"
                     required
@@ -855,14 +892,18 @@ function WizardInner({
                       updateDraft("trxId", stripTrxHash(e.target.value))
                     }
                     placeholder={
-                      draft.payMethod === "easypaisa"
-                        ? "e.g. 29184756102"
-                        : "e.g. FT261194821"
+                      draft.payMethod === "jazzcash"
+                        ? "e.g. 012345678901"
+                        : draft.payMethod === "easypaisa"
+                          ? "e.g. 29184756102"
+                          : "e.g. FT261194821"
                     }
                     hint={
-                      draft.payMethod === "easypaisa"
-                        ? "11 digits only — leading # is stripped automatically"
-                        : "6 to 30 characters from your bank receipt"
+                      draft.payMethod === "jazzcash"
+                        ? "Enter your JazzCash TID — leading # is stripped automatically"
+                        : draft.payMethod === "easypaisa"
+                          ? "11 digits only — leading # is stripped automatically"
+                          : "6 to 30 characters from your bank receipt"
                     }
                   />
 

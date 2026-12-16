@@ -19,7 +19,7 @@ export async function recordInstantPaymentConfirmation(params: {
   targetId: string;
   submissionType: PaymentSubmissionType;
   amount: number;
-  method: "cash" | "easypaisa" | "bank";
+  method: "cash" | "easypaisa" | "jazzcash" | "bank";
   submittedAt: string;
   studentName?: string;
   regId?: string;
@@ -29,9 +29,11 @@ export async function recordInstantPaymentConfirmation(params: {
   const methodLabel =
     params.method === "cash"
       ? "Cash"
-      : params.method === "easypaisa"
-        ? "Easypaisa"
-        : "Bank Transfer";
+      : params.method === "jazzcash"
+        ? "JazzCash"
+        : params.method === "easypaisa"
+          ? "Easypaisa"
+          : "Bank Transfer";
 
   const subject =
     params.submissionType === "cash_entry" && params.studentName
@@ -182,9 +184,11 @@ export async function processOverduePendingPaymentNotifications(options?: {
     const methodLabel =
       item.method === "cash"
         ? "Cash"
-        : item.method === "easypaisa"
-          ? "Easypaisa"
-          : "Bank Transfer";
+        : item.method === "jazzcash"
+          ? "JazzCash"
+          : item.method === "easypaisa"
+            ? "Easypaisa"
+            : "Bank Transfer";
 
     const { error } = await admin.from("audit_log").insert({
       staff_id: item.staffUserId,

@@ -8,7 +8,15 @@ import {
   CR_OWN_FEE_TAG,
   type CrOwnFeeState,
 } from "@/lib/cr/own-fee";
-import { parseTransferNotes } from "@/lib/format/transfer-notes";
+import {
+  parseTransferNotes,
+  resolveEffectivePayMethod,
+} from "@/lib/format/transfer-notes";
+import {
+  buildPublicOnlinePaymentNotice,
+  getOnlinePaymentConfig,
+  mergeEffectivePaymentAccounts,
+} from "@/lib/settings/payment-config";
 import {
   formatDisplayAuthor,
   listActiveAnnouncements,
@@ -220,6 +228,7 @@ async function buildCrContext(
     { data: directMessageRows },
     { data: paymentAccountRows },
     commonTopics,
+    onlinePaymentConfig,
   ] = await Promise.all([
     supabase
       .from("registrations")
@@ -250,10 +259,11 @@ async function buildCrContext(
       .limit(15),
     supabase
       .from("payment_accounts")
-      .select("method, label, account_title, account_number, bank_name, iban, instructions, sort_order")
+      .select("id, method, label, account_title, account_number, bank_name, iban, instructions, sort_order")
       .eq("active", true)
       .order("sort_order", { ascending: true }),
     getRecurringQuestionPatterns(supabase),
+    getOnlinePaymentConfig(),
   ]);
 
   const regList = regs ?? [];
@@ -363,7 +373,7 @@ async function buildCrContext(
     recentTransfers: transferList.slice(0, 20).map((t) => ({
       id: t.id,
       amountPkr: Number(t.amount || 0),
-      method: t.transfer_method,
+      method: resolveEffectivePayMethod(t.transfer_method, t.notes),
       trxId: t.trx_id,
       status: t.status,
       adminNotes: t.admin_notes,
@@ -391,7 +401,10 @@ async function buildCrContext(
         createdAt: row.at,
       };
     }),
-    paymentAccounts: (paymentAccountRows ?? []).map((acc) => ({
+    paymentAccounts: mergeEffectivePaymentAccounts(
+      paymentAccountRows ?? [],
+      onlinePaymentConfig
+    ).map((acc) => ({
       method: acc.method,
       label: acc.label,
       accountTitle: acc.account_title,
@@ -400,6 +413,7 @@ async function buildCrContext(
       iban: acc.iban ?? null,
       instructions: acc.instructions ?? null,
     })),
+    onlinePaymentNotice: buildPublicOnlinePaymentNotice(onlinePaymentConfig),
     ...(commonTopics.length > 0 ? { commonTopics } : {}),
   };
 }
@@ -631,7 +645,7 @@ async function buildAdminContext(
         transferId: t.id,
         crName: staffNameMap.get(t.cr_staff_id) ?? t.cr_staff_id,
         amountPkr: Number(t.amount || 0),
-        method: t.transfer_method,
+        method: resolveEffectivePayMethod(t.transfer_method, t.notes),
         trxId: t.trx_id,
         hasReceipt: Boolean(t.receipt_path),
         createdAt: t.created_at,

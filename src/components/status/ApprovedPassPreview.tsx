@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Calendar, Check, Download, MapPin, Moon, Sun, Ticket } from "lucide-react";
 import { useTiltSpotlight } from "@/components/ui/motion-kit";
 import { Button } from "@/components/ui";
+import { CS_LOGO_SRC, CsLogoFrame } from "@/components/brand/CsLogo";
 import type { PublicStatusPayload } from "@/lib/status/lookup";
 
 type CardTheme = "dark" | "light";
@@ -53,7 +54,7 @@ function formatEventDate(event: PublicStatusPayload["event"]): string {
       parts.push(event.eventDate);
     }
   } else {
-    parts.push("17 Dec 2026");
+    parts.push("22 Dec 2026");
   }
   if (event.doorsOpenTime) parts.push(event.doorsOpenTime);
   return parts.join(" · ");
@@ -66,11 +67,15 @@ async function renderStyledPassPng(
 ): Promise<Blob> {
   const width = 800;
   const height = 1200;
+  const dpr = 2;
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unsupported");
+  ctx.scale(dpr, dpr);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
 
   const accentHex = ACCENTS[accent].hex;
   const isDark = theme === "dark";
@@ -133,6 +138,34 @@ async function renderStyledPassPng(
   ctx.roundRect(width / 2 - 250, 96, 500, 38, 19);
   ctx.fill();
   ctx.stroke();
+
+  // Crisp top-right CS department emblem
+  try {
+    const csLogoImg = new Image();
+    csLogoImg.crossOrigin = "anonymous";
+    await new Promise<void>((resolve, reject) => {
+      csLogoImg.onload = () => resolve();
+      csLogoImg.onerror = () => reject(new Error("CS logo load failed"));
+      csLogoImg.src = CS_LOGO_SRC;
+    });
+    const bx = width - 102;
+    const by = 40;
+    const bSize = 56;
+    ctx.save();
+    ctx.fillStyle = isDark ? "#0b1220" : "#ffffff";
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bSize, bSize, 14);
+    ctx.fill();
+    ctx.stroke();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(csLogoImg, bx + 5, by + 5, bSize - 10, bSize - 10);
+    ctx.restore();
+  } catch {
+    // Ignore optional emblem load issue offline
+  }
 
   ctx.fillStyle = isDark ? "#fed7aa" : "#9a3412";
   ctx.font = "bold 16px monospace";
@@ -385,14 +418,22 @@ export function ApprovedPassPreview({ data }: { data: PublicStatusPayload }) {
               : "bg-white text-slate-900 shadow-orange-950/10"
           }`}
         >
-          {/* Lanyard slot */}
-          <div
-            className={`mx-auto mb-3.5 h-2.5 w-14 rounded-full border ${
-              isDark
-                ? "border-slate-700/80 bg-[#060a13]"
-                : "border-[#dfd7cb] bg-[#faf8f5]"
-            }`}
-          />
+          {/* Lanyard slot + crisp top-right CS crest */}
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <span className="w-7 shrink-0" aria-hidden="true" />
+            <div
+              className={`h-2.5 w-14 rounded-full border ${
+                isDark
+                  ? "border-slate-700/80 bg-[#060a13]"
+                  : "border-[#dfd7cb] bg-[#faf8f5]"
+              }`}
+            />
+            <CsLogoFrame
+              size="xs"
+              variant={isDark ? "dark" : "light"}
+              alt="AWKUM CS Crest"
+            />
+          </div>
 
           <div className="text-center space-y-2">
             <span

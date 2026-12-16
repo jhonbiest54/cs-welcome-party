@@ -21,7 +21,7 @@ export interface AdminReceiptReadoutProps {
   hasReceipt: boolean;
   claimedAmountPkr: number;
   claimedTrxId?: string | null;
-  transferMethod?: "easypaisa" | "bank" | "cash";
+  transferMethod?: "easypaisa" | "jazzcash" | "bank" | "cash";
 }
 
 function normalizeTrx(raw: string | null | undefined): string {

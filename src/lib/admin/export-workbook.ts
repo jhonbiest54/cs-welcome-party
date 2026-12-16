@@ -4,6 +4,10 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { applyOrangeSheetTheme } from "@/lib/admin/excel-theme";
 import { getExpenseCategoryLabel } from "@/lib/admin/expenses";
 import { stripRoleFromName } from "@/lib/format/author";
+import {
+  parseTransferNotes,
+  resolveEffectivePayMethod,
+} from "@/lib/format/transfer-notes";
 
 function sanitizeCell(val: string | number | null | undefined): string {
   if (val === null || val === undefined) return "";
@@ -154,15 +158,27 @@ export async function generateAdminWorkbookBuffer(options?: {
     },
     {
       metric: "Pending Revenue (Pending+Resubmit PKR)",
-      value: sumAmount([...pending, ...resubmit]),
+      value: hasRegs
+        ? {
+            formula: `SUMIF('All Registrations'!M4:M${allRegsLastRow},"PENDING",'All Registrations'!J4:J${allRegsLastRow})+SUMIF('All Registrations'!M4:M${allRegsLastRow},"RESUBMIT",'All Registrations'!J4:J${allRegsLastRow})`,
+          }
+        : 0,
     },
     {
       metric: "Cash Revenue (Non-Rejected PKR)",
-      value: sumAmount(nonRejected.filter((r) => r.pay_method === "cash")),
+      value: hasRegs
+        ? {
+            formula: `SUMIFS('All Registrations'!J4:J${allRegsLastRow},'All Registrations'!H4:H${allRegsLastRow},"CASH",'All Registrations'!M4:M${allRegsLastRow},"<>REJECTED")`,
+          }
+        : 0,
     },
     {
-      metric: "Online Revenue (Easypaisa/Bank PKR)",
-      value: sumAmount(nonRejected.filter((r) => r.pay_method !== "cash")),
+      metric: "Online Revenue (JazzCash / EasyPaisa / Bank PKR)",
+      value: hasRegs
+        ? {
+            formula: `SUMIFS('All Registrations'!J4:J${allRegsLastRow},'All Registrations'!H4:H${allRegsLastRow},"<>CASH",'All Registrations'!M4:M${allRegsLastRow},"<>REJECTED")`,
+          }
+        : 0,
     },
   ]);
 
@@ -187,6 +203,16 @@ export async function generateAdminWorkbookBuffer(options?: {
     const cell = summaryWs.getRow(r).getCell(2);
     cell.numFmt = '#,##0 "PKR"';
   }
+  const classHeaderRow = summaryWs.getRow(15);
+  classHeaderRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+    if (colNumber > 2) return;
+    cell.font = { bold: true, size: 10.5, color: { argb: "FF7C2D12" } };
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FFFFEDD5" },
+    };
+  });
 
   // 2. CR & GR Cash Summary
   const crWs = wb.addWorksheet("CR & GR Cash Summary");
@@ -624,14 +650,24 @@ export async function generateAdminWorkbookBuffer(options?: {
   ];
   for (const t of transferRows) {
     const senderProf = staffById.get(t.cr_staff_id);
+    const parsedNote = parseTransferNotes(t.notes);
+    const cleanNoteParts = [
+      parsedNote.isOwnFee ? "Own Fee" : null,
+      parsedNote.studentCodes.length > 0
+        ? `Students: ${parsedNote.studentCodes.join(", ")}`
+        : null,
+      parsedNote.cleanNote || null,
+    ].filter(Boolean);
+    const effectiveMethod = resolveEffectivePayMethod(t.transfer_method, t.notes);
+
     transferWs.addRow({
       crName: sanitizeCell(senderProf?.full_name ?? "CR"),
       role: (senderProf?.role ?? "cr").toUpperCase(),
       amount: t.amount,
-      method: t.transfer_method.toUpperCase(),
+      method: effectiveMethod.toUpperCase(),
       trxId: sanitizeCell(t.trx_id),
       status: t.status.toUpperCase(),
-      notes: sanitizeCell(t.notes),
+      notes: sanitizeCell(cleanNoteParts.join(" · ")),
       adminNotes: sanitizeCell(t.admin_notes),
       createdAt: formatKarachi(t.created_at),
       reviewedAt: formatKarachi(t.reviewed_at),
@@ -706,22 +742,22 @@ export async function generateAdminWorkbookBuffer(options?: {
 
   pnlWs.addRows([
     {
-      item: "Student Direct Online / EasyPaisa Inflow",
+      item: "Student Direct Online (JazzCash / EasyPaisa / Bank) Inflow",
       amount: hasRegs
         ? {
             formula: `SUMIFS('All Registrations'!J4:J${allRegsLastRow},'All Registrations'!H4:H${allRegsLastRow},"<>CASH",'All Registrations'!M4:M${allRegsLastRow},"<>REJECTED")`,
           }
         : 0,
-      notes: "Non-rejected direct EasyPaisa & Bank registrations",
+      notes: "Non-rejected direct JazzCash, EasyPaisa & Bank registrations",
     },
     {
-      item: "CR/GR Online / EasyPaisa Settlements",
+      item: "CR/GR Online (JazzCash / EasyPaisa / Bank) Settlements",
       amount: hasTransfers
         ? {
             formula: `SUMIFS('CR Settlements'!C4:C${transferLastRow},'CR Settlements'!D4:D${transferLastRow},"<>CASH",'CR Settlements'!F4:F${transferLastRow},"APPROVED")`,
           }
         : 0,
-      notes: "Approved CR/GR online/bank transfers",
+      notes: "Approved CR/GR online/wallet/bank transfers",
     },
     {
       item: "Total Verified Online Inflow",
@@ -752,13 +788,13 @@ export async function generateAdminWorkbookBuffer(options?: {
       notes: "Physical cash outflows from Party Expenses",
     },
     {
-      item: "Online / EasyPaisa Expenses Paid / Reimbursed",
+      item: "Online (JazzCash / EasyPaisa / Bank) Expenses Paid / Reimbursed",
       amount: hasExpenses
         ? {
             formula: `SUMIFS('Party Expenses'!G4:G${expLastRow},'Party Expenses'!E4:E${expLastRow},"ONLINE",'Party Expenses'!F4:F${expLastRow},"<>PLANNED")`,
           }
         : 0,
-      notes: "Online/bank outflows from Party Expenses",
+      notes: "Online/wallet/bank outflows from Party Expenses",
     },
     {
       item: "Total Paid Party Expenses",
@@ -797,6 +833,20 @@ export async function generateAdminWorkbookBuffer(options?: {
     autoFilter: false,
   });
 
+  // Emphasize subtotal and net balance rows on Net P&L Summary
+  for (const rNum of [6, 8, 11, 13, 14, 15]) {
+    const row = pnlWs.getRow(rNum);
+    row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+      if (colNumber > 3) return;
+      cell.font = { bold: true, size: 10.5, color: { argb: "FF7C2D12" } };
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: rNum === 15 ? "FFFFEDD5" : "FFFFF7ED" },
+      };
+    });
+  }
+
   // 14. Cash Handovers Log
   const handoverRows = handovers ?? [];
   const handoverWs = wb.addWorksheet("Cash Handovers");
@@ -811,11 +861,22 @@ export async function generateAdminWorkbookBuffer(options?: {
   for (const h of handoverRows) {
     const crProf = staffById.get(h.cr_gr_staff_id);
     const recProf = staffById.get(h.received_by);
+    const parsedHandover = parseTransferNotes(h.notes);
+    const cleanHandoverNotes = [
+      parsedHandover.isOwnFee ? "Own Fee" : null,
+      parsedHandover.studentCodes.length > 0
+        ? `Students: ${parsedHandover.studentCodes.join(", ")}`
+        : null,
+      parsedHandover.cleanNote || null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
     handoverWs.addRow({
       crName: sanitizeCell(crProf?.full_name ?? h.cr_gr_staff_id),
       role: (crProf?.role ?? "cr").toUpperCase(),
       amount: h.amount,
-      notes: sanitizeCell(h.notes),
+      notes: sanitizeCell(cleanHandoverNotes),
       recordedBy: sanitizeCell(stripRoleFromName(recProf?.full_name, "Admin")),
       handedAt: formatKarachi(h.handed_over_at),
     });

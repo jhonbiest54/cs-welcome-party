@@ -16,7 +16,7 @@ const VALID_RECEIPT_PATH_RE = /^online\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$/i;
 const createTransferSchema = z
   .object({
     amount: z.coerce.number().int().positive("Amount must be greater than 0"),
-    transferMethod: z.enum(["cash", "easypaisa", "bank"]),
+    transferMethod: z.enum(["cash", "easypaisa", "jazzcash", "bank"]),
     trxId: z.string().trim().max(40).optional().nullable(),
     receiptPath: z
       .string()
@@ -246,7 +246,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const { data: inserted, error } = await admin
+  let { data: inserted, error } = await admin
     .from("cr_transfers")
     .insert({
       cr_staff_id: session.userId,
@@ -260,12 +260,45 @@ export async function POST(request: NextRequest) {
     .select("*")
     .single();
 
+  // Zero-downtime fallback if migration 011 has not yet been applied on Supabase
+  if (
+    error &&
+    parsed.data.transferMethod === "jazzcash" &&
+    (error.code === "22P02" ||
+      error.code === "23514" ||
+      /transfer_method|check|enum/i.test(error.message ?? ""))
+  ) {
+    const taggedNotes = finalNotes
+      ? `[Wallet: JazzCash] ${finalNotes}`
+      : "[Wallet: JazzCash]";
+    const fallbackRes = await admin
+      .from("cr_transfers")
+      .insert({
+        cr_staff_id: session.userId,
+        amount: effectiveAmount,
+        transfer_method: "easypaisa",
+        trx_id: cleanTrx,
+        receipt_path: parsed.data.receiptPath ?? null,
+        notes: taggedNotes,
+        status: "pending",
+      })
+      .select("*")
+      .single();
+    inserted = fallbackRes.data;
+    error = fallbackRes.error;
+  }
+
   if (error || !inserted) {
     return NextResponse.json(
       { error: "Failed to submit transfer to admin." },
       { status: 500 }
     );
   }
+
+  const resolvedMethod =
+    parsed.data.transferMethod === "jazzcash"
+      ? ("jazzcash" as const)
+      : inserted.transfer_method;
 
   let receiptUrl: string | null = null;
   if (inserted.receipt_path) {
@@ -297,7 +330,7 @@ export async function POST(request: NextRequest) {
         crName: session.profile.full_name,
         crRole: session.profile.role,
         amount: inserted.amount,
-        method: inserted.transfer_method,
+        method: resolvedMethod,
         isOwnFee: includesOwnFee,
         ...(cleanIssueFlag ? { receiptIssueFlag: cleanIssueFlag } : {}),
       },
@@ -307,13 +340,20 @@ export async function POST(request: NextRequest) {
       targetId: inserted.id,
       submissionType: "transfer",
       amount: inserted.amount,
-      method: inserted.transfer_method,
+      method: resolvedMethod,
       submittedAt: inserted.created_at,
       isOwnFee: includesOwnFee,
     }),
   ]);
 
-  return NextResponse.json({ ok: true, transfer: inserted, receiptUrl }, { status: 201 });
+  return NextResponse.json(
+    {
+      ok: true,
+      transfer: { ...inserted, transfer_method: resolvedMethod },
+      receiptUrl,
+    },
+    { status: 201 }
+  );
 }
 
 const patchCashReceiptSchema = z.object({

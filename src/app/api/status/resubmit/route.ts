@@ -110,6 +110,13 @@ export async function POST(request: NextRequest) {
             { status: 400 }
           );
         }
+      } else if (reg.pay_method === "jazzcash") {
+        if (!/^[A-Za-z0-9\-_/]{8,30}$/.test(cleanTrx)) {
+          return NextResponse.json(
+            { error: "JazzCash Transaction ID (TID) must be 8–30 characters." },
+            { status: 400 }
+          );
+        }
       } else if (!/^[A-Za-z0-9\-_/]{6,30}$/.test(cleanTrx)) {
         return NextResponse.json(
           { error: "Bank reference ID must be 6–30 alphanumeric characters." },

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import Image from "next/image";
+import { CsLogoFrame } from "@/components/brand/CsLogo";
 import {
   AlertCircle,
   ArrowLeft,
@@ -84,16 +84,12 @@ export function CrFirstLoginPasswordGate({
     <div className="min-h-[100dvh] bg-[#faf8f5] bg-pass-grid flex items-center justify-center px-4 py-10 text-slate-900">
       <div className="w-full max-w-md rounded-3xl border border-[#e7dfd4] bg-white p-6 sm:p-8 shadow-sm space-y-5">
         <div className="space-y-2.5 text-center">
-          <div className="h-16 w-16 rounded-2xl bg-white p-2 ring-1 ring-[#e2d8ca] shadow-xs flex items-center justify-center mx-auto">
-            <Image
-              src="/images/brand/cs-awkum-badge.webp"
-              alt="AWKUM CS Department Crest"
-              width={52}
-              height={52}
-              className="h-full w-full object-contain"
-              priority
-            />
-          </div>
+          <CsLogoFrame
+            size="hero"
+            alt="AWKUM CS Department Crest"
+            className="mx-auto ring-[#e2d8ca]"
+            priority
+          />
           <p className="text-[11px] font-bold uppercase tracking-wider text-orange-700">
             AWKUM CS · Password Setup
           </p>

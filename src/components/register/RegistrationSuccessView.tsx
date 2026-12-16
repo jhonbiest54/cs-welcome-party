@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
+import { CsLogoFrame } from "@/components/brand/CsLogo";
 import {
   Check,
   CheckCircle2,
@@ -200,15 +200,7 @@ function SuccessInner({ initialRegId }: { initialRegId: string }) {
             </div>
           </div>
 
-          <div className="h-10 w-10 rounded-xl bg-white p-1 ring-1 ring-orange-200 shrink-0">
-            <Image
-              src="/images/brand/cs-awkum-badge.webp"
-              alt="AWKUM CS Crest"
-              width={32}
-              height={32}
-              className="h-full w-full object-contain"
-            />
-          </div>
+          <CsLogoFrame size="md" alt="AWKUM CS Crest" />
         </div>
 
         {/* Copyable Reg ID Card */}

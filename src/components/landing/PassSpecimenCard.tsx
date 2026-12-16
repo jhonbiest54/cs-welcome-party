@@ -1,6 +1,7 @@
 "use client";
 
 import { Calendar, Check, MapPin, Ticket } from "lucide-react";
+import { CsLogo } from "@/components/brand/CsLogo";
 import { useTiltSpotlight } from "@/components/ui/motion-kit";
 
 export function PassSpecimenCard({
@@ -44,12 +45,13 @@ export function PassSpecimenCard({
           </h3>
         </div>
 
-        {/* Circular specimen avatar */}
+        {/* Circular specimen CS emblem */}
         <div className="my-3.5 flex flex-col items-center">
-          <div className="relative h-16 w-16 rounded-full border-2 border-orange-400 bg-gradient-to-br from-orange-500/25 to-slate-800 flex items-center justify-center shadow-lg">
-            <span className="font-mono-code text-base font-bold text-orange-200">
-              CS
-            </span>
+          <div className="relative h-16 w-16 rounded-full border-2 border-orange-400 bg-[#0b1220] p-1.5 flex items-center justify-center shadow-lg">
+            <CsLogo
+              alt="AWKUM CS Department Logo"
+              className="h-full w-full object-contain select-none"
+            />
             <span className="absolute -bottom-0.5 -right-0.5 h-5 w-5 rounded-full bg-orange-500 text-white flex items-center justify-center ring-2 ring-[#0b1220]">
               <Check className="h-3 w-3 stroke-[3]" />
             </span>

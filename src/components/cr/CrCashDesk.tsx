@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
+import { CsLogoFrame } from "@/components/brand/CsLogo";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowUpRight,
   Award,
   Banknote,
@@ -65,12 +66,13 @@ import type { AnnouncementItem } from "@/lib/notifications/service";
 
 export interface CrPaymentAccount {
   id: string;
-  method: "easypaisa" | "bank";
+  method: "easypaisa" | "jazzcash" | "bank";
   label: string;
   account_title: string;
   account_number: string;
   bank_name: string | null;
   iban: string | null;
+  instructions?: string | null;
 }
 
 export interface CrStudentEntry {
@@ -79,7 +81,7 @@ export interface CrStudentEntry {
   fullName: string;
   phone: string;
   cnic: string | null;
-  payMethod: "cash" | "easypaisa" | "bank";
+  payMethod: "cash" | "easypaisa" | "jazzcash" | "bank";
   amount: number;
   status: string;
   createdAt: string;
@@ -90,7 +92,7 @@ export interface CrStudentEntry {
 export interface CrTransferItem {
   id: string;
   amount: number;
-  transferMethod: "cash" | "easypaisa" | "bank";
+  transferMethod: "cash" | "easypaisa" | "jazzcash" | "bank";
   trxId: string | null;
   notes: string | null;
   status: "pending" | "approved" | "rejected";
@@ -121,6 +123,12 @@ interface CrCashDeskProps {
   initialCount: number;
   initialTotalCash: number;
   paymentAccounts: CrPaymentAccount[];
+  onlinePaymentNotice?: {
+    enabled: boolean;
+    preferJazzcash: boolean;
+    title: string;
+    message: string;
+  };
   initialEntries: CrStudentEntry[];
   initialTransfers: CrTransferItem[];
   initialHandedOverRegistrationIds?: string[];
@@ -217,6 +225,7 @@ function CashDeskInner({
   initialCount,
   initialTotalCash,
   paymentAccounts,
+  onlinePaymentNotice,
   initialEntries,
   initialTransfers,
   initialHandedOverRegistrationIds = [],
@@ -381,7 +390,7 @@ function CashDeskInner({
   const [trAmount, setTrAmount] = useState(
     remainingBalance > 0 ? String(remainingBalance) : ""
   );
-  const [trMethod, setTrMethod] = useState<"cash" | "easypaisa" | "bank">("cash");
+  const [trMethod, setTrMethod] = useState<"cash" | "easypaisa" | "jazzcash" | "bank">("cash");
   const [trTrxId, setTrTrxId] = useState("");
   const [trReceiptPath, setTrReceiptPath] = useState<string | null>(null);
   const [trReceiptImageData, setTrReceiptImageData] = useState<{
@@ -1134,15 +1143,7 @@ function CashDeskInner({
       <header className="sticky top-0 z-30 border-b border-[#e8e0d4] bg-[#faf8f5]/98">
         <div className="mx-auto max-w-2xl px-4 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-9 w-9 rounded-xl bg-white p-1 ring-1 ring-orange-200 flex items-center justify-center shrink-0">
-              <Image
-                src="/images/brand/cs-awkum-badge.webp"
-                alt="AWKUM CS Crest"
-                width={32}
-                height={32}
-                className="h-full w-full object-contain"
-              />
-            </div>
+            <CsLogoFrame size="sm" alt="AWKUM CS Crest" priority />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <p className="text-sm font-bold text-slate-900 truncate">
@@ -1311,7 +1312,7 @@ function CashDeskInner({
             <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-2 text-xs min-w-0">
               <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-900 truncate">
                 <Smartphone className="h-3.5 w-3.5 text-indigo-700 shrink-0" />
-                <span className="truncate">Online / EasyPaisa</span>
+                <span className="truncate">Online (JazzCash / EP)</span>
               </span>
               <span className="font-mono-code font-extrabold text-indigo-950 shrink-0">
                 {settledOnlineTotal.toLocaleString()} PKR
@@ -1830,7 +1831,11 @@ function CashDeskInner({
                       label="Transfer Method"
                       value={trMethod}
                       onChange={(e) => {
-                        const nextMethod = e.target.value as "cash" | "easypaisa" | "bank";
+                        const nextMethod = e.target.value as
+                          | "cash"
+                          | "easypaisa"
+                          | "jazzcash"
+                          | "bank";
                         setTrMethod(nextMethod);
                         if (nextMethod === "cash") {
                           setTrReceiptImageData(null);
@@ -1838,8 +1843,23 @@ function CashDeskInner({
                       }}
                     >
                       <option value="cash">Cash Handover to Admin</option>
-                      <option value="easypaisa">Online · Easypaisa Transfer</option>
-                      <option value="bank">Online · Bank Transfer</option>
+                      {paymentAccounts.some(
+                        (a) => a.method === "jazzcash" && a.account_number.trim().length > 0
+                      ) && (
+                        <option value="jazzcash">
+                          Online · JazzCash Transfer{onlinePaymentNotice?.preferJazzcash ? " (Preferred)" : ""}
+                        </option>
+                      )}
+                      {paymentAccounts.some(
+                        (a) => a.method === "easypaisa" && a.account_number.trim().length > 0
+                      ) && (
+                        <option value="easypaisa">Online · Easypaisa Transfer</option>
+                      )}
+                      {paymentAccounts.some(
+                        (a) => a.method === "bank" && a.account_number.trim().length > 0
+                      ) && (
+                        <option value="bank">Online · Bank Transfer</option>
+                      )}
                     </Select>
                   </div>
 
@@ -1857,15 +1877,34 @@ function CashDeskInner({
                     </div>
                   ) : (
                     <div className="rounded-2xl border border-orange-200 bg-[#faf8f5] p-3.5 sm:p-4 space-y-3">
+                      {onlinePaymentNotice?.enabled && (
+                        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 flex items-start gap-2.5 text-xs text-amber-950">
+                          <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <p className="font-extrabold text-amber-950">
+                              {onlinePaymentNotice.title}
+                            </p>
+                            <p className="text-amber-900 mt-0.5 leading-relaxed">
+                              {onlinePaymentNotice.message}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5 min-w-0">
-                          {trMethod === "easypaisa" ? (
+                          {trMethod === "easypaisa" || trMethod === "jazzcash" ? (
                             <Smartphone className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
                           ) : (
                             <Building2 className="h-3.5 w-3.5 text-blue-600 shrink-0" />
                           )}
                           <span className="truncate">
-                            Send to {trMethod === "easypaisa" ? "Easypaisa" : "Bank"}
+                            Send to{" "}
+                            {trMethod === "jazzcash"
+                              ? "JazzCash"
+                              : trMethod === "easypaisa"
+                                ? "Easypaisa"
+                                : "Bank"}
                           </span>
                         </p>
                         <span className="rounded-full bg-white border border-[#e7dfd4] px-2.5 py-0.5 text-[10px] font-bold text-slate-600 whitespace-nowrap shrink-0">
@@ -1875,7 +1914,13 @@ function CashDeskInner({
 
                       {paymentAccounts.filter((a) => a.method === trMethod).length === 0 ? (
                         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                          No active {trMethod === "easypaisa" ? "Easypaisa" : "Bank"} account is configured yet. Please contact Admin or choose Cash Handover.
+                          No active{" "}
+                          {trMethod === "jazzcash"
+                            ? "JazzCash"
+                            : trMethod === "easypaisa"
+                              ? "Easypaisa"
+                              : "Bank"}{" "}
+                          account is configured yet. Please contact Admin or choose Cash Handover.
                         </div>
                       ) : (
                         paymentAccounts
@@ -2131,9 +2176,11 @@ function CashDeskInner({
                     const isCash = t.transferMethod === "cash";
                     const methodLabel = isCash
                       ? "CASH PAYMENT"
-                      : t.transferMethod === "easypaisa"
-                        ? "ONLINE · EASYPAISA"
-                        : "ONLINE · BANK";
+                      : t.transferMethod === "jazzcash"
+                        ? "ONLINE · JAZZCASH"
+                        : t.transferMethod === "easypaisa"
+                          ? "ONLINE · EASYPAISA"
+                          : "ONLINE · BANK";
                     const methodBadge = isCash
                       ? "border-amber-200 bg-amber-50 text-amber-800"
                       : "border-blue-200 bg-blue-50 text-blue-700";
@@ -2417,15 +2464,7 @@ function CashDeskInner({
       >
         <div className="space-y-4">
           <div className="flex items-center gap-3 pb-1">
-            <div className="h-11 w-11 rounded-xl bg-white p-1.5 ring-1 ring-[#e2d8ca] flex items-center justify-center shrink-0">
-              <Image
-                src="/images/brand/cs-awkum-badge.webp"
-                alt="AWKUM CS Crest"
-                width={36}
-                height={36}
-                className="h-full w-full object-contain"
-              />
-            </div>
+            <CsLogoFrame size="lg" alt="AWKUM CS Crest" className="ring-[#e2d8ca]" />
             <div className="min-w-0">
               <p className="text-sm font-extrabold text-slate-900 truncate">
                 {staffName}
@@ -2581,7 +2620,7 @@ function CashDeskInner({
         starterChips={[
           "How much fee is still pending from my class?",
           "Show my students with unpaid dues",
-          "What is the EasyPaisa or Bank account number?",
+          "What is the JazzCash, EasyPaisa, or Bank account number?",
           "How does my role work step by step?",
         ]}
       />

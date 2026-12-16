@@ -1,5 +1,6 @@
 import "server-only";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { resolveEffectivePayMethod } from "@/lib/format/transfer-notes";
 import type { Database } from "@/types/database";
 
 type RegRow = Pick<
@@ -22,7 +23,6 @@ export async function buildCrEntriesAndTransfers(params: {
   const admin = createSupabaseAdminClient();
   const { recentEntries, transfers, crPassesEnabled } = params;
 
-  const entryById = new Map(recentEntries.map((e) => [e.id, e]));
   const approvedIds = recentEntries
     .filter((e) => e.status === "approved")
     .map((e) => e.id);
@@ -105,7 +105,7 @@ export async function buildCrEntriesAndTransfers(params: {
   const transferItems = transfers.map((t) => ({
     id: t.id,
     amount: t.amount,
-    transferMethod: t.transfer_method,
+    transferMethod: resolveEffectivePayMethod(t.transfer_method, t.notes),
     trxId: t.trx_id,
     notes: t.notes,
     status: t.status,

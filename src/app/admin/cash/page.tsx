@@ -1,7 +1,7 @@
 import { requireStaffPage } from "@/lib/auth/staff";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getCrOwnFeeStates } from "@/lib/cr/own-fee";
-import { parseTransferNotes } from "@/lib/format/transfer-notes";
+import { parseTransferNotes, resolveEffectivePayMethod } from "@/lib/format/transfer-notes";
 import {
   CashHandoverClient,
   type AdminCrTransferItem,
@@ -202,7 +202,7 @@ export default async function AdminCashPage() {
         .map((t) => ({
           id: t.id,
           amount: t.amount,
-          transferMethod: t.transfer_method,
+          transferMethod: resolveEffectivePayMethod(t.transfer_method, t.notes),
           trxId: t.trx_id,
         }));
 
@@ -360,7 +360,7 @@ export default async function AdminCashPage() {
       crStaffId: t.cr_staff_id,
       crName: staffMap.get(t.cr_staff_id) ?? t.cr_staff_id,
       amount: t.amount,
-      transferMethod: t.transfer_method,
+      transferMethod: resolveEffectivePayMethod(t.transfer_method, t.notes),
       trxId: t.trx_id,
       notes: t.notes,
       isOwnFee: parsedNotes.isOwnFee,

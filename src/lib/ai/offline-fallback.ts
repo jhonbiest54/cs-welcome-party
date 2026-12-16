@@ -43,6 +43,11 @@ function buildCrOfflineReply(
   }
 
   if (/\b(easypaisa|jazzcash|bank|iban|account|number|payment number)\b/.test(lower)) {
+    const notice = snapshot.onlinePaymentNotice;
+    if (notice?.enabled) {
+      lines.push(`**${notice.title}:** ${notice.message}`);
+      lines.push("");
+    }
     const accounts = snapshot.paymentAccounts ?? [];
     if (accounts.length > 0) {
       lines.push("Here are the active **Official Payment Accounts** for your settlement:");
@@ -52,7 +57,7 @@ function buildCrOfflineReply(
         lines.push(
           `- **${acc.label}**${bankExtra}: **${acc.accountNumber}** — Title: **${acc.accountTitle}**${ibanExtra}`
         );
-        if (acc.instructions) {
+        if (acc.instructions && acc.instructions !== notice?.message) {
           lines.push(`  - Note: ${acc.instructions}`);
         }
       }
@@ -63,7 +68,7 @@ function buildCrOfflineReply(
     }
     lines.push("");
     lines.push("**Recommended Next Steps:**");
-    lines.push("- Send your collected amount to the account above, save the **TRX ID** and **receipt screenshot**, and submit it in the **Transfer** tab.");
+    lines.push("- Send your collected amount to the account above, save the **Transaction / TRX ID** and **receipt screenshot**, and submit it in the **Transfer** tab.");
     lines.push(
       `- Your remaining due to transfer: **${formatPkr(snapshot.summary.remainingDuePkr)}**.`
     );
@@ -93,7 +98,7 @@ function buildCrOfflineReply(
     lines.push("**How to Submit Your Settlement (Transfer Tab):**");
     lines.push("1. Open the **Transfer** tab on your desk.");
     lines.push("2. Select the students included in this batch.");
-    lines.push("3. Choose **Online Transfer** (EasyPaisa / Bank with TRX ID & screenshot) or **Cash Handover**.");
+    lines.push("3. Choose **Online Transfer** (JazzCash / EasyPaisa / Bank with Transaction ID & screenshot) or **Cash Handover**.");
     lines.push("4. Submit for Admin verification.");
     lines.push("");
     lines.push(
@@ -115,7 +120,7 @@ function buildCrOfflineReply(
 
   lines.push("**Your Live Dashboard Summary**");
   lines.push(`- **Students:** ${snapshot.summary.totalStudents} active (**${snapshot.summary.paidVerifiedCount}** verified, **${snapshot.summary.pendingUnpaidCount}** pending${snapshot.summary.rejectedCount > 0 ? `, **${snapshot.summary.rejectedCount}** rejected` : ""})`);
-  lines.push(`- **Total Collected:** ${formatPkr(cashPkr)} · **Settled with Admin:** ${formatPkr(snapshot.summary.approvedTransfersPkr)} (**Cash:** ${formatPkr(settledCashPkr)} · **Online / EasyPaisa:** ${formatPkr(settledOnlinePkr)})`);
+  lines.push(`- **Total Collected:** ${formatPkr(cashPkr)} · **Settled with Admin:** ${formatPkr(snapshot.summary.approvedTransfersPkr)} (**Cash:** ${formatPkr(settledCashPkr)} · **Online (JazzCash / EP):** ${formatPkr(settledOnlinePkr)})`);
   lines.push(`- **Remaining Balance Due:** ${formatPkr(snapshot.summary.remainingDuePkr)}`);
   lines.push(`- **Your Own Fee:** **${ownFeeLabel}**`);
   lines.push(`- **Passes:** ${snapshot.event.crPassesEnabled ? "OPEN in Passes tab" : "Currently OFF by Admin (opens after registrations complete)"}`);
@@ -133,7 +138,7 @@ function buildAdminOfflineReply(snapshot: AdminAiContextSnapshot): string {
     `Live AI providers are temporarily busy, so here is your live **Admin Portal Summary** for **${snapshot.staff.fullName}**:`,
     "",
     `- **Active Registrations:** ${snapshot.overall.totalActiveRegistrations} (**${snapshot.overall.approvedRegistrations}** approved, **${snapshot.overall.pendingRegistrations}** pending, **${snapshot.overall.rejectedRegistrations}** rejected)`,
-    `- **Online / EasyPaisa Total:** ${formatPkr(snapshot.overall.onlineCollectedPkr)} (Student: ${formatPkr(snapshot.overall.studentOnlineCollectedPkr)} + CR/GR Online: ${formatPkr(snapshot.overall.crOnlineSettledPkr)})`,
+    `- **Online (JazzCash / EP) Total:** ${formatPkr(snapshot.overall.onlineCollectedPkr)} (Student: ${formatPkr(snapshot.overall.studentOnlineCollectedPkr)} + CR/GR Online: ${formatPkr(snapshot.overall.crOnlineSettledPkr)})`,
     `- **Physical Cash Handed Over:** ${formatPkr(snapshot.overall.physicalCashHandedOverPkr)} · **CR/GR Intake:** ${formatPkr(snapshot.overall.cashCollectedPkr)} (**${formatPkr(snapshot.overall.cashOutstandingPkr)}** due)`,
     `- **Pending CR/GR Settlements:** ${snapshot.overall.pendingTransfersCount} (**${formatPkr(snapshot.overall.pendingTransfersTotalPkr)}**)`,
     `- **CR/GR Passes Tab:** ${snapshot.event.crPassesEnabled ? "OPEN" : "OFF (waiting for registrations to complete)"}`,

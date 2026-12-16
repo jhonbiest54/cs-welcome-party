@@ -44,7 +44,7 @@ const crIntakeSchema = z
       .max(160)
       .optional()
       .or(z.literal("")),
-    payMethod: z.enum(["cash", "easypaisa", "bank"]).default("cash"),
+    payMethod: z.enum(["cash", "easypaisa", "jazzcash", "bank"]).default("cash"),
     paidToAccountId: z.string().uuid().optional().nullable(),
     trxId: z.string().trim().max(40).optional().nullable(),
     payerName: z.string().trim().max(80).optional().nullable(),
@@ -76,6 +76,15 @@ const crIntakeSchema = z
           code: z.ZodIssueCode.custom,
           path: ["trxId"],
           message: "Easypaisa TRX ID must be 11 digits",
+        });
+      } else if (
+        val.payMethod === "jazzcash" &&
+        !/^[A-Za-z0-9\-_/]{8,30}$/.test(cleanTrx)
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["trxId"],
+          message: "JazzCash Transaction ID (TID) must be 8–30 characters",
         });
       } else if (
         val.payMethod === "bank" &&
@@ -286,9 +295,10 @@ export async function POST(request: NextRequest) {
     let createdId: string | null = null;
     let createdRegId: string | null = null;
     let createdAtIso: string | null = null;
+    let dbPayMethod = parsed.data.payMethod;
     for (let attempt = 0; attempt < 10; attempt++) {
       const candidateId = generateRegId(prefix, attempt >= 6);
-      const { data: inserted, error: insertErr } = await admin
+      let { data: inserted, error: insertErr } = await admin
         .from("registrations")
         .insert({
           reg_id: candidateId,
@@ -301,7 +311,7 @@ export async function POST(request: NextRequest) {
           semester: profile.assigned_semester,
           section: profile.assigned_section,
           photo_path: null,
-          pay_method: parsed.data.payMethod,
+          pay_method: dbPayMethod,
           paid_to_account_id:
             parsed.data.payMethod === "cash"
               ? null
@@ -328,6 +338,46 @@ export async function POST(request: NextRequest) {
         })
         .select("id, reg_id, created_at")
         .single();
+
+      if (
+        insertErr &&
+        dbPayMethod === "jazzcash" &&
+        (insertErr.code === "22P02" ||
+          insertErr.code === "23514" ||
+          /pay_method|check|enum/i.test(insertErr.message ?? ""))
+      ) {
+        dbPayMethod = "easypaisa";
+        const retry = await admin
+          .from("registrations")
+          .insert({
+            reg_id: candidateId,
+            full_name: parsed.data.fullName.trim().replace(/\s+/g, " "),
+            normalized_name: normalizedName,
+            phone: normalizedPhone,
+            cnic: normalizedCnic,
+            email: parsed.data.email?.trim() || null,
+            program: profile.assigned_program,
+            semester: profile.assigned_semester,
+            section: profile.assigned_section,
+            photo_path: null,
+            pay_method: "easypaisa",
+            paid_to_account_id: parsed.data.paidToAccountId ?? null,
+            collected_by_staff_id: userId,
+            trx_id: cleanTrxId,
+            payer_name: parsed.data.payerName?.trim() || null,
+            payer_ref: parsed.data.payerRef?.trim() || null,
+            receipt_path: parsed.data.receiptPath ?? null,
+            amount: settings.fee_amount,
+            agreed_terms: true,
+            duplicate_warning: hasDupWarning,
+            ip_hash: ipHash,
+            status: "pending",
+          })
+          .select("id, reg_id, created_at")
+          .single();
+        inserted = retry.data;
+        insertErr = retry.error;
+      }
 
       if (!insertErr && inserted) {
         createdId = inserted.id;

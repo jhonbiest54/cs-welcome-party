@@ -81,7 +81,7 @@ export interface CrAiContextSnapshot {
   recentTransfers: Array<{
     id: string;
     amountPkr: number;
-    method: "cash" | "easypaisa" | "bank";
+    method: "cash" | "easypaisa" | "jazzcash" | "bank";
     trxId: string | null;
     status: "pending" | "approved" | "rejected";
     adminNotes: string | null;
@@ -102,7 +102,7 @@ export interface CrAiContextSnapshot {
     createdAt: string;
   }>;
   paymentAccounts?: Array<{
-    method: "easypaisa" | "bank" | string;
+    method: "easypaisa" | "jazzcash" | "bank" | string;
     label: string;
     accountTitle: string;
     accountNumber: string;
@@ -110,6 +110,12 @@ export interface CrAiContextSnapshot {
     iban: string | null;
     instructions: string | null;
   }>;
+  onlinePaymentNotice?: {
+    enabled: boolean;
+    preferJazzcash: boolean;
+    title: string;
+    message: string;
+  };
   commonTopics?: string[];
 }
 
@@ -178,7 +184,7 @@ export interface AdminAiContextSnapshot {
     transferId: string;
     crName: string;
     amountPkr: number;
-    method: "cash" | "easypaisa" | "bank";
+    method: "cash" | "easypaisa" | "jazzcash" | "bank";
     trxId: string | null;
     hasReceipt: boolean;
     createdAt: string;
@@ -245,7 +251,7 @@ export interface AiReceiptScanRequestBody {
   mimeType?: "image/jpeg" | "image/png" | "image/webp";
   expectedAmount?: number;
   claimedTrxId?: string;
-  transferMethod?: "easypaisa" | "bank" | "cash";
+  transferMethod?: "easypaisa" | "jazzcash" | "bank" | "cash";
 }
 
 export interface AiReceiptExtraction {

@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
 import Link from "next/link";
+import { CsLogoFrame } from "@/components/brand/CsLogo";
 import {
   Mail,
   KeyRound,
@@ -72,15 +72,7 @@ export function CrLoginCard({
           <div className="lg:col-span-5 p-6 sm:p-8 border-b lg:border-b-0 lg:border-r border-[#ece4d9] flex flex-col justify-between space-y-6 bg-[#f4efe8]/80">
             <div className="space-y-4">
               <div className="flex items-center gap-3">
-                <div className="h-11 w-11 rounded-2xl bg-white p-1 ring-1 ring-orange-200 shadow-xs flex items-center justify-center shrink-0">
-                  <Image
-                    src="/images/brand/cs-awkum-badge.webp"
-                    alt="AWKUM CS Crest"
-                    width={36}
-                    height={36}
-                    className="h-full w-full object-contain"
-                  />
-                </div>
+                <CsLogoFrame size="lg" alt="AWKUM CS Crest" />
                 <div>
                   <span className="font-mono-code text-[11px] uppercase tracking-wider text-orange-700 font-semibold">
                     Dedicated CR &amp; GR Portal

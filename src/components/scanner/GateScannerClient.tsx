@@ -18,6 +18,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button, Input } from "@/components/ui";
+import { CsLogoFrame } from "@/components/brand/CsLogo";
 import { safeRandomId } from "@/lib/client/safe-id";
 import { LogoutButton } from "@/components/auth/LogoutButton";
 import {
@@ -795,13 +796,16 @@ export function GateScannerClient({
         {/* Top Status Bar — full Gate Scanner name visible on mobile */}
         <header className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-orange-400 truncate">
-                {eventTitle}
-              </p>
-              <p className="text-sm sm:text-base font-extrabold text-white truncate">
-                Gate: {staffName}
-              </p>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <CsLogoFrame size="sm" variant="dark" priority />
+              <div className="min-w-0">
+                <p className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-orange-400 truncate">
+                  {eventTitle}
+                </p>
+                <p className="text-sm sm:text-base font-extrabold text-white truncate">
+                  Gate: {staffName}
+                </p>
+              </div>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">

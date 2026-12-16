@@ -9,10 +9,11 @@ import {
   stripTrxHash,
 } from "@/lib/validation/registration";
 import { recordInstantPaymentConfirmation } from "@/lib/notifications/payment-reminders";
+import { getOnlinePaymentConfig } from "@/lib/settings/payment-config";
 
 const crOwnFeeSchema = z
   .object({
-    payMethod: z.enum(["easypaisa", "bank"]),
+    payMethod: z.enum(["easypaisa", "jazzcash", "bank"]),
     paidToAccountId: z.string().uuid("Select a valid receiving account"),
     trxId: z.string().trim().min(6, "Transaction ID is required").max(40),
     payerName: z.string().trim().min(2, "Sender account name is required").max(80),
@@ -32,6 +33,15 @@ const crOwnFeeSchema = z
         code: z.ZodIssueCode.custom,
         path: ["trxId"],
         message: "Easypaisa TRX ID must be exactly 11 digits",
+      });
+    } else if (
+      val.payMethod === "jazzcash" &&
+      !/^[A-Za-z0-9\-_/]{8,30}$/.test(clean)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["trxId"],
+        message: "JazzCash Transaction ID (TID) must be 8–30 characters",
       });
     } else if (
       val.payMethod === "bank" &&
@@ -106,7 +116,7 @@ export async function POST(request: NextRequest) {
     }
 
     const admin = createSupabaseAdminClient();
-    const [{ data: settings }, { data: account }] = await Promise.all([
+    const [{ data: settings }, { data: account }, paymentConfig] = await Promise.all([
       admin
         .from("event_settings")
         .select("fee_amount, id_prefix")
@@ -116,12 +126,19 @@ export async function POST(request: NextRequest) {
         .from("payment_accounts")
         .select("id, method, active")
         .eq("id", parsed.data.paidToAccountId)
-        .eq("method", parsed.data.payMethod)
         .eq("active", true)
         .maybeSingle(),
+      getOnlinePaymentConfig(),
     ]);
 
-    if (!settings || !account) {
+    const accountValid =
+      Boolean(account) &&
+      (account!.method === parsed.data.payMethod ||
+        (parsed.data.payMethod === "jazzcash" &&
+          paymentConfig.jazzcashEnabled &&
+          account!.method === "easypaisa"));
+
+    if (!settings || !account || !accountValid) {
       return NextResponse.json(
         { error: "Invalid payment account or event configuration." },
         { status: 400 }
@@ -143,7 +160,6 @@ export async function POST(request: NextRequest) {
     const { data: existingTrx } = await admin
       .from("registrations")
       .select("id")
-      .eq("pay_method", parsed.data.payMethod)
       .ilike("trx_id", cleanTrx)
       .neq("status", "rejected")
       .maybeSingle();
@@ -174,6 +190,7 @@ export async function POST(request: NextRequest) {
 
     const ipHash = hashClientIp(request.headers.get("x-forwarded-for"));
     let created: { id: string; reg_id: string; created_at: string } | null = null;
+    let dbPayMethod: "easypaisa" | "jazzcash" | "bank" = parsed.data.payMethod;
 
     for (let attempt = 0; attempt < 10; attempt++) {
       const candidateId = generateRegId(
@@ -181,7 +198,7 @@ export async function POST(request: NextRequest) {
         attempt >= 7
       );
 
-      const { data: inserted, error: insErr } = await admin
+      let { data: inserted, error: insErr } = await admin
         .from("registrations")
         .insert({
           reg_id: candidateId,
@@ -193,7 +210,7 @@ export async function POST(request: NextRequest) {
           semester: profile.assigned_semester,
           section: profile.assigned_section,
           photo_path: profile.photo_path,
-          pay_method: parsed.data.payMethod,
+          pay_method: dbPayMethod,
           paid_to_account_id: account.id,
           trx_id: cleanTrx,
           amount: settings.fee_amount,
@@ -206,6 +223,43 @@ export async function POST(request: NextRequest) {
         })
         .select("id, reg_id, created_at")
         .single();
+
+      if (
+        insErr &&
+        dbPayMethod === "jazzcash" &&
+        (insErr.code === "22P02" ||
+          insErr.code === "23514" ||
+          /pay_method|check|enum/i.test(insErr.message ?? ""))
+      ) {
+        dbPayMethod = "easypaisa";
+        const retry = await admin
+          .from("registrations")
+          .insert({
+            reg_id: candidateId,
+            full_name: profile.full_name,
+            normalized_name: normalizeStudentName(profile.full_name),
+            phone: profile.phone,
+            email: profile.email,
+            program: profile.assigned_program,
+            semester: profile.assigned_semester,
+            section: profile.assigned_section,
+            photo_path: profile.photo_path,
+            pay_method: "easypaisa",
+            paid_to_account_id: account.id,
+            trx_id: cleanTrx,
+            amount: settings.fee_amount,
+            payer_name: parsed.data.payerName.trim(),
+            payer_ref: parsed.data.payerRef,
+            receipt_path: parsed.data.receiptPath,
+            agreed_terms: true,
+            ip_hash: ipHash,
+            status: "pending",
+          })
+          .select("id, reg_id, created_at")
+          .single();
+        inserted = retry.data;
+        insErr = retry.error;
+      }
 
       if (!insErr && inserted) {
         created = inserted;

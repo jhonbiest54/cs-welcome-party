@@ -1,7 +1,7 @@
 export type StaffRole = "super_admin" | "admin" | "cr" | "gr" | "scanner";
 export type ProgramType = "bscs" | "bsai" | "bsse" | "bscys";
 export type RegStatus = "pending" | "approved" | "rejected" | "resubmit";
-export type PayMethod = "easypaisa" | "bank" | "cash";
+export type PayMethod = "easypaisa" | "jazzcash" | "bank" | "cash";
 export type CrOnboardingStatus =
   | "pending_approval"
   | "fee_required"
@@ -96,7 +96,7 @@ export interface Database {
       payment_accounts: {
         Row: {
           id: string;
-          method: "easypaisa" | "bank";
+          method: "easypaisa" | "jazzcash" | "bank";
           label: string;
           account_title: string;
           account_number: string;
@@ -110,7 +110,7 @@ export interface Database {
         };
         Insert: {
           id?: string;
-          method: "easypaisa" | "bank";
+          method: "easypaisa" | "jazzcash" | "bank";
           label: string;
           account_title: string;
           account_number: string;

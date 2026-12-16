@@ -35,7 +35,6 @@ export const passDesignConfigSchema = z.object({
   customAccent: hexColorSchema.default(null),
   showCrestLogo: z.boolean().default(true),
   useVipFrameStyle: z.boolean().default(false),
-  semesterColorMode: z.boolean().default(false),
   badgeText: z.string().trim().min(2).max(32).default("VIP ENTRY PASS"),
   batchLabel: z.string().trim().max(48).default("SESSION 2026 · AWKUM CS"),
   gateLabel: z.string().trim().max(48).default("THE GLASSHOUSE MARDAN"),
@@ -79,7 +78,6 @@ export const DEFAULT_PASS_DESIGN: PassDesignConfig = {
   customAccent: null,
   showCrestLogo: true,
   useVipFrameStyle: false,
-  semesterColorMode: false,
   badgeText: "VIP ENTRY PASS",
   batchLabel: "SESSION 2026 · AWKUM CS",
   gateLabel: "THE GLASSHOUSE MARDAN",
@@ -218,19 +216,20 @@ export const PASS_THEME_PALETTES: Record<PassThemePreset, PassThemePalette> = {
   white_emerald_gold: {
     id: "white_emerald_gold",
     name: "White & Emerald Gold",
-    description: "Clean white print pass with AWKUM emerald & gold foil",
+    description:
+      "Pure #FFFFFF print VIP pass with forest emerald & antique copper-gold",
     isLight: true,
-    bgStart: "#ffffff",
-    bgMid: "#f4fbf8",
-    bgEnd: "#e8f5ef",
-    accent: "#c59b27",
-    accentStrong: "#065f46",
-    accentSoft: "#064e3b",
-    textPrimary: "#0f172a",
-    textSecondary: "#334155",
-    textMuted: "#64748b",
-    panelBg: "rgba(255, 255, 255, 0.94)",
-    panelBorder: "rgba(6, 95, 70, 0.35)",
+    bgStart: "#FFFFFF",
+    bgMid: "#FFFFFF",
+    bgEnd: "#FFFFFF",
+    accent: "#9C6418",
+    accentStrong: "#084A32",
+    accentSoft: "#B27C24",
+    textPrimary: "#0F172A",
+    textSecondary: "#1E293B",
+    textMuted: "#334155",
+    panelBg: "rgba(255, 255, 255, 0.95)",
+    panelBorder: "rgba(156, 100, 24, 0.85)",
   },
   white_sapphire_gold: {
     id: "white_sapphire_gold",
@@ -361,52 +360,5 @@ export function resolvePassPalette(config: PassDesignConfig): PassThemePalette {
     bgEnd: config.customBgSecondary || base.bgEnd,
     accent: config.customAccent || base.accent,
     accentStrong: config.customAccent || base.accentStrong,
-  };
-}
-
-export const SEMESTER_PASS_ACCENTS: Record<
-  number,
-  { accent: string; accentStrong: string; accentSoft: string; panelBorder: string }
-> = {
-  1: {
-    accent: "#B45309",
-    accentStrong: "#78350F",
-    accentSoft: "#F59E0B",
-    panelBorder: "rgba(180, 83, 9, 0.5)",
-  },
-  3: {
-    accent: "#1D4ED8",
-    accentStrong: "#1E40AF",
-    accentSoft: "#60A5FA",
-    panelBorder: "rgba(29, 78, 216, 0.48)",
-  },
-  5: {
-    accent: "#172554",
-    accentStrong: "#0F172A",
-    accentSoft: "#3B82F6",
-    panelBorder: "rgba(23, 37, 84, 0.52)",
-  },
-  7: {
-    accent: "#B91C1C",
-    accentStrong: "#7F1D1D",
-    accentSoft: "#F87171",
-    panelBorder: "rgba(185, 28, 28, 0.48)",
-  },
-};
-
-export function resolvePassPaletteForSemester(
-  config: PassDesignConfig,
-  semester?: number
-): PassThemePalette {
-  const resolved = resolvePassPalette(config);
-  if (!config.semesterColorMode || !semester) return resolved;
-  const semOverride = SEMESTER_PASS_ACCENTS[semester];
-  if (!semOverride) return resolved;
-  return {
-    ...resolved,
-    accent: semOverride.accent,
-    accentStrong: semOverride.accentStrong,
-    accentSoft: semOverride.accentSoft,
-    panelBorder: semOverride.panelBorder,
   };
 }

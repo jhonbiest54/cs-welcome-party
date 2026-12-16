@@ -1,8 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
 import { setCrApplicationsOpen } from "@/lib/settings/app-toggles";
+import {
+  getOnlinePaymentConfig,
+  saveOnlinePaymentConfig,
+} from "@/lib/settings/payment-config";
 
 const eventSettingsSchema = z.object({
   action: z.literal("update_event"),
@@ -26,7 +31,7 @@ const eventSettingsSchema = z.object({
 const paymentUpsertSchema = z.object({
   action: z.literal("upsert_payment_account"),
   id: z.string().uuid().optional(),
-  method: z.enum(["easypaisa", "bank"]),
+  method: z.enum(["easypaisa", "jazzcash", "bank"]),
   label: z.string().trim().min(2).max(80),
   accountTitle: z.string().trim().min(2).max(80),
   accountNumber: z.string().trim().min(4).max(40),
@@ -35,6 +40,17 @@ const paymentUpsertSchema = z.object({
   instructions: z.string().trim().max(300).nullable().optional(),
   active: z.boolean().default(true),
   sortOrder: z.coerce.number().int().min(0).max(100).default(0),
+});
+
+const onlinePaymentConfigSchema = z.object({
+  action: z.literal("update_online_payment_config"),
+  jazzcashEnabled: z.boolean(),
+  preferJazzcashOverEasypaisa: z.boolean(),
+  noticeTitle: z.string().trim().min(2).max(100),
+  noticeMessage: z.string().trim().min(4).max(320),
+  jazzcashLabel: z.string().trim().min(2).max(60),
+  jazzcashAccountTitle: z.string().trim().max(80),
+  jazzcashAccountNumber: z.string().trim().max(40),
 });
 
 const paymentToggleSchema = z.object({
@@ -48,12 +64,32 @@ const crPassesToggleSchema = z.object({
   enabled: z.boolean(),
 });
 
-const payloadSchema = z.discriminatedUnion("action", [
-  eventSettingsSchema,
-  paymentUpsertSchema,
-  paymentToggleSchema,
-  crPassesToggleSchema,
-]);
+const payloadSchema = z
+  .discriminatedUnion("action", [
+    eventSettingsSchema,
+    paymentUpsertSchema,
+    onlinePaymentConfigSchema,
+    paymentToggleSchema,
+    crPassesToggleSchema,
+  ])
+  .superRefine((val, ctx) => {
+    if (val.action === "update_online_payment_config" && val.jazzcashEnabled) {
+      if (val.jazzcashAccountTitle.trim().length < 2) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["jazzcashAccountTitle"],
+          message: "JazzCash account title is required when JazzCash is enabled.",
+        });
+      }
+      if (val.jazzcashAccountNumber.trim().length < 4) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["jazzcashAccountNumber"],
+          message: "JazzCash account number is required when JazzCash is enabled.",
+        });
+      }
+    }
+  });
 
 export async function POST(request: NextRequest) {
   const auth = await requireAdminApi({ superAdminOnly: true });
@@ -174,6 +210,26 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  if (data.action === "update_online_payment_config") {
+    const savedConfig = await saveOnlinePaymentConfig(
+      {
+        jazzcashEnabled: data.jazzcashEnabled,
+        preferJazzcashOverEasypaisa: data.preferJazzcashOverEasypaisa,
+        noticeTitle: data.noticeTitle,
+        noticeMessage: data.noticeMessage,
+        jazzcashLabel: data.jazzcashLabel,
+        jazzcashAccountTitle: data.jazzcashAccountTitle,
+        jazzcashAccountNumber: data.jazzcashAccountNumber,
+      },
+      auth.userId
+    );
+    revalidatePath("/");
+    revalidatePath("/cr");
+    revalidatePath("/cr/status");
+    revalidatePath("/admin/settings");
+    return NextResponse.json({ ok: true, paymentConfig: savedConfig });
+  }
+
   if (data.action === "upsert_payment_account") {
     const rowPayload = {
       method: data.method,
@@ -200,6 +256,36 @@ export async function POST(request: NextRequest) {
 
     const { data: saved, error } = await query;
     if (error || !saved) {
+      const errMsg = `${error?.message ?? ""} ${error?.code ?? ""}`;
+      if (
+        data.method === "jazzcash" &&
+        (error?.code === "22P02" ||
+          error?.code === "23514" ||
+          /pay_method|check|enum/i.test(errMsg))
+      ) {
+        const currentCfg = await getOnlinePaymentConfig();
+        const savedConfig = await saveOnlinePaymentConfig(
+          {
+            ...currentCfg,
+            jazzcashEnabled: data.active,
+            jazzcashLabel: data.label,
+            jazzcashAccountTitle: data.accountTitle,
+            jazzcashAccountNumber: data.accountNumber,
+            noticeMessage: data.instructions?.trim() || currentCfg.noticeMessage,
+          },
+          auth.userId
+        );
+        revalidatePath("/");
+        revalidatePath("/cr");
+        revalidatePath("/cr/status");
+        revalidatePath("/admin/settings");
+        return NextResponse.json({
+          ok: true,
+          savedViaConfigFallback: true,
+          paymentConfig: savedConfig,
+        });
+      }
+
       return NextResponse.json(
         { error: "Failed to save payment account." },
         { status: 500 }
@@ -212,6 +298,11 @@ export async function POST(request: NextRequest) {
       targetId: saved.id,
       meta: { label: saved.label, method: saved.method, active: saved.active },
     });
+
+    revalidatePath("/");
+    revalidatePath("/cr");
+    revalidatePath("/cr/status");
+    revalidatePath("/admin/settings");
 
     return NextResponse.json({ ok: true, account: saved });
   }
