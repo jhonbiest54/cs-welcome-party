@@ -121,6 +121,7 @@ export interface PassesHandoverItem {
   role: "cr" | "gr";
   classLabel: string;
   approvedPassCount: number;
+  approvedRegistrationIds?: string[];
   zipDownloadedAt: string | null;
   handedOver: boolean;
   handedOverAt: string | null;
@@ -227,6 +228,7 @@ export function CashHandoverClient({
   isSuperAdmin = false,
   initialPassesHandoverRows = [],
   initialGlobalZipDownloadedAt = null,
+  initialDownloadedPassIds = [],
 }: {
   rows: CrCashSummaryItem[];
   recentHandovers: Array<{
@@ -242,6 +244,7 @@ export function CashHandoverClient({
   isSuperAdmin?: boolean;
   initialPassesHandoverRows?: PassesHandoverItem[];
   initialGlobalZipDownloadedAt?: string | null;
+  initialDownloadedPassIds?: string[];
 }) {
   const router = useRouter();
   const { pushToast } = useToast();
@@ -280,11 +283,18 @@ export function CashHandoverClient({
   const [passesRows, setPassesRows] = useState<PassesHandoverItem[]>(
     initialPassesHandoverRows
   );
+  const [downloadedPassIds, setDownloadedPassIds] = useState<string[]>(
+    initialDownloadedPassIds
+  );
+  const downloadedIdsSet = useMemo(
+    () => new Set(downloadedPassIds),
+    [downloadedPassIds]
+  );
   const [globalZipDownloadedAt, setGlobalZipDownloadedAt] = useState<string | null>(
     initialGlobalZipDownloadedAt
   );
   const [passesFilter, setPassesFilter] = useState<
-    "all" | "pending" | "handed_over" | "needs_extra"
+    "all" | "has_new" | "all_downloaded" | "pending" | "handed_over" | "needs_extra"
   >("all");
   const [passesSearch, setPassesSearch] = useState("");
   const [handoverBusy, setHandoverBusy] = useState<{
@@ -292,6 +302,28 @@ export function CashHandoverClient({
     action: "save" | "undo";
   } | null>(null);
   const [downloadingZipKey, setDownloadingZipKey] = useState<string | null>(null);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorScopeItem, setInspectorScopeItem] =
+    useState<PassesHandoverItem | null>(null);
+  const [inspectorLoading, setInspectorLoading] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<"new" | "downloaded" | "all">("new");
+  const [inspectorSearch, setInspectorSearch] = useState("");
+  const [inspectorBusyId, setInspectorBusyId] = useState<string | null>(null);
+  const [downloadingSingleId, setDownloadingSingleId] = useState<string | null>(null);
+  const [inspectorStudents, setInspectorStudents] = useState<
+    Array<{
+      id: string;
+      regId: string;
+      fullName: string;
+      program: string;
+      semester: number;
+      section: string;
+      crStaffId: string | null;
+      crName: string;
+      approvedAt: string;
+      downloaded: boolean;
+    }>
+  >([]);
   const [handoverModalItem, setHandoverModalItem] =
     useState<PassesHandoverItem | null>(null);
   const [handoverModalLoading, setHandoverModalLoading] = useState(false);
@@ -1818,16 +1850,49 @@ export function CashHandoverClient({
       </div>
       )}
 
-      {/* Passes Handover & Batch ZIP Tab */}
+      {/* Passes Handover & Section-Wise Batch ZIP Tab */}
       {activeTab === "passes" && (() => {
+        const getSectionPrintCounts = (item: PassesHandoverItem) => {
+          const regIds = item.approvedRegistrationIds ?? [];
+          const downloadedCount = regIds.filter((id) =>
+            downloadedIdsSet.has(id)
+          ).length;
+          const newCount = Math.max(0, item.approvedPassCount - downloadedCount);
+          return { downloadedCount, newCount };
+        };
+
         const handedOverTotal = passesRows.filter((p) => p.handedOver).length;
         const totalApprovedPasses = passesRows.reduce(
           (sum, p) => sum + p.approvedPassCount,
           0
         );
+        const totalDownloadedPasses = passesRows.reduce(
+          (sum, p) => sum + getSectionPrintCounts(p).downloadedCount,
+          0
+        );
+        const totalNewPasses = Math.max(
+          0,
+          totalApprovedPasses - totalDownloadedPasses
+        );
+        const sectionsWithNewTotal = passesRows.filter(
+          (p) => getSectionPrintCounts(p).newCount > 0
+        ).length;
+        const sectionsAllDownloadedTotal = passesRows.filter(
+          (p) =>
+            p.approvedPassCount > 0 &&
+            getSectionPrintCounts(p).newCount === 0
+        ).length;
         const needsExtraTotal = passesRows.filter((p) => p.needsExtraPasses).length;
         const qPasses = passesSearch.trim().toLowerCase();
         const filteredPassesRows = passesRows.filter((p) => {
+          const { newCount } = getSectionPrintCounts(p);
+          if (passesFilter === "has_new" && newCount === 0) return false;
+          if (
+            passesFilter === "all_downloaded" &&
+            !(p.approvedPassCount > 0 && newCount === 0)
+          ) {
+            return false;
+          }
           if (passesFilter === "pending" && p.handedOver) return false;
           if (passesFilter === "handed_over" && !p.handedOver) return false;
           if (passesFilter === "needs_extra" && !p.needsExtraPasses) return false;
@@ -1839,14 +1904,16 @@ export function CashHandoverClient({
           );
         });
 
-        async function handleDownloadZip(crId?: string) {
-          const key = crId ?? "all";
+        async function handleDownloadZip(crId?: string, onlyNew?: boolean) {
+          const key = `${crId ?? "all"}-${onlyNew ? "new" : "all"}`;
           setDownloadingZipKey(key);
           try {
-            const url = crId
-              ? `/api/admin/passes/zip?crId=${encodeURIComponent(crId)}&mode=blob`
-              : "/api/admin/passes/zip?mode=blob";
-            const res = await fetch(url, { cache: "no-store" });
+            const params = new URLSearchParams({ mode: "blob" });
+            if (crId) params.set("crId", crId);
+            if (onlyNew) params.set("only", "new");
+            const res = await fetch(`/api/admin/passes/zip?${params.toString()}`, {
+              cache: "no-store",
+            });
             if (!res.ok) {
               const errJson = (await res.json().catch(() => null)) as {
                 error?: string;
@@ -1860,12 +1927,23 @@ export function CashHandoverClient({
             const rawBytes = await res.arrayBuffer();
             const blob = new Blob([rawBytes], { type: "application/zip" });
             const headerName = res.headers.get("X-File-Name");
+            const printBatchId = res.headers.get("X-Print-Batch-Id");
+            const exportedCountRaw = res.headers.get("X-Exported-Count");
+            const exportedCount = exportedCountRaw
+              ? Number(exportedCountRaw)
+              : 0;
             const disposition = res.headers.get("Content-Disposition") ?? "";
             const nameMatch = disposition.match(/filename="([^"]+)"/i);
             const filename =
               headerName ||
               nameMatch?.[1] ||
-              (crId ? "CR Section Passes.zip" : "AWKUM CS 2026 - All Passes.zip");
+              (crId
+                ? onlyNew
+                  ? "CR New Passes.zip"
+                  : "CR Section Passes.zip"
+                : onlyNew
+                  ? "AWKUM CS 2026 - New Passes.zip"
+                  : "AWKUM CS 2026 - All Passes.zip");
             const objUrl = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = objUrl;
@@ -1874,6 +1952,30 @@ export function CashHandoverClient({
             a.click();
             a.remove();
             setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
+
+            if (printBatchId) {
+              const confirmRes = await fetch("/api/admin/passes-print", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  action: "confirm_batch",
+                  batchId: printBatchId,
+                }),
+              });
+              const confirmJson = (await confirmRes
+                .json()
+                .catch(() => null)) as {
+                ok?: boolean;
+                downloadedIds?: string[];
+              } | null;
+              if (
+                confirmRes.ok &&
+                confirmJson?.ok &&
+                Array.isArray(confirmJson.downloadedIds)
+              ) {
+                setDownloadedPassIds(confirmJson.downloadedIds);
+              }
+            }
 
             const nowIso = new Date().toISOString();
             if (crId) {
@@ -1885,10 +1987,185 @@ export function CashHandoverClient({
             } else {
               setGlobalZipDownloadedAt(nowIso);
             }
+            pushToast(
+              `Downloaded ${exportedCount > 0 ? exportedCount : ""} pass(es) & marked as Downloaded.`,
+              "success"
+            );
           } catch {
             pushToast("Network error while downloading passes ZIP.", "error");
           } finally {
             setDownloadingZipKey(null);
+          }
+        }
+
+        async function openPassInspector(item?: PassesHandoverItem | null) {
+          setInspectorScopeItem(item ?? null);
+          setInspectorOpen(true);
+          setInspectorLoading(true);
+          setInspectorSearch("");
+          try {
+            const url = item
+              ? `/api/admin/passes-print?crStaffId=${encodeURIComponent(item.userId)}`
+              : "/api/admin/passes-print";
+            const res = await fetch(url, { cache: "no-store" });
+            const json = (await res.json().catch(() => null)) as {
+              ok?: boolean;
+              error?: string;
+              newCount?: number;
+              students?: typeof inspectorStudents;
+            } | null;
+            if (!res.ok || !json?.ok || !Array.isArray(json.students)) {
+              pushToast(
+                json?.error ?? "Failed to load passes list.",
+                "error"
+              );
+              setInspectorOpen(false);
+              return;
+            }
+            setInspectorStudents(json.students);
+            setInspectorTab((json.newCount ?? 0) > 0 ? "new" : "all");
+          } catch {
+            pushToast("Network error while loading passes list.", "error");
+            setInspectorOpen(false);
+          } finally {
+            setInspectorLoading(false);
+          }
+        }
+
+        async function handleToggleStudentDownloaded(
+          studentId: string,
+          markAsDownloaded: boolean
+        ) {
+          setInspectorBusyId(studentId);
+          try {
+            const res = await fetch("/api/admin/passes-print", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: markAsDownloaded
+                  ? "mark_downloaded"
+                  : "unmark_downloaded",
+                registrationIds: [studentId],
+              }),
+            });
+            const json = (await res.json().catch(() => null)) as {
+              ok?: boolean;
+              downloadedIds?: string[];
+            } | null;
+            if (res.ok && json?.ok && Array.isArray(json.downloadedIds)) {
+              setDownloadedPassIds(json.downloadedIds);
+              setInspectorStudents((prev) =>
+                prev.map((s) =>
+                  s.id === studentId
+                    ? { ...s, downloaded: markAsDownloaded }
+                    : s
+                )
+              );
+              pushToast(
+                markAsDownloaded
+                  ? "Marked as Downloaded."
+                  : "Reset to New / Not Downloaded.",
+                "success"
+              );
+            }
+          } finally {
+            setInspectorBusyId(null);
+          }
+        }
+
+        async function handleBulkInspectorStatus(markAsDownloaded: boolean) {
+          const targetIds = inspectorStudents
+            .filter((s) => (markAsDownloaded ? !s.downloaded : s.downloaded))
+            .map((s) => s.id);
+          if (targetIds.length === 0) return;
+          setInspectorBusyId("__bulk__");
+          try {
+            const res = await fetch("/api/admin/passes-print", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: markAsDownloaded
+                  ? "mark_downloaded"
+                  : "unmark_downloaded",
+                registrationIds: targetIds,
+              }),
+            });
+            const json = (await res.json().catch(() => null)) as {
+              ok?: boolean;
+              downloadedIds?: string[];
+            } | null;
+            if (res.ok && json?.ok && Array.isArray(json.downloadedIds)) {
+              setDownloadedPassIds(json.downloadedIds);
+              const targetSet = new Set(targetIds);
+              setInspectorStudents((prev) =>
+                prev.map((s) =>
+                  targetSet.has(s.id)
+                    ? { ...s, downloaded: markAsDownloaded }
+                    : s
+                )
+              );
+              pushToast(
+                markAsDownloaded
+                  ? `Marked ${targetIds.length} passes as Downloaded.`
+                  : `Reset ${targetIds.length} passes to New.`,
+                "success"
+              );
+            }
+          } finally {
+            setInspectorBusyId(null);
+          }
+        }
+
+        async function handleDownloadSinglePassPng(student: {
+          id: string;
+          regId: string;
+          fullName: string;
+        }) {
+          setDownloadingSingleId(student.id);
+          try {
+            const res = await fetch(
+              `/api/admin/passes/zip?registrationId=${encodeURIComponent(student.id)}&mode=blob`,
+              { cache: "no-store" }
+            );
+            if (!res.ok) {
+              pushToast("Could not download student pass PNG.", "error");
+              return;
+            }
+            const rawBytes = await res.arrayBuffer();
+            const blob = new Blob([rawBytes], { type: "image/png" });
+            const objUrl = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = objUrl;
+            a.download = `${student.fullName.replace(/[\\/:*?"<>|]+/g, " ").trim()}-${student.regId}.png`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
+
+            const markRes = await fetch("/api/admin/passes-print", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "mark_downloaded",
+                registrationIds: [student.id],
+              }),
+            });
+            const markJson = (await markRes.json().catch(() => null)) as {
+              ok?: boolean;
+              downloadedIds?: string[];
+            } | null;
+            if (markRes.ok && markJson?.ok && Array.isArray(markJson.downloadedIds)) {
+              setDownloadedPassIds(markJson.downloadedIds);
+              setInspectorStudents((prev) =>
+                prev.map((s) =>
+                  s.id === student.id ? { ...s, downloaded: true } : s
+                )
+              );
+            }
+          } catch {
+            pushToast("Network error downloading pass.", "error");
+          } finally {
+            setDownloadingSingleId(null);
           }
         }
 
@@ -2019,17 +2296,29 @@ export function CashHandoverClient({
 
         return (
           <div className="space-y-4">
-            {/* Overall Passes Handover & Batch ZIP Banner */}
+            {/* Overall Passes Handover & Section-Wise New/Downloaded Print Manager */}
             <Card className="p-4 sm:p-5 space-y-3 border-[#e7dfd4]">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-1">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
                       <PackageCheck className="h-4 w-4 text-orange-600" />
-                      CR / GR Physical Passes Handover
+                      Section-Wise Passes &amp; Handover
                     </h2>
+                    <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 font-mono-code text-[11px] font-bold text-slate-800 whitespace-nowrap">
+                      {totalDownloadedPasses} / {totalApprovedPasses} Downloaded
+                    </span>
+                    {totalNewPasses > 0 ? (
+                      <span className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 font-mono-code text-[11px] font-extrabold text-amber-900 whitespace-nowrap">
+                        {totalNewPasses} New (Not Downloaded)
+                      </span>
+                    ) : totalApprovedPasses > 0 ? (
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono-code text-[11px] font-bold text-emerald-800 whitespace-nowrap">
+                        All Downloaded ✓
+                      </span>
+                    ) : null}
                     <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono-code text-[11px] font-bold text-emerald-800 whitespace-nowrap">
-                      {handedOverTotal} / {passesRows.length} CRs Handed Over
+                      {handedOverTotal} / {passesRows.length} Handed Over
                     </span>
                     {needsExtraTotal > 0 && (
                       <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-mono-code text-[11px] font-bold text-amber-800 whitespace-nowrap">
@@ -2038,13 +2327,12 @@ export function CashHandoverClient({
                     )}
                   </div>
                   <p className="text-xs text-slate-500">
-                    Total Approved Passes across CR/GR sections:{" "}
-                    <span className="font-bold text-slate-800">
-                      {totalApprovedPasses}
-                    </span>
+                    New passes approved later automatically appear as{" "}
+                    <strong className="text-slate-800">New (Not Downloaded)</strong>{" "}
+                    so you only download &amp; print remaining students.
                     {globalZipDownloadedAt && (
                       <>
-                        {" · "}All-Passes ZIP last downloaded{" "}
+                        {" · "}Last ZIP{" "}
                         <span className="font-semibold text-slate-700">
                           {formatPktDateTime(globalZipDownloadedAt)}
                         </span>
@@ -2053,18 +2341,44 @@ export function CashHandoverClient({
                   </p>
                 </div>
 
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  loading={downloadingZipKey === "all"}
-                  disabled={downloadingZipKey !== null}
-                  onClick={() => handleDownloadZip()}
-                  className="min-h-[42px] px-4 whitespace-nowrap shrink-0"
-                >
-                  <Download className="h-4 w-4" />
-                  Download All Passes (ZIP)
-                </Button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {totalNewPasses > 0 && (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      loading={downloadingZipKey === "all-new"}
+                      disabled={downloadingZipKey !== null}
+                      onClick={() => handleDownloadZip(undefined, true)}
+                      className="min-h-[40px] px-3.5 whitespace-nowrap"
+                    >
+                      <Download className="h-4 w-4" />
+                      Download New Passes ({totalNewPasses})
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant={totalNewPasses > 0 ? "secondary" : "primary"}
+                    size="sm"
+                    loading={downloadingZipKey === "all-all"}
+                    disabled={downloadingZipKey !== null || totalApprovedPasses === 0}
+                    onClick={() => handleDownloadZip(undefined, false)}
+                    className="min-h-[40px] px-3.5 whitespace-nowrap"
+                  >
+                    <Download className="h-4 w-4" />
+                    All Passes ZIP ({totalApprovedPasses})
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={totalApprovedPasses === 0}
+                    onClick={() => openPassInspector(null)}
+                    className="min-h-[40px] px-3 whitespace-nowrap"
+                  >
+                    Individual / List
+                  </Button>
+                </div>
               </div>
 
               {/* Filter Pills + Search */}
@@ -2072,7 +2386,15 @@ export function CashHandoverClient({
                 <div className="flex flex-wrap items-center gap-1.5">
                   {(
                     [
-                      { id: "all", label: `All (${passesRows.length})` },
+                      { id: "all", label: `All Sections (${passesRows.length})` },
+                      {
+                        id: "has_new",
+                        label: `New / Not Downloaded (${sectionsWithNewTotal})`,
+                      },
+                      {
+                        id: "all_downloaded",
+                        label: `Downloaded (${sectionsAllDownloadedTotal})`,
+                      },
                       {
                         id: "pending",
                         label: `Pending Handover (${passesRows.filter((p) => !p.handedOver).length})`,
@@ -2121,6 +2443,8 @@ export function CashHandoverClient({
             {/* Per-CR/GR Pass Handover Checklist Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {filteredPassesRows.map((item) => {
+                const { downloadedCount: sectionDownloaded, newCount: sectionNew } =
+                  getSectionPrintCounts(item);
                 const isSaveBusy =
                   handoverBusy?.userId === item.userId &&
                   handoverBusy.action === "save";
@@ -2132,7 +2456,7 @@ export function CashHandoverClient({
                   <Card
                     key={item.userId}
                     className={`p-4 space-y-3 ${
-                      item.needsExtraPasses
+                      sectionNew > 0 || item.needsExtraPasses
                         ? "border-amber-300 bg-amber-50/20"
                         : item.handedOver
                           ? "border-emerald-200"
@@ -2158,43 +2482,86 @@ export function CashHandoverClient({
                         <span className="rounded-full border border-[#dfd7cb] bg-[#faf8f5] px-2.5 py-0.5 font-mono-code text-[11px] font-bold text-slate-800 whitespace-nowrap">
                           {item.approvedPassCount} Approved
                         </span>
+                        {item.approvedPassCount > 0 && (
+                          sectionNew > 0 ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900 whitespace-nowrap">
+                              <Download className="h-2.5 w-2.5" />
+                              {sectionNew} New · {sectionDownloaded} Downloaded
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 whitespace-nowrap">
+                              <CheckCircle2 className="h-2.5 w-2.5" />
+                              {sectionDownloaded} Downloaded
+                            </span>
+                          )
+                        )}
                         {item.needsExtraPasses && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900 whitespace-nowrap">
                             <AlertTriangle className="h-3 w-3" />
-                            Needs Extra Passes (+{item.extraPassCount})
+                            Needs Extra Handover (+{item.extraPassCount})
                           </span>
                         )}
                       </div>
                     </div>
 
-                    {/* ZIP Status + Section Download */}
-                    <div className="flex items-center justify-between gap-2 rounded-xl border border-[#ede4d8] bg-[#faf8f5] px-3 py-2 text-[11px]">
+                    {/* Section ZIP Download Strip (New vs All) */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#ede4d8] bg-[#faf8f5] px-3 py-2 text-[11px]">
                       <div className="flex items-center gap-1.5 text-slate-600 min-w-0">
                         <Clock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                         {item.zipDownloadedAt ? (
                           <span className="truncate">
-                            ZIP downloaded{" "}
+                            ZIP{" "}
                             <span className="font-semibold text-slate-800">
                               {formatPktDateTime(item.zipDownloadedAt)}
                             </span>
                           </span>
                         ) : (
-                          <span>Section ZIP not downloaded yet</span>
+                          <span>Not downloaded yet</span>
                         )}
                       </div>
 
                       {item.approvedPassCount > 0 ? (
-                        <button
-                          type="button"
-                          disabled={downloadingZipKey !== null}
-                          onClick={() => handleDownloadZip(item.userId)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-white hover:bg-orange-50 disabled:opacity-60 px-2.5 py-1 text-[11px] font-bold text-orange-700 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                        >
-                          <Download className="h-3 w-3" />
-                          {downloadingZipKey === item.userId
-                            ? "Preparing..."
-                            : "Section ZIP"}
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {sectionNew > 0 && sectionDownloaded > 0 && (
+                            <button
+                              type="button"
+                              disabled={downloadingZipKey !== null}
+                              onClick={() => handleDownloadZip(item.userId, true)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-60 px-2.5 py-1 text-[11px] font-bold text-white whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                            >
+                              <Download className="h-3 w-3" />
+                              {downloadingZipKey === `${item.userId}-new`
+                                ? "Preparing..."
+                                : `New (${sectionNew})`}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={downloadingZipKey !== null}
+                            onClick={() => handleDownloadZip(item.userId, false)}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 ${
+                              sectionNew > 0 && sectionDownloaded === 0
+                                ? "border-orange-500 bg-orange-600 text-white hover:bg-orange-700"
+                                : "border-orange-200 bg-white text-orange-700 hover:bg-orange-50"
+                            }`}
+                          >
+                            <Download className="h-3 w-3" />
+                            {downloadingZipKey === `${item.userId}-all`
+                              ? "Preparing..."
+                              : sectionNew === 0
+                                ? `Re-download (${item.approvedPassCount})`
+                                : sectionDownloaded > 0
+                                  ? `All (${item.approvedPassCount})`
+                                  : `Section ZIP (${item.approvedPassCount})`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openPassInspector(item)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-white hover:border-orange-300 px-2 py-1 text-[11px] font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            View List
+                          </button>
+                        </div>
                       ) : (
                         <span className="text-[10px] font-semibold text-slate-400 whitespace-nowrap">
                           0 passes
@@ -2393,6 +2760,197 @@ export function CashHandoverClient({
             </Button>
           </div>
         </div>
+      </Modal>
+
+      {/* Section / Individual New vs Downloaded Passes Inspector Modal */}
+      <Modal
+        open={inspectorOpen}
+        onClose={() => setInspectorOpen(false)}
+        title={
+          inspectorScopeItem
+            ? `Passes List — ${inspectorScopeItem.fullName} (${inspectorScopeItem.classLabel})`
+            : "All Approved Passes — New vs Downloaded"
+        }
+        size="xl"
+      >
+        {(() => {
+          const newStudents = inspectorStudents.filter((s) => !s.downloaded);
+          const downloadedStudents = inspectorStudents.filter((s) => s.downloaded);
+          const baseList =
+            inspectorTab === "new"
+              ? newStudents
+              : inspectorTab === "downloaded"
+                ? downloadedStudents
+                : inspectorStudents;
+          const qInsp = inspectorSearch.trim().toLowerCase();
+          const visibleList = baseList.filter(
+            (s) =>
+              !qInsp ||
+              s.fullName.toLowerCase().includes(qInsp) ||
+              s.regId.toLowerCase().includes(qInsp) ||
+              `${s.program} ${s.semester} ${s.section}`.toLowerCase().includes(qInsp) ||
+              s.crName.toLowerCase().includes(qInsp)
+          );
+
+          return (
+            <div className="space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: "new", label: `New / Not Downloaded (${newStudents.length})` },
+                      { id: "downloaded", label: `Downloaded (${downloadedStudents.length})` },
+                      { id: "all", label: `All (${inspectorStudents.length})` },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setInspectorTab(t.id)}
+                      className={`min-h-[32px] rounded-lg px-2.5 text-[11px] font-bold border transition-colors cursor-pointer ${
+                        inspectorTab === t.id
+                          ? "border-orange-500 bg-orange-600 text-white"
+                          : "border-[#e7dfd4] bg-[#faf8f5] text-slate-700 hover:border-orange-300"
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {newStudents.length > 0 && (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      disabled={downloadingZipKey !== null}
+                      loading={
+                        downloadingZipKey ===
+                        `${inspectorScopeItem?.userId ?? "all"}-new`
+                      }
+                      onClick={() =>
+                        handleDownloadZip(inspectorScopeItem?.userId, true)
+                      }
+                      className="min-h-[32px] text-[11px]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      ZIP New ({newStudents.length})
+                    </Button>
+                  )}
+                  {inspectorTab === "new" && newStudents.length > 0 && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      loading={inspectorBusyId === "__bulk__"}
+                      onClick={() => handleBulkInspectorStatus(true)}
+                      className="min-h-[32px] text-[11px]"
+                    >
+                      Mark New Downloaded
+                    </Button>
+                  )}
+                  {inspectorTab === "downloaded" &&
+                    downloadedStudents.length > 0 && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        loading={inspectorBusyId === "__bulk__"}
+                        onClick={() => handleBulkInspectorStatus(false)}
+                        className="min-h-[32px] text-[11px]"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Reset All to New
+                      </Button>
+                    )}
+                </div>
+              </div>
+
+              <div className="relative">
+                <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={inspectorSearch}
+                  onChange={(e) => setInspectorSearch(e.target.value)}
+                  placeholder="Search student name, Reg ID, class, or CR..."
+                  className="w-full min-h-[36px] rounded-xl border border-[#e7dfd4] bg-[#faf8f5] pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-orange-400"
+                />
+              </div>
+
+              {inspectorLoading ? (
+                <div className="rounded-xl border border-[#ede4d8] bg-[#faf8f5] p-6 text-center text-xs text-slate-500">
+                  Loading passes list...
+                </div>
+              ) : visibleList.length === 0 ? (
+                <div className="rounded-xl border border-[#ede4d8] bg-[#faf8f5] p-6 text-center text-xs text-slate-500">
+                  {inspectorTab === "new"
+                    ? "No new / un-downloaded passes remaining here."
+                    : "No passes match this filter."}
+                </div>
+              ) : (
+                <div className="max-h-80 overflow-y-auto divide-y divide-[#f0e9de] rounded-xl border border-[#e7dfd4] bg-[#faf8f5]">
+                  {visibleList.map((student) => (
+                    <div
+                      key={student.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs hover:bg-white transition-colors"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="font-bold text-slate-900 truncate">
+                            {student.fullName}
+                          </p>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              student.downloaded
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-amber-100 text-amber-900"
+                            }`}
+                          >
+                            {student.downloaded ? "Downloaded" : "New"}
+                          </span>
+                        </div>
+                        <p className="font-mono-code text-[10px] text-slate-500 truncate mt-0.5">
+                          {student.regId} · {student.program.toUpperCase()} Sem{" "}
+                          {student.semester} ({student.section}) · {student.crName}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={downloadingSingleId !== null}
+                          onClick={() => handleDownloadSinglePassPng(student)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-white hover:bg-orange-50 px-2.5 py-1 text-[11px] font-bold text-orange-700 cursor-pointer disabled:opacity-50"
+                        >
+                          {downloadingSingleId === student.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Download className="h-3 w-3" />
+                          )}
+                          PNG
+                        </button>
+                        <button
+                          type="button"
+                          disabled={inspectorBusyId !== null}
+                          onClick={() =>
+                            handleToggleStudentDownloaded(
+                              student.id,
+                              !student.downloaded
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#dfd7cb] bg-white hover:border-slate-400 px-2 py-1 text-[10px] font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                        >
+                          {student.downloaded ? "Mark New" : "Mark Downloaded"}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </Modal>
           </div>
         );

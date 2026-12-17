@@ -4,6 +4,10 @@ import { z } from "zod";
 import { requireAdminApi, writeAuditLog } from "@/lib/admin/auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { issueOrRegeneratePassForRegistration } from "@/lib/pass/renderer";
+import {
+  createDownloadBatchToken,
+  getDownloadedPassIdsState,
+} from "@/lib/admin/pass-print-state";
 
 export const maxDuration = 60;
 
@@ -41,6 +45,9 @@ export async function GET(request: NextRequest) {
   const crIdRaw = searchParams.get("crId");
   const registrationIdRaw = searchParams.get("registrationId");
   const isBlobMode = searchParams.get("mode") === "blob";
+  const onlyNew =
+    searchParams.get("only") === "new" ||
+    searchParams.get("only") === "unprinted";
 
   const crId = crIdRaw ? uuidSchema.safeParse(crIdRaw).data : null;
   const registrationId = registrationIdRaw
@@ -58,8 +65,13 @@ export async function GET(request: NextRequest) {
 
   let query = admin
     .from("registrations")
-    .select("id, reg_id, full_name, status, collected_by_staff_id")
+    .select(
+      "id, reg_id, full_name, program, semester, section, status, collected_by_staff_id"
+    )
     .eq("status", "approved")
+    .order("program", { ascending: true })
+    .order("semester", { ascending: true })
+    .order("section", { ascending: true })
     .order("full_name", { ascending: true });
 
   if (registrationId) {
@@ -68,10 +80,28 @@ export async function GET(request: NextRequest) {
     query = query.eq("collected_by_staff_id", crId);
   }
 
-  const { data: regs, error: regErr } = await query;
-  if (regErr || !regs || regs.length === 0) {
+  const [{ data: rawRegs, error: regErr }, downloadState] = await Promise.all([
+    query,
+    !registrationId && onlyNew
+      ? getDownloadedPassIdsState()
+      : Promise.resolve(null),
+  ]);
+
+  if (regErr || !rawRegs || rawRegs.length === 0) {
     return NextResponse.json(
       { error: "No approved students found to export." },
+      { status: 404 }
+    );
+  }
+
+  const regs =
+    !registrationId && onlyNew && downloadState
+      ? rawRegs.filter((r) => !downloadState.downloadedSet.has(r.id))
+      : rawRegs;
+
+  if (regs.length === 0) {
+    return NextResponse.json(
+      { error: "All approved passes in this selection have already been downloaded." },
       { status: 404 }
     );
   }
@@ -156,9 +186,10 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  // Batch ZIP export: ensure 4K 3200x4800 quality & latest version cleanly inside CR section ZIPs
+  // Batch ZIP export: ensure 4K 3200x4800 quality & latest version cleanly inside section ZIPs
   const zip = new JSZip();
   const usedNames = new Set<string>();
+  const exportedIds: string[] = [];
   const forceFresh = searchParams.get("fresh") === "1";
   const maxInline4kUpgrades = crId ? regs.length : 16;
   let inline4kUpgrades = 0;
@@ -206,12 +237,16 @@ export async function GET(request: NextRequest) {
         if (!bytes) return;
 
         const base = `${safeFileSegment(reg.full_name)} - ${reg.reg_id}`;
-        let fileName = `${base}.png`;
+        const sectionFolder = crId
+          ? ""
+          : `${safeFileSegment(`${reg.program.toUpperCase()} Sem ${reg.semester} (${reg.section})`)}/`;
+        let fileName = `${sectionFolder}${base}.png`;
         let counter = 2;
         while (usedNames.has(fileName)) {
-          fileName = `${base}_${counter++}.png`;
+          fileName = `${sectionFolder}${base}_${counter++}.png`;
         }
         usedNames.add(fileName);
+        exportedIds.push(reg.id);
 
         zip.file(fileName, bytes);
       })
@@ -223,7 +258,9 @@ export async function GET(request: NextRequest) {
     compression: "STORE",
   });
 
-  let zipLabel = "AWKUM CS 2026 - All Passes";
+  let zipLabel = onlyNew
+    ? `AWKUM CS 2026 - New Passes (${exportedIds.length})`
+    : "AWKUM CS 2026 - All Passes";
   if (crId) {
     const { data: crProf } = await admin
       .from("staff_profiles")
@@ -241,20 +278,33 @@ export async function GET(request: NextRequest) {
         ? `Section ${crProf.assigned_section.toUpperCase()}`
         : "";
       const classPart = [prog, sem, sec].filter(Boolean).join(" ");
-      zipLabel = classPart
+      const baseCrLabel = classPart
         ? `${safeFileSegment(crProf.full_name)} - ${safeFileSegment(classPart)}`
         : `${safeFileSegment(crProf.full_name)} - Passes`;
+      zipLabel = onlyNew
+        ? `${baseCrLabel} - New (${exportedIds.length})`
+        : baseCrLabel;
     }
   }
 
-  if (!registrationId && usedNames.size > 0) {
+  let printBatchId: string | null = null;
+  if (!registrationId && exportedIds.length > 0) {
+    printBatchId = await createDownloadBatchToken({
+      registrationIds: exportedIds,
+      staffId: auth.userId,
+      scope: crId ? "cr_section" : "all",
+      onlyNew,
+      crId,
+    });
     await writeAuditLog({
       staffId: auth.userId,
       action: "PASSES_ZIP_DOWNLOADED",
       targetId: crId ?? null,
       meta: {
         crId: crId ?? null,
-        count: usedNames.size,
+        count: exportedIds.length,
+        onlyNew,
+        batchId: printBatchId,
         scope: crId ? "cr_section" : "all",
       },
     });
@@ -267,11 +317,15 @@ export async function GET(request: NextRequest) {
       ? {
           "Content-Type": "application/octet-stream",
           "X-File-Name": finalFilename,
+          ...(printBatchId ? { "X-Print-Batch-Id": printBatchId } : {}),
+          "X-Exported-Count": String(exportedIds.length),
           "Cache-Control": "no-store",
         }
       : {
           "Content-Type": "application/zip",
           "Content-Disposition": `attachment; filename="${finalFilename}"`,
+          ...(printBatchId ? { "X-Print-Batch-Id": printBatchId } : {}),
+          "X-Exported-Count": String(exportedIds.length),
           "Cache-Control": "no-store",
         },
   });

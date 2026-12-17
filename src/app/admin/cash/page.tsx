@@ -13,6 +13,7 @@ import {
   buildLatestRequestMap,
   compareByLatestRequestDesc,
 } from "@/lib/admin/sort-cr-requests";
+import { getDownloadedPassIdsState } from "@/lib/admin/pass-print-state";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,7 @@ export default async function AdminCashPage() {
     { data: usersPage },
     { data: approvedCrRegs },
     { data: passesAuditRows },
+    downloadState,
   ] = await Promise.all([
     admin
       .from("event_settings")
@@ -79,6 +81,7 @@ export default async function AdminCashPage() {
       ])
       .order("at", { ascending: false })
       .limit(500),
+    getDownloadedPassIdsState(),
   ]);
 
   const lastReadByUser = new Map<string, number>();
@@ -252,13 +255,12 @@ export default async function AdminCashPage() {
     handedOverAt: h.handed_over_at,
   }));
 
-  const approvedCountByCr = new Map<string, number>();
+  const approvedRegIdsByCr = new Map<string, string[]>();
   for (const reg of approvedCrRegs ?? []) {
     if (!reg.collected_by_staff_id) continue;
-    approvedCountByCr.set(
-      reg.collected_by_staff_id,
-      (approvedCountByCr.get(reg.collected_by_staff_id) ?? 0) + 1
-    );
+    const list = approvedRegIdsByCr.get(reg.collected_by_staff_id) ?? [];
+    list.push(reg.id);
+    approvedRegIdsByCr.set(reg.collected_by_staff_id, list);
   }
 
   let globalZipDownloadedAt: string | null = null;
@@ -309,7 +311,8 @@ export default async function AdminCashPage() {
   }
 
   const passesHandoverRows: PassesHandoverItem[] = rows.map((cr) => {
-    const approvedPassCount = approvedCountByCr.get(cr.userId) ?? 0;
+    const approvedIdsForCr = approvedRegIdsByCr.get(cr.userId) ?? [];
+    const approvedPassCount = approvedIdsForCr.length;
     const handover = crPassHandoverMap.get(cr.userId);
     const handedOver = handover?.handedOver ?? false;
     const handedOverCount = handedOver ? handover?.count ?? 0 : 0;
@@ -322,6 +325,7 @@ export default async function AdminCashPage() {
       role: cr.role,
       classLabel: cr.classLabel,
       approvedPassCount,
+      approvedRegistrationIds: approvedIdsForCr,
       zipDownloadedAt: crZipDownloadedAt.get(cr.userId) ?? null,
       handedOver,
       handedOverAt: handover?.at ?? null,
@@ -398,6 +402,7 @@ export default async function AdminCashPage() {
       isSuperAdmin={profile.role === "super_admin"}
       initialPassesHandoverRows={passesHandoverRows}
       initialGlobalZipDownloadedAt={globalZipDownloadedAt}
+      initialDownloadedPassIds={Array.from(downloadState.downloadedSet)}
     />
   );
 }
