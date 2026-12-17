@@ -1282,46 +1282,77 @@ export async function renderPassCardPng(params: {
   return renderAwkumVipEmeraldGoldPng(params);
 }
 
+export interface SharedPassRenderContext {
+  settings: Database["public"]["Tables"]["event_settings"]["Row"] | null;
+  design: PassDesignConfig;
+  backgroundBuffer: Buffer | null;
+  signatureBuffer: Buffer | null;
+}
+
+export async function getSharedPassRenderContext(): Promise<SharedPassRenderContext> {
+  const admin = createSupabaseAdminClient();
+  const [{ data: settings }, design] = await Promise.all([
+    admin.from("event_settings").select("*").eq("id", 1).single(),
+    getPassDesignConfig(),
+  ]);
+  const { backgroundBuffer, signatureBuffer } = await loadPassDesignAssets(design);
+  return {
+    settings: settings ?? null,
+    design,
+    backgroundBuffer,
+    signatureBuffer,
+  };
+}
+
 export async function issueOrRegeneratePassForRegistration(options: {
   registrationId: string;
   adminUserId: string;
   rotateSalt?: boolean;
-}): Promise<{ regId: string; cardPath: string; passHash: string }> {
+  preloaded?: SharedPassRenderContext;
+  prefetchedReg?: RegistrationRow;
+  prefetchedPass?: { pass_hash: string; card_version: number } | null;
+}): Promise<{ regId: string; cardPath: string; passHash: string; pngBuffer: Buffer }> {
   const admin = createSupabaseAdminClient();
 
-  const [{ data: reg, error: regErr }, { data: settings }, design] = await Promise.all([
-    admin
-      .from("registrations")
-      .select("*")
-      .eq("id", options.registrationId)
-      .single<RegistrationRow>(),
-    admin.from("event_settings").select("*").eq("id", 1).single(),
-    getPassDesignConfig(),
+  const [regRes, shared, existingPassRes] = await Promise.all([
+    options.prefetchedReg
+      ? Promise.resolve({ data: options.prefetchedReg, error: null })
+      : admin
+          .from("registrations")
+          .select("*")
+          .eq("id", options.registrationId)
+          .single<RegistrationRow>(),
+    options.preloaded
+      ? Promise.resolve(options.preloaded)
+      : getSharedPassRenderContext(),
+    options.prefetchedPass !== undefined
+      ? Promise.resolve({ data: options.prefetchedPass })
+      : admin
+          .from("passes")
+          .select("pass_hash, card_version")
+          .eq("registration_id", options.registrationId)
+          .maybeSingle(),
   ]);
+  const reg = regRes.data;
+  const regErr = regRes.error;
+  const { settings, design, backgroundBuffer, signatureBuffer } = shared;
 
   if (regErr || !reg) {
     throw new Error("REGISTRATION_NOT_FOUND");
   }
 
-  const [{ backgroundBuffer, signatureBuffer }, photoBuffer] = await Promise.all([
-    loadPassDesignAssets(design),
-    (async () => {
-      if (!reg.photo_path) return null;
-      const { data: photoBlob, error: photoErr } = await admin.storage
-        .from("photos")
-        .download(reg.photo_path);
-      if (!photoErr && photoBlob) {
-        return Buffer.from(await photoBlob.arrayBuffer());
-      }
-      return null;
-    })(),
-  ]);
+  const photoBuffer = await (async () => {
+    if (!reg.photo_path) return null;
+    const { data: photoBlob, error: photoErr } = await admin.storage
+      .from("photos")
+      .download(reg.photo_path);
+    if (!photoErr && photoBlob) {
+      return Buffer.from(await photoBlob.arrayBuffer());
+    }
+    return null;
+  })();
 
-  const { data: existingPass } = await admin
-    .from("passes")
-    .select("pass_hash, card_version")
-    .eq("registration_id", reg.id)
-    .maybeSingle();
+  const existingPass = existingPassRes.data;
 
   const passHash =
     !options.rotateSalt && existingPass?.pass_hash
@@ -1418,5 +1449,5 @@ export async function issueOrRegeneratePassForRegistration(options: {
     throw new Error(`REG_UPDATE_FAILED: ${updErr.message}`);
   }
 
-  return { regId: reg.reg_id, cardPath, passHash };
+  return { regId: reg.reg_id, cardPath, passHash, pngBuffer };
 }

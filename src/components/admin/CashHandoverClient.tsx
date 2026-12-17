@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import JSZip from "jszip";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -135,6 +136,28 @@ function extractSlipIssueFlag(notes: string | null | undefined): string | null {
   if (!notes) return null;
   const match = notes.match(/\[Slip Issue:\s*([^\]]+)\]/i);
   return match?.[1]?.trim() || null;
+}
+
+function isPngBufferBelow4K(buf: ArrayBuffer): boolean {
+  if (buf.byteLength < 24) return true;
+  const view = new DataView(buf);
+  const isPng =
+    view.getUint8(0) === 0x89 &&
+    view.getUint8(1) === 0x50 &&
+    view.getUint8(2) === 0x4e &&
+    view.getUint8(3) === 0x47;
+  if (!isPng) return true;
+  return view.getUint32(16, false) < 3200;
+}
+
+function safePassFileSegment(name: string): string {
+  return (
+    name
+      .trim()
+      .replace(/[\\/:*?"<>|]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim() || "Student"
+  );
 }
 
 function formatPktDateTime(iso: string | null | undefined): string {
@@ -302,6 +325,12 @@ export function CashHandoverClient({
     action: "save" | "undo";
   } | null>(null);
   const [downloadingZipKey, setDownloadingZipKey] = useState<string | null>(null);
+  const [passesDownloadError, setPassesDownloadError] = useState<string | null>(null);
+  const [zipProgress, setZipProgress] = useState<{
+    done: number;
+    total: number;
+    label: string;
+  } | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorScopeItem, setInspectorScopeItem] =
     useState<PassesHandoverItem | null>(null);
@@ -1904,77 +1933,236 @@ export function CashHandoverClient({
           );
         });
 
+        async function fetchSinglePassBytes(student: {
+          id: string;
+          regId: string;
+          fullName: string;
+          readyUrl?: string | null;
+        }): Promise<ArrayBuffer | null> {
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              if (attempt === 0 && student.readyUrl) {
+                const directRes = await fetch(student.readyUrl, { cache: "no-store" });
+                if (directRes.ok) {
+                  const buf = await directRes.arrayBuffer();
+                  if (buf.byteLength > 0 && !isPngBufferBelow4K(buf)) {
+                    return buf;
+                  }
+                }
+              }
+
+              const urlRes = await fetch(
+                `/api/admin/passes/zip?registrationId=${encodeURIComponent(student.id)}&mode=url`,
+                { cache: "no-store" }
+              );
+              if (urlRes.ok) {
+                const urlJson = (await urlRes.json().catch(() => null)) as {
+                  ok?: boolean;
+                  signedUrl?: string;
+                } | null;
+                if (urlJson?.signedUrl) {
+                  const cdnRes = await fetch(urlJson.signedUrl, { cache: "no-store" });
+                  if (cdnRes.ok) {
+                    const buf = await cdnRes.arrayBuffer();
+                    if (buf.byteLength > 0) return buf;
+                  }
+                }
+              }
+
+              const blobRes = await fetch(
+                `/api/admin/passes/zip?registrationId=${encodeURIComponent(student.id)}&mode=blob`,
+                { cache: "no-store" }
+              );
+              if (blobRes.ok) {
+                const buf = await blobRes.arrayBuffer();
+                if (buf.byteLength > 0) return buf;
+              }
+            } catch {
+              // Retry once cleanly
+            }
+          }
+          return null;
+        }
+
         async function handleDownloadZip(crId?: string, onlyNew?: boolean) {
           const key = `${crId ?? "all"}-${onlyNew ? "new" : "all"}`;
           setDownloadingZipKey(key);
+          setPassesDownloadError(null);
+          setZipProgress(null);
+
           try {
-            const params = new URLSearchParams({ mode: "blob" });
-            if (crId) params.set("crId", crId);
-            if (onlyNew) params.set("only", "new");
-            const res = await fetch(`/api/admin/passes/zip?${params.toString()}`, {
-              cache: "no-store",
-            });
-            if (!res.ok) {
-              const errJson = (await res.json().catch(() => null)) as {
-                error?: string;
-              } | null;
-              pushToast(
-                errJson?.error ?? "Could not download passes ZIP.",
-                "error"
-              );
+            const manifestParams = new URLSearchParams({ includeUrls: "1" });
+            if (crId) manifestParams.set("crStaffId", crId);
+            if (onlyNew) manifestParams.set("only", "new");
+
+            const manifestRes = await fetch(
+              `/api/admin/passes-print?${manifestParams.toString()}`,
+              { cache: "no-store" }
+            );
+            const manifestJson = (await manifestRes.json().catch(() => null)) as {
+              ok?: boolean;
+              error?: string;
+              students?: Array<{
+                id: string;
+                regId: string;
+                fullName: string;
+                program: string;
+                semester: number;
+                section: string;
+                readyUrl: string | null;
+              }>;
+            } | null;
+
+            if (!manifestRes.ok || !manifestJson?.ok || !manifestJson.students) {
+              const msg =
+                manifestJson?.error ?? "Could not load passes list for ZIP download.";
+              setPassesDownloadError(msg);
+              pushToast(msg, "error");
               return;
             }
-            const rawBytes = await res.arrayBuffer();
-            const blob = new Blob([rawBytes], { type: "application/zip" });
-            const headerName = res.headers.get("X-File-Name");
-            const printBatchId = res.headers.get("X-Print-Batch-Id");
-            const exportedCountRaw = res.headers.get("X-Exported-Count");
-            const exportedCount = exportedCountRaw
-              ? Number(exportedCountRaw)
-              : 0;
-            const disposition = res.headers.get("Content-Disposition") ?? "";
-            const nameMatch = disposition.match(/filename="([^"]+)"/i);
-            const filename =
-              headerName ||
-              nameMatch?.[1] ||
-              (crId
-                ? onlyNew
-                  ? "CR New Passes.zip"
-                  : "CR Section Passes.zip"
-                : onlyNew
-                  ? "AWKUM CS 2026 - New Passes.zip"
-                  : "AWKUM CS 2026 - All Passes.zip");
-            const objUrl = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = objUrl;
-            a.download = filename;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
 
-            if (printBatchId) {
-              const confirmRes = await fetch("/api/admin/passes-print", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  action: "confirm_batch",
-                  batchId: printBatchId,
-                }),
+            const targetStudents = manifestJson.students;
+            if (targetStudents.length === 0) {
+              const msg = onlyNew
+                ? "All approved passes in this selection have already been downloaded."
+                : "No approved passes found to download.";
+              setPassesDownloadError(msg);
+              pushToast(msg, "info");
+              return;
+            }
+
+            const crMeta = crId
+              ? passesRows.find((p) => p.userId === crId)
+              : undefined;
+            const baseLabel = crMeta
+              ? `${safePassFileSegment(crMeta.fullName)} - ${safePassFileSegment(crMeta.classLabel)}${onlyNew ? ` - New (${targetStudents.length})` : ""}`
+              : onlyNew
+                ? `AWKUM CS 2026 - New Passes (${targetStudents.length})`
+                : "AWKUM CS 2026 - All Passes";
+
+            // Split oversized global downloads (>75 passes) into clean 60-card parts so browser memory stays smooth
+            const CHUNK_SIZE = targetStudents.length > 75 ? 60 : targetStudents.length;
+            const parts: Array<typeof targetStudents> = [];
+            for (let i = 0; i < targetStudents.length; i += CHUNK_SIZE) {
+              parts.push(targetStudents.slice(i, i + CHUNK_SIZE));
+            }
+
+            let overallDone = 0;
+            const allExportedIds: string[] = [];
+            let failedCount = 0;
+
+            setZipProgress({
+              done: 0,
+              total: targetStudents.length,
+              label: `Preparing ${baseLabel}...`,
+            });
+
+            for (let partIdx = 0; partIdx < parts.length; partIdx++) {
+              const partStudents = parts[partIdx];
+              const zip = new JSZip();
+              const usedNames = new Set<string>();
+              const results: Array<{
+                student: (typeof partStudents)[number];
+                bytes: ArrayBuffer | null;
+              }> = new Array(partStudents.length);
+
+              let cursor = 0;
+              const WORKER_COUNT = Math.min(4, partStudents.length);
+              const workers = Array.from({ length: WORKER_COUNT }, async () => {
+                while (true) {
+                  const idx = cursor++;
+                  if (idx >= partStudents.length) break;
+                  const stu = partStudents[idx];
+                  const bytes = await fetchSinglePassBytes(stu);
+                  results[idx] = { student: stu, bytes };
+                  overallDone++;
+                  setZipProgress({
+                    done: overallDone,
+                    total: targetStudents.length,
+                    label:
+                      parts.length > 1
+                        ? `${baseLabel} (Part ${partIdx + 1}/${parts.length})`
+                        : baseLabel,
+                  });
+                }
               });
-              const confirmJson = (await confirmRes
-                .json()
-                .catch(() => null)) as {
-                ok?: boolean;
-                downloadedIds?: string[];
-              } | null;
-              if (
-                confirmRes.ok &&
-                confirmJson?.ok &&
-                Array.isArray(confirmJson.downloadedIds)
-              ) {
-                setDownloadedPassIds(confirmJson.downloadedIds);
+
+              await Promise.all(workers);
+
+              const partExportedIds: string[] = [];
+              for (const resItem of results) {
+                if (!resItem || !resItem.bytes) {
+                  failedCount++;
+                  continue;
+                }
+                const { student, bytes } = resItem;
+                const baseName = `${safePassFileSegment(student.fullName)} - ${student.regId}`;
+                const sectionFolder = crId
+                  ? ""
+                  : `${safePassFileSegment(`${student.program.toUpperCase()} Sem ${student.semester} (${student.section})`)}/`;
+                let fileName = `${sectionFolder}${baseName}.png`;
+                let dupCounter = 2;
+                while (usedNames.has(fileName)) {
+                  fileName = `${sectionFolder}${baseName}_${dupCounter++}.png`;
+                }
+                usedNames.add(fileName);
+                zip.file(fileName, bytes);
+                partExportedIds.push(student.id);
               }
+
+              if (partExportedIds.length === 0) {
+                continue;
+              }
+
+              const zipBlob = await zip.generateAsync({
+                type: "blob",
+                compression: "STORE",
+              });
+
+              const partSuffix =
+                parts.length > 1 ? ` - Part ${partIdx + 1} of ${parts.length}` : "";
+              const filename = `${baseLabel}${partSuffix}.zip`;
+              const objUrl = URL.createObjectURL(zipBlob);
+              const a = document.createElement("a");
+              a.href = objUrl;
+              a.download = filename;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              setTimeout(() => URL.revokeObjectURL(objUrl), 2500);
+
+              allExportedIds.push(...partExportedIds);
+            }
+
+            if (allExportedIds.length === 0) {
+              const msg =
+                "Could not prepare pass images for this batch. Please check internet connection or try Individual PNG.";
+              setPassesDownloadError(msg);
+              pushToast(msg, "error");
+              return;
+            }
+
+            const confirmRes = await fetch("/api/admin/passes-print", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "mark_downloaded",
+                registrationIds: allExportedIds,
+                recordZipLog: true,
+                crStaffId: crId ?? null,
+                onlyNew: Boolean(onlyNew),
+              }),
+            });
+            const confirmJson = (await confirmRes.json().catch(() => null)) as {
+              ok?: boolean;
+              downloadedIds?: string[];
+            } | null;
+            if (
+              confirmRes.ok &&
+              confirmJson?.ok &&
+              Array.isArray(confirmJson.downloadedIds)
+            ) {
+              setDownloadedPassIds(confirmJson.downloadedIds);
             }
 
             const nowIso = new Date().toISOString();
@@ -1987,13 +2175,24 @@ export function CashHandoverClient({
             } else {
               setGlobalZipDownloadedAt(nowIso);
             }
-            pushToast(
-              `Downloaded ${exportedCount > 0 ? exportedCount : ""} pass(es) & marked as Downloaded.`,
-              "success"
-            );
+
+            if (failedCount > 0) {
+              const warn = `Downloaded ${allExportedIds.length} passes (${failedCount} skipped due to network error — click Download New to get remaining).`;
+              setPassesDownloadError(warn);
+              pushToast(warn, "info");
+            } else {
+              pushToast(
+                `Downloaded ${allExportedIds.length} pass(es) & marked as Downloaded.`,
+                "success"
+              );
+            }
           } catch {
-            pushToast("Network error while downloading passes ZIP.", "error");
+            const msg =
+              "Network error while downloading passes ZIP. Please retry.";
+            setPassesDownloadError(msg);
+            pushToast(msg, "error");
           } finally {
+            setZipProgress(null);
             setDownloadingZipKey(null);
           }
         }
@@ -2120,23 +2319,20 @@ export function CashHandoverClient({
           id: string;
           regId: string;
           fullName: string;
+          readyUrl?: string | null;
         }) {
           setDownloadingSingleId(student.id);
           try {
-            const res = await fetch(
-              `/api/admin/passes/zip?registrationId=${encodeURIComponent(student.id)}&mode=blob`,
-              { cache: "no-store" }
-            );
-            if (!res.ok) {
+            const rawBytes = await fetchSinglePassBytes(student);
+            if (!rawBytes) {
               pushToast("Could not download student pass PNG.", "error");
               return;
             }
-            const rawBytes = await res.arrayBuffer();
             const blob = new Blob([rawBytes], { type: "image/png" });
             const objUrl = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = objUrl;
-            a.download = `${student.fullName.replace(/[\\/:*?"<>|]+/g, " ").trim()}-${student.regId}.png`;
+            a.download = `${safePassFileSegment(student.fullName)}-${student.regId}.png`;
             document.body.appendChild(a);
             a.click();
             a.remove();
@@ -2381,6 +2577,37 @@ export function CashHandoverClient({
                 </div>
               </div>
 
+              {zipProgress && (
+                <div className="rounded-xl border border-orange-200 bg-orange-50/80 p-3 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs font-bold text-orange-950">
+                    <span className="inline-flex items-center gap-1.5 truncate">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-600 shrink-0" />
+                      {zipProgress.label}
+                    </span>
+                    <span className="font-mono-code shrink-0">
+                      {zipProgress.done} / {zipProgress.total} (
+                      {Math.round(
+                        (zipProgress.done / Math.max(1, zipProgress.total)) * 100
+                      )}
+                      %)
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-orange-200/70 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-orange-600 transition-all duration-200"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round(
+                            (zipProgress.done / Math.max(1, zipProgress.total)) * 100
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
               {/* Filter Pills + Search */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -2439,6 +2666,25 @@ export function CashHandoverClient({
                 </div>
               </div>
             </Card>
+
+            {passesDownloadError && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-900 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-2 min-w-0">
+                  <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span className="break-words">{passesDownloadError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPassesDownloadError(null)}
+                  className="shrink-0 font-bold text-rose-700 hover:underline cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
 
             {/* Per-CR/GR Pass Handover Checklist Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">

@@ -19,6 +19,9 @@ const postSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("mark_downloaded"),
     registrationIds: z.array(z.string().uuid()).min(1).max(2000),
+    recordZipLog: z.boolean().optional(),
+    crStaffId: z.string().uuid().nullable().optional(),
+    onlyNew: z.boolean().optional(),
   }),
   z.object({
     action: z.literal("unmark_downloaded"),
@@ -32,6 +35,10 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url);
   const crIdRaw = searchParams.get("crStaffId");
+  const includeUrls = searchParams.get("includeUrls") === "1";
+  const onlyNew =
+    searchParams.get("only") === "new" ||
+    searchParams.get("only") === "unprinted";
   const crStaffId = crIdRaw ? z.string().uuid().safeParse(crIdRaw).data : null;
   if (crIdRaw && !crStaffId) {
     return NextResponse.json(
@@ -47,22 +54,31 @@ export async function GET(request: NextRequest) {
       "id, reg_id, full_name, program, semester, section, collected_by_staff_id, created_at, verified_at"
     )
     .eq("status", "approved")
-    .order("verified_at", { ascending: false, nullsFirst: false })
+    .order("program", { ascending: true })
+    .order("semester", { ascending: true })
+    .order("section", { ascending: true })
     .order("full_name", { ascending: true });
 
   if (crStaffId) {
     regQuery = regQuery.eq("collected_by_staff_id", crStaffId);
   }
 
-  const [{ data: regs, error: regErr }, { data: staffRows }, downloadState] =
-    await Promise.all([
-      regQuery,
-      admin
-        .from("staff_profiles")
-        .select("user_id, full_name, role")
-        .in("role", ["cr", "gr"]),
-      getDownloadedPassIdsState(),
-    ]);
+  const [
+    { data: regs, error: regErr },
+    { data: staffRows },
+    downloadState,
+    { data: settings },
+  ] = await Promise.all([
+    regQuery,
+    admin
+      .from("staff_profiles")
+      .select("user_id, full_name, role")
+      .in("role", ["cr", "gr"]),
+    getDownloadedPassIdsState(),
+    includeUrls
+      ? admin.from("event_settings").select("card_version").eq("id", 1).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
 
   if (regErr) {
     return NextResponse.json(
@@ -73,14 +89,24 @@ export async function GET(request: NextRequest) {
 
   const allRegs = regs ?? [];
   const regIds = allRegs.map((r) => r.id);
+  const targetVersion = settings?.card_version ?? 1;
   const revokedIds = new Set<string>();
+  const readyCardPathByRegId = new Map<string, string>();
   if (regIds.length > 0) {
     const { data: passRows } = await admin
       .from("passes")
-      .select("registration_id, revoked")
+      .select("registration_id, card_path, card_version, revoked")
       .in("registration_id", regIds);
     for (const p of passRows ?? []) {
-      if (p.revoked) revokedIds.add(p.registration_id);
+      if (p.revoked) {
+        revokedIds.add(p.registration_id);
+      } else if (
+        includeUrls &&
+        p.card_path &&
+        (p.card_version ?? 0) >= targetVersion
+      ) {
+        readyCardPathByRegId.set(p.registration_id, p.card_path);
+      }
     }
   }
 
@@ -91,7 +117,7 @@ export async function GET(request: NextRequest) {
     ])
   );
 
-  const students = allRegs
+  let students = allRegs
     .filter((r) => !revokedIds.has(r.id))
     .map((r) => ({
       id: r.id,
@@ -106,15 +132,49 @@ export async function GET(request: NextRequest) {
         : "Direct Online",
       approvedAt: r.verified_at ?? r.created_at,
       downloaded: downloadState.downloadedSet.has(r.id),
+      readyUrl: null as string | null,
     }));
 
   const downloadedCount = students.filter((s) => s.downloaded).length;
   const newCount = students.length - downloadedCount;
 
+  if (onlyNew) {
+    students = students.filter((s) => !s.downloaded);
+  }
+
+  if (includeUrls && students.length > 0) {
+    const pathsToSign = Array.from(
+      new Set(
+        students
+          .map((s) => readyCardPathByRegId.get(s.id))
+          .filter((p): p is string => Boolean(p))
+      )
+    );
+    const urlByPath = new Map<string, string>();
+    for (let i = 0; i < pathsToSign.length; i += 200) {
+      const chunk = pathsToSign.slice(i, i + 200);
+      const { data: signedList } = await admin.storage
+        .from("cards")
+        .createSignedUrls(chunk, 600);
+      for (const item of signedList ?? []) {
+        if (item.path && item.signedUrl) {
+          urlByPath.set(item.path, item.signedUrl);
+        }
+      }
+    }
+    students = students.map((s) => {
+      const path = readyCardPathByRegId.get(s.id);
+      return {
+        ...s,
+        readyUrl: path ? (urlByPath.get(path) ?? null) : null,
+      };
+    });
+  }
+
   return NextResponse.json(
     {
       ok: true,
-      totalCount: students.length,
+      totalCount: downloadedCount + newCount,
       downloadedCount,
       newCount,
       students,
@@ -170,6 +230,19 @@ export async function POST(request: NextRequest) {
       action: "PASSES_MARKED_DOWNLOADED",
       meta: { count: data.registrationIds.length },
     });
+    if (data.recordZipLog) {
+      await writeAuditLog({
+        staffId: auth.userId,
+        action: "PASSES_ZIP_DOWNLOADED",
+        targetId: data.crStaffId ?? null,
+        meta: {
+          crId: data.crStaffId ?? null,
+          count: data.registrationIds.length,
+          onlyNew: Boolean(data.onlyNew),
+          scope: data.crStaffId ? "cr_section" : "all",
+        },
+      });
+    }
     return NextResponse.json({
       ok: true,
       downloadedIds: saved.downloadedIds,
