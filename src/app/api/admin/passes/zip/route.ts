@@ -53,6 +53,7 @@ export async function GET(request: NextRequest) {
     const isBlobMode = searchParams.get("mode") === "blob";
     const isUrlMode = searchParams.get("mode") === "url";
     const forceFresh = searchParams.get("fresh") === "1";
+    const forceRegen = searchParams.get("forceRegen") === "1";
     const onlyNew =
       searchParams.get("only") === "new" ||
       searchParams.get("only") === "unprinted";
@@ -150,7 +151,7 @@ export async function GET(request: NextRequest) {
 
       if (isUrlMode) {
         let readyCardPath: string | null = null;
-        if (existing?.card_path && !forceFresh && !isStale) {
+        if (existing?.card_path && !forceFresh && !forceRegen && !isStale) {
           const { data: blob, error: dlErr } = await admin.storage
             .from("cards")
             .download(existing.card_path);
@@ -174,19 +175,27 @@ export async function GET(request: NextRequest) {
           });
           readyCardPath = issued.cardPath;
         }
-        const { data: signedData, error: signErr } = await admin.storage
+        let signedRes = await admin.storage
           .from("cards")
           .createSignedUrl(readyCardPath, 600);
-        if (signErr || !signedData?.signedUrl) {
+        if (signedRes.error || !signedRes.data?.signedUrl) {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          signedRes = await admin.storage
+            .from("cards")
+            .createSignedUrl(readyCardPath, 600);
+        }
+        if (signedRes.error || !signedRes.data?.signedUrl) {
           return NextResponse.json(
-            { error: "Failed to create signed URL for pass." },
+            {
+              error: `Failed to create signed URL for pass: ${signedRes.error?.message ?? "unknown storage error"}`,
+            },
             { status: 500 }
           );
         }
         return NextResponse.json(
           {
             ok: true,
-            signedUrl: signedData.signedUrl,
+            signedUrl: signedRes.data.signedUrl,
             filename,
             cardPath: readyCardPath,
           },

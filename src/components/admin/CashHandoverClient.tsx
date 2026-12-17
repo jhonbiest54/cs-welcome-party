@@ -351,6 +351,7 @@ export function CashHandoverClient({
       crName: string;
       approvedAt: string;
       downloaded: boolean;
+      readyUrl?: string | null;
     }>
   >([]);
   const [handoverModalItem, setHandoverModalItem] =
@@ -1938,21 +1939,45 @@ export function CashHandoverClient({
           regId: string;
           fullName: string;
           readyUrl?: string | null;
-        }): Promise<ArrayBuffer | null> {
-          for (let attempt = 0; attempt < 2; attempt++) {
-            try {
-              if (attempt === 0 && student.readyUrl) {
-                const directRes = await fetch(student.readyUrl, { cache: "no-store" });
-                if (directRes.ok) {
-                  const buf = await directRes.arrayBuffer();
-                  if (buf.byteLength > 0 && !isPngBufferBelow4K(buf)) {
-                    return buf;
-                  }
-                }
-              }
+        }): Promise<
+          { ok: true; bytes: ArrayBuffer } | { ok: false; reason: string }
+        > {
+          let lastReason = "Unknown error";
+          let needsForceRegen = false;
 
+          if (student.readyUrl) {
+            try {
+              const directRes = await fetch(student.readyUrl, {
+                cache: "no-store",
+              });
+              if (directRes.ok) {
+                const buf = await directRes.arrayBuffer();
+                if (buf.byteLength > 0 && !isPngBufferBelow4K(buf)) {
+                  return { ok: true, bytes: buf };
+                }
+                needsForceRegen = true;
+              } else {
+                lastReason = `CDN HTTP ${directRes.status}`;
+              }
+            } catch (err) {
+              lastReason =
+                err instanceof Error && err.message
+                  ? err.message
+                  : "CDN fetch failed";
+            }
+          }
+
+          const delays = [0, 600, 1500];
+          for (let attempt = 0; attempt < delays.length; attempt++) {
+            if (delays[attempt] > 0) {
+              await new Promise((resolve) =>
+                setTimeout(resolve, delays[attempt])
+              );
+            }
+            try {
+              const regenParam = needsForceRegen ? "&forceRegen=1" : "";
               const urlRes = await fetch(
-                `/api/admin/passes/zip?registrationId=${encodeURIComponent(student.id)}&mode=url`,
+                `/api/admin/passes/zip?registrationId=${encodeURIComponent(student.id)}&mode=url${regenParam}`,
                 { cache: "no-store" }
               );
               if (urlRes.ok) {
@@ -1961,11 +1986,32 @@ export function CashHandoverClient({
                   signedUrl?: string;
                 } | null;
                 if (urlJson?.signedUrl) {
-                  const cdnRes = await fetch(urlJson.signedUrl, { cache: "no-store" });
-                  if (cdnRes.ok) {
-                    const buf = await cdnRes.arrayBuffer();
-                    if (buf.byteLength > 0) return buf;
+                  for (let cdnTry = 0; cdnTry < 2; cdnTry++) {
+                    if (cdnTry > 0) {
+                      await new Promise((resolve) => setTimeout(resolve, 400));
+                    }
+                    const cdnRes = await fetch(urlJson.signedUrl, {
+                      cache: "no-store",
+                    });
+                    if (cdnRes.ok) {
+                      const buf = await cdnRes.arrayBuffer();
+                      if (buf.byteLength > 0) {
+                        return { ok: true, bytes: buf };
+                      }
+                    } else {
+                      lastReason = `Storage CDN HTTP ${cdnRes.status}`;
+                    }
                   }
+                }
+              } else {
+                const errJson = (await urlRes.json().catch(() => null)) as {
+                  error?: string;
+                } | null;
+                lastReason = errJson?.error
+                  ? errJson.error
+                  : `Server HTTP ${urlRes.status}`;
+                if (urlRes.status === 403 || urlRes.status === 401) {
+                  return { ok: false, reason: lastReason };
                 }
               }
 
@@ -1975,13 +2021,25 @@ export function CashHandoverClient({
               );
               if (blobRes.ok) {
                 const buf = await blobRes.arrayBuffer();
-                if (buf.byteLength > 0) return buf;
+                if (buf.byteLength > 0) {
+                  return { ok: true, bytes: buf };
+                }
+              } else {
+                const blobErr = (await blobRes.json().catch(() => null)) as {
+                  error?: string;
+                } | null;
+                lastReason = blobErr?.error
+                  ? blobErr.error
+                  : `Blob HTTP ${blobRes.status}`;
               }
-            } catch {
-              // Retry once cleanly
+            } catch (err) {
+              lastReason =
+                err instanceof Error && err.message
+                  ? err.message
+                  : "Network connection error";
             }
           }
-          return null;
+          return { ok: false, reason: lastReason };
         }
 
         async function handleDownloadZip(crId?: string, onlyNew?: boolean) {
@@ -2049,7 +2107,11 @@ export function CashHandoverClient({
 
             let overallDone = 0;
             const allExportedIds: string[] = [];
-            let failedCount = 0;
+            const failedDetails: Array<{
+              fullName: string;
+              regId: string;
+              reason: string;
+            }> = [];
 
             setZipProgress({
               done: 0,
@@ -2064,18 +2126,27 @@ export function CashHandoverClient({
               const results: Array<{
                 student: (typeof partStudents)[number];
                 bytes: ArrayBuffer | null;
+                reason?: string;
               }> = new Array(partStudents.length);
 
+              const serverRegenNeeded = partStudents.filter((s) => !s.readyUrl).length;
               let cursor = 0;
-              const WORKER_COUNT = Math.min(4, partStudents.length);
+              const WORKER_COUNT = Math.min(
+                serverRegenNeeded > 4 ? 2 : 3,
+                partStudents.length
+              );
               const workers = Array.from({ length: WORKER_COUNT }, async () => {
                 while (true) {
                   const idx = cursor++;
                   if (idx >= partStudents.length) break;
                   const stu = partStudents[idx];
-                  const bytes = await fetchSinglePassBytes(stu);
-                  results[idx] = { student: stu, bytes };
-                  overallDone++;
+                  const res = await fetchSinglePassBytes(stu);
+                  results[idx] = res.ok
+                    ? { student: stu, bytes: res.bytes }
+                    : { student: stu, bytes: null, reason: res.reason };
+                  if (res.ok) {
+                    overallDone++;
+                  }
                   setZipProgress({
                     done: overallDone,
                     total: targetStudents.length,
@@ -2089,12 +2160,60 @@ export function CashHandoverClient({
 
               await Promise.all(workers);
 
+              // Sequential rescue pass (concurrency = 1) for any pass that had a transient hiccup
+              const rescueIndices = results
+                .map((r, i) => (!r || !r.bytes ? i : -1))
+                .filter((i) => i >= 0);
+
+              if (rescueIndices.length > 0) {
+                for (let rIdx = 0; rIdx < rescueIndices.length; rIdx++) {
+                  const idx = rescueIndices[rIdx];
+                  const stu = partStudents[idx];
+                  setZipProgress({
+                    done: overallDone,
+                    total: targetStudents.length,
+                    label: `Retrying ${stu.fullName} (${rIdx + 1}/${rescueIndices.length})...`,
+                  });
+                  await new Promise((resolve) => setTimeout(resolve, 700));
+                  const retryRes = await fetchSinglePassBytes(stu);
+                  if (retryRes.ok) {
+                    results[idx] = { student: stu, bytes: retryRes.bytes };
+                    overallDone++;
+                  } else {
+                    results[idx] = {
+                      student: stu,
+                      bytes: null,
+                      reason: retryRes.reason,
+                    };
+                    overallDone++;
+                  }
+                  setZipProgress({
+                    done: overallDone,
+                    total: targetStudents.length,
+                    label:
+                      parts.length > 1
+                        ? `${baseLabel} (Part ${partIdx + 1}/${parts.length})`
+                        : baseLabel,
+                  });
+                }
+              }
+
+              const partFailed = results.filter((r) => !r || !r.bytes);
+              if (partFailed.length > 0) {
+                for (const f of partFailed) {
+                  failedDetails.push({
+                    fullName: f.student.fullName,
+                    regId: f.student.regId,
+                    reason: f.reason ?? "Download failed",
+                  });
+                }
+                // Do NOT emit incomplete/half ZIP files when any pass in this part failed
+                continue;
+              }
+
               const partExportedIds: string[] = [];
               for (const resItem of results) {
-                if (!resItem || !resItem.bytes) {
-                  failedCount++;
-                  continue;
-                }
+                if (!resItem || !resItem.bytes) continue;
                 const { student, bytes } = resItem;
                 const baseName = `${safePassFileSegment(student.fullName)} - ${student.regId}`;
                 const sectionFolder = crId
@@ -2135,8 +2254,13 @@ export function CashHandoverClient({
             }
 
             if (allExportedIds.length === 0) {
-              const msg =
-                "Could not prepare pass images for this batch. Please check internet connection or try Individual PNG.";
+              const sample = failedDetails
+                .slice(0, 3)
+                .map((f) => `${f.fullName} (${f.regId}): ${f.reason}`)
+                .join(" | ");
+              const msg = sample
+                ? `Could not prepare complete ZIP (${failedDetails.length} pass(es) failed — ${sample}). No partial ZIP was saved; please retry.`
+                : "Could not prepare pass images for this batch. Please check internet connection or try Individual PNG.";
               setPassesDownloadError(msg);
               pushToast(msg, "error");
               return;
@@ -2176,19 +2300,24 @@ export function CashHandoverClient({
               setGlobalZipDownloadedAt(nowIso);
             }
 
-            if (failedCount > 0) {
-              const warn = `Downloaded ${allExportedIds.length} passes (${failedCount} skipped due to network error — click Download New to get remaining).`;
+            if (failedDetails.length > 0) {
+              const sample = failedDetails
+                .slice(0, 3)
+                .map((f) => `${f.fullName} (${f.regId}): ${f.reason}`)
+                .join(" | ");
+              const warn = `Downloaded ${allExportedIds.length} passes; ${failedDetails.length} pass(es) in an incomplete part were NOT downloaded (${sample}). Click Download New to retry remaining.`;
               setPassesDownloadError(warn);
-              pushToast(warn, "info");
+              pushToast(warn, "error");
             } else {
               pushToast(
-                `Downloaded ${allExportedIds.length} pass(es) & marked as Downloaded.`,
+                `Downloaded all ${allExportedIds.length} pass(es) in 1 complete ZIP & marked as Downloaded.`,
                 "success"
               );
             }
-          } catch {
-            const msg =
-              "Network error while downloading passes ZIP. Please retry.";
+          } catch (err) {
+            const detail =
+              err instanceof Error && err.message ? ` (${err.message})` : "";
+            const msg = `Error while downloading passes ZIP${detail}. Please retry.`;
             setPassesDownloadError(msg);
             pushToast(msg, "error");
           } finally {
@@ -2204,8 +2333,8 @@ export function CashHandoverClient({
           setInspectorSearch("");
           try {
             const url = item
-              ? `/api/admin/passes-print?crStaffId=${encodeURIComponent(item.userId)}`
-              : "/api/admin/passes-print";
+              ? `/api/admin/passes-print?includeUrls=1&crStaffId=${encodeURIComponent(item.userId)}`
+              : "/api/admin/passes-print?includeUrls=1";
             const res = await fetch(url, { cache: "no-store" });
             const json = (await res.json().catch(() => null)) as {
               ok?: boolean;
@@ -2323,11 +2452,15 @@ export function CashHandoverClient({
         }) {
           setDownloadingSingleId(student.id);
           try {
-            const rawBytes = await fetchSinglePassBytes(student);
-            if (!rawBytes) {
-              pushToast("Could not download student pass PNG.", "error");
+            const res = await fetchSinglePassBytes(student);
+            if (!res.ok) {
+              pushToast(
+                `Could not download student pass PNG (${res.reason}).`,
+                "error"
+              );
               return;
             }
+            const rawBytes = res.bytes;
             const blob = new Blob([rawBytes], { type: "image/png" });
             const objUrl = URL.createObjectURL(blob);
             const a = document.createElement("a");

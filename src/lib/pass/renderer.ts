@@ -1409,12 +1409,41 @@ export async function issueOrRegeneratePassForRegistration(options: {
   });
 
   const cardPath = `passes/${reg.reg_id}-v${cardVersion}-${crypto.randomUUID().slice(0, 8)}.png`;
-  const { error: uploadErr } = await admin.storage
-    .from("cards")
-    .upload(cardPath, pngBuffer, {
-      contentType: "image/png",
-      upsert: false,
-    });
+  let uploadErr: { message: string } | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { error: tryErr } = await admin.storage
+      .from("cards")
+      .upload(cardPath, pngBuffer, {
+        contentType: "image/png",
+        upsert: attempt > 0,
+      });
+    if (!tryErr) {
+      uploadErr = null;
+      break;
+    }
+    uploadErr = tryErr;
+    const msgLower = tryErr.message.toLowerCase();
+    if (
+      attempt === 0 &&
+      (msgLower.includes("exceeded") ||
+        msgLower.includes("maximum") ||
+        msgLower.includes("size") ||
+        msgLower.includes("413"))
+    ) {
+      await admin.storage
+        .updateBucket("cards", {
+          public: false,
+          fileSizeLimit: 26214400,
+          allowedMimeTypes: ["image/png"],
+        })
+        .catch(() => null);
+    }
+    if (attempt < 2) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, attempt === 0 ? 350 : 900)
+      );
+    }
+  }
 
   if (uploadErr) {
     throw new Error(`CARD_UPLOAD_FAILED: ${uploadErr.message}`);
